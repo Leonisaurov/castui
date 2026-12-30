@@ -10,6 +10,7 @@ on:
       - internal/cast/**
       - go.mod
       - go.sum
+      - docs/ANDROID_TV_CAST_POC.md
 
 permissions:
   contents: read
@@ -19,6 +20,18 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  go-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Run all Go tests independently
+        run: go test ./...
+
   android-tv:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -78,8 +91,11 @@ jobs:
           yes | "$SDKMANAGER" --licenses > /dev/null || true
           "$SDKMANAGER" --list | tee "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt"
           "$AVDMANAGER" list device | tee "$RUNNER_TEMP/castui-evidence/avdmanager-devices.txt"
+          grep -oE 'system-images;android-[0-9]+(\.[0-9]+)?;(android-tv|google-tv);x86_64' \
+            "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt" | sort -Vu \
+            | tee "$RUNNER_TEMP/castui-evidence/compatible-tv-images.txt" || true
 
-          IMAGE=$(grep -oE 'system-images;android-[0-9]+(\.[0-9]+)?;android-tv;x86_64' \
+          IMAGE=$(grep -oE 'system-images;android-[0-9]+(\.[0-9]+)?;(android-tv|google-tv);x86_64' \
             "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt" | sort -Vu | tail -n 1 || true)
           if [ -z "$IMAGE" ]; then
             echo 'No official Android TV x86_64 SDK image was listed by sdkmanager.' | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
@@ -133,7 +149,7 @@ jobs:
           "$SDK/cmdline-tools/latest/bin/avdmanager" list avd \
             | tee "$RUNNER_TEMP/castui-evidence/avdmanager-avds.txt"
 
-      - name: Boot AVD and assert Android TV characteristics
+      - name: Boot AVD and assert Android TV system image and features
         run: |
           set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
@@ -157,12 +173,14 @@ jobs:
           adb shell getprop ro.build.characteristics | tee "$RUNNER_TEMP/castui-evidence/build-characteristics.txt"
           adb shell pm list features | tee "$RUNNER_TEMP/castui-evidence/features.txt"
           adb shell getprop | tee "$RUNNER_TEMP/castui-evidence/getprop.txt"
-          grep -Eqi 'tv|television' "$RUNNER_TEMP/castui-evidence/build-characteristics.txt"
-          grep -q 'android.software.leanback' "$RUNNER_TEMP/castui-evidence/features.txt"
+          grep -Eq '^IMAGE=system-images;android-[0-9]+(\.[0-9]+)?;(android-tv|google-tv);x86_64$' \
+            "$RUNNER_TEMP/castui-evidence/selection.txt"
+          grep -Fxq 'feature:android.hardware.type.television' "$RUNNER_TEMP/castui-evidence/features.txt"
+          grep -Fxq 'feature:android.software.leanback' "$RUNNER_TEMP/castui-evidence/features.txt"
+          grep -Fxq 'feature:android.software.leanback_only' "$RUNNER_TEMP/castui-evidence/features.txt"
 
       - name: Inspect Cast receiver and network paths
         id: receiver
-        continue-on-error: true
         run: |
           set -uo pipefail
           evidence="$RUNNER_TEMP/castui-evidence"
@@ -175,7 +193,7 @@ jobs:
           timeout 5 bash -c '</dev/tcp/127.0.0.1/18009' > "$evidence/host-forward-tcp-8009.txt" 2>&1
           host_port=$?
           echo "guest_tcp_8009_exit=$guest_port host_forward_tcp_8009_exit=$host_port" | tee "$evidence/tcp-8009-result.txt"
-          if [ "$host_port" -eq 0 ]; then
+          if [ "$host_port" -eq 0 ] && [ "$guest_port" -eq 0 ]; then
             echo 'tcp8009=true' >> "$GITHUB_OUTPUT"
           else
             echo 'tcp8009=false' >> "$GITHUB_OUTPUT"
@@ -183,12 +201,22 @@ jobs:
           timeout 25 go run ./cmd/castui --list-devices > "$evidence/castui-discovery.txt" 2>&1
           discover_status=$?
           echo "castui_discovery_exit=$discover_status" | tee "$evidence/mdns-result.txt"
-          grep -qi '\[cast\]' "$evidence/castui-discovery.txt"
-          echo "mdns_cast_found=$?" >> "$GITHUB_OUTPUT"
+          if [ "$discover_status" -eq 0 ] && grep -qi '\[cast\]' "$evidence/castui-discovery.txt"; then
+            echo 'mdns_cast_found=true' >> "$GITHUB_OUTPUT"
+            echo 'discovery=PASS' | tee -a "$evidence/gate-results.txt"
+          else
+            echo 'mdns_cast_found=false' >> "$GITHUB_OUTPUT"
+            echo 'discovery=FAIL' | tee -a "$evidence/gate-results.txt"
+          fi
+          if [ "$guest_port" -eq 0 ] && [ "$host_port" -eq 0 ]; then
+            echo 'tcp_8009=PASS (guest listener and ADB-forwarded host path)' | tee -a "$evidence/gate-results.txt"
+          else
+            echo 'tcp_8009=FAIL' | tee -a "$evidence/gate-results.txt"
+          fi
 
       - name: Attempt Cast v2 and Default Media Receiver playback
+        id: castplayback
         if: steps.receiver.outputs.tcp8009 == 'true'
-        continue-on-error: true
         env:
           CAST_AVD_ENDPOINT: 127.0.0.1:18009
           CAST_AVD_MEDIA_HOST: 10.0.2.2
@@ -197,10 +225,29 @@ jobs:
           go test ./internal/cast -run '^TestAndroidTVAVDReceiverPlayback$' -count=1 -v \
             2>&1 | tee "$RUNNER_TEMP/castui-evidence/cast-receiver-test.txt"
 
-      - name: Run all Go tests
+      - name: Report and enforce receiver qualification gates
+        if: always()
+        env:
+          DISCOVERY: ${{ steps.receiver.outputs.mdns_cast_found }}
+          TCP8009: ${{ steps.receiver.outputs.tcp8009 }}
+          PLAYBACK_OUTCOME: ${{ steps.castplayback.outcome }}
         run: |
-          set -euo pipefail
-          go test ./... 2>&1 | tee "$RUNNER_TEMP/castui-evidence/go-test.txt"
+          set -u
+          evidence="$RUNNER_TEMP/castui-evidence"
+          result=0
+          if [ "$DISCOVERY" = true ]; then echo 'Cast mDNS discovery: PASS'; else echo 'Cast mDNS discovery: FAIL'; result=1; fi
+          if [ "$TCP8009" = true ]; then echo 'TCP 8009 guest and ADB-forward path: PASS'; else echo 'TCP 8009 guest and ADB-forward path: FAIL'; result=1; fi
+          case "$PLAYBACK_OUTCOME" in
+            success) echo 'Cast v2 session, CC1AD845 launch, media playback controls: PASS' ;;
+            failure) echo 'Cast v2 session, CC1AD845 launch, media playback controls: FAIL'; result=1 ;;
+            *) echo 'Cast v2 session, CC1AD845 launch, media playback controls: NOT TESTED (TCP 8009 endpoint unavailable)'; result=1 ;;
+          esac
+          {
+            echo "discovery=${DISCOVERY:-NOT TESTED}"
+            echo "tcp8009=${TCP8009:-NOT TESTED}"
+            echo "playback=${PLAYBACK_OUTCOME:-NOT TESTED}"
+          } > "$evidence/receiver-gates.txt"
+          exit "$result"
 
       - name: Collect failure diagnostics
         if: always()
