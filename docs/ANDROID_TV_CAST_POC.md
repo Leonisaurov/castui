@@ -204,6 +204,34 @@ The Android TV screenshot, Google TV screenshot, and full probe/package/service
 artifacts are attached to the run. The API 36 TV image boot gate and Google TV
 comparison both pass; receiver service availability/discovery does not.
 
+### Run 52849482649 (final documented revision)
+
+[GitHub Actions run 52849482649](https://github.com/Leonisaurov/castui/actions/runs/52849482649)
+used the workflow and documentation at the current feature-branch revision.
+KVM version 12 was usable; Android TV API 36 booted in 40 seconds and Google
+TV API 36 also booted. The guest TCP 8009 probe again returned exit 1, while
+the ADB-forward local listener test returned exit 0. CastUI mDNS discovery
+reached its 25-second timeout (exit 124), and the real Cast v2/playback test
+was `NOT TESTED` because no guest receiver endpoint was available. The
+independent Go job again failed only on the two known TUI tests. Its emulator
+artifact contains screenshots for both TV images.
+
+```bash
+$ adb shell getprop ro.build.characteristics
+emulator
+
+$ adb shell toybox nc -z -w 3 127.0.0.1 8009
+exit status: 1
+
+$ timeout 25 go run ./cmd/castui --list-devices > "$RUNNER_TEMP/castui-evidence/castui-discovery.txt" 2>&1
+exit status: 124
+
+$ go test ./...
+--- FAIL: TestTabBarNeverOverflows
+--- FAIL: TestMainSeekGeometryWithinFrame
+FAIL	github.com/leonisauro/castui/internal/tui
+```
+
 ### Go test results
 
 The independent hosted command was `go test ./...`. Both the Cast unit package
@@ -224,27 +252,28 @@ opt-in in ordinary Go test runs; on hosted runs it is enabled only when the
 receiver endpoint is qualified. In runs without an open TCP 8009 endpoint, the
 Cast v2/launch/playback test is explicitly `NOT TESTED`.
 
-### Gate summary at run 52848517273
+### Gate summary at run 52849482649
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
 | Hosted KVM | PASS | KVM version 12 usable |
-| API 36 Android TV image boot and TV features | PASS | 38-second boot; all required TV/Leanback features in run 52848517273 |
-| API 36 Google TV image boot and TV features | PASS | Google TV comparison booted and reported required TV features |
+| API 36 Android TV image boot and TV features | PASS | 40-second boot; all required TV/Leanback features in run 52849482649 |
+| API 36 Google TV image boot and TV features | PASS | Google TV comparison booted and reported required TV features in run 52849482649 |
 | Cast receiver feature and packages | PASS (present) | Cast receiver feature, Google Play services, and Android Media Shell are present |
 | Android TV guest TCP 8009 | FAIL | `adb shell toybox nc -z -w 3 127.0.0.1 8009` returned exit status 1 |
 | Google TV guest TCP 8009 | FAIL | Comparison guest probe returned exit status 1 in run 52847170365 |
 | Host-forwarded TCP 8009 | FAIL as receiver endpoint | Local ADB forward socket test exited 0, while the guest port exited 1; the forwarded socket alone is not receiver evidence |
-| CastUI mDNS discovery | FAIL | Command exit 0; no `[cast]` discovery row found |
+| CastUI mDNS discovery | FAIL | No `[cast]` row in run 52848517273; command timed out with exit 124 in run 52849482649 |
 | Cast v2 handshake and `CC1AD845` launch | NOT TESTED | No qualified guest TCP 8009 endpoint |
 | Media load/playback/pause/resume/seek/stop | NOT TESTED | No qualified guest TCP 8009 endpoint |
 | `go test ./...` | FAIL | Only `TestTabBarNeverOverflows` and `TestMainSeekGeometryWithinFrame` failed |
 
 The evidence identifies the current blocker: these Google TV and Android TV API
 36 images boot and include a Cast receiver feature, Google Play services, and
-Android Media Shell, but they do not expose a receiver on TCP 8009 or a Cast
-mDNS advertisement in this hosted AVD setup. Because the actual endpoint never
-qualified, no handshake or media playback result is claimed.
+Android Media Shell, but they do not expose a receiver on TCP 8009 in this
+hosted AVD setup. CastUI discovery found no receiver row once and timed out in
+a later run. Because the actual endpoint never qualified, no handshake or media
+playback result is claimed.
 
 The branch remains isolated at `codex/android-tv-cast-poc`; no merge,
 release, or unrelated product/TUI change was made. The actions run artifacts
