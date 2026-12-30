@@ -101,7 +101,7 @@ jobs:
             echo 'No official Android TV x86_64 SDK image was listed by sdkmanager.' | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
             exit 1
           fi
-          ALT_IMAGE=$(grep -Fx 'system-images;android-36;google-tv;x86_64' \
+          ALT_IMAGE=$(grep -oE 'system-images;android-36;google-tv;x86_64' \
             "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt" | head -n 1 || true)
           PROFILE=$(awk '
             /^id:/ {
@@ -130,13 +130,10 @@ jobs:
       - name: Install selected emulator image
         env:
           IMAGE: ${{ steps.inventory.outputs.image }}
-          ALT_IMAGE: ${{ steps.inventory.outputs.alt_image }}
         run: |
           set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          packages=(platform-tools emulator "$IMAGE")
-          if [ -n "$ALT_IMAGE" ]; then packages+=("$ALT_IMAGE"); fi
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "$IMAGE"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/emulator" >> "$GITHUB_PATH"
           "$SDK/emulator/emulator" -version | tee "$RUNNER_TEMP/castui-evidence/emulator-version.txt"
@@ -246,6 +243,12 @@ jobs:
             exit 0
           fi
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "$ALT_IMAGE" \
+            > "$evidence/google-tv-image-install.txt" 2>&1
+          install_status=$?
+          echo "google_tv_image_install_exit=$install_status" | tee "$evidence/google-tv-comparison.txt"
+          if [ "$install_status" -ne 0 ]; then exit 0; fi
           export ANDROID_HOME="$SDK"
           export AVD_NAME=castui-google-tv-api36
           printf 'no\n' | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
@@ -313,6 +316,9 @@ jobs:
           evidence="$RUNNER_TEMP/castui-evidence"
           mkdir -p "$evidence"
           timeout 30 adb devices -l > "$evidence/adb-devices-final.txt" 2>&1 || true
+          df -h > "$evidence/runner-disk-final.txt" 2>&1 || true
+          free -h > "$evidence/runner-memory-final.txt" 2>&1 || true
+          tail -n 300 "$evidence/emulator.log" > "$evidence/emulator-log-tail.txt" 2>&1 || true
           timeout 45 adb shell getprop > "$evidence/getprop-final.txt" 2>&1 || true
           timeout 60 adb logcat -d > "$evidence/logcat.txt" 2>&1 || true
           timeout 30 adb shell pm list packages -f > "$evidence/packages-final.txt" 2>&1 || true
