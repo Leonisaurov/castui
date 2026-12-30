@@ -139,3 +139,37 @@ func TestParseSSDPResponseIsCaseInsensitiveForLocation(t *testing.T) {
 		t.Fatalf("response=%+v ok=%v", response, ok)
 	}
 }
+
+func TestSSDPSearchMessageUsesExactTargetAndRejectsHeaderInjection(t *testing.T) {
+	message, err := ssdpSearchMessage("urn:lge-com:service:webos-second-screen:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(message, "ST: urn:lge-com:service:webos-second-screen:1\r\n") {
+		t.Fatalf("M-SEARCH message has wrong target: %q", message)
+	}
+	if _, err := ssdpSearchMessage("urn:example:service\r\nST: ssdp:all"); err == nil {
+		t.Fatal("M-SEARCH target with header injection was accepted")
+	}
+	targeted, err := ssdpSearchMessageTo(MediaRendererDeviceType, "192.0.2.34:1900")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(targeted, "HOST: 192.0.2.34:1900\r\n") || !strings.Contains(targeted, "ST: "+MediaRendererDeviceType+"\r\n") {
+		t.Fatalf("targeted M-SEARCH message = %q", targeted)
+	}
+	if _, err := SearchSSDPAt(context.Background(), "192.0.2.0/24", MediaRendererDeviceType); err == nil {
+		t.Fatal("targeted SSDP accepted a network range instead of one IPv4 host")
+	}
+}
+
+func TestParseSSDPResponseCapturesTargetAndUSN(t *testing.T) {
+	response, ok := parseSSDPResponse([]byte("HTTP/1.1 200 OK\r\n"+
+		"LOCATION: http://192.0.2.10:3000/description.xml\r\n"+
+		"ST: urn:lge-com:service:webos-second-screen:1\r\n"+
+		"USN: uuid:tv-001::urn:lge-com:service:webos-second-screen:1\r\n\r\n"), "192.0.2.10")
+	if !ok || response.ServiceType != "urn:lge-com:service:webos-second-screen:1" ||
+		response.USN != "uuid:tv-001::urn:lge-com:service:webos-second-screen:1" {
+		t.Fatalf("response=%+v ok=%v", response, ok)
+	}
+}

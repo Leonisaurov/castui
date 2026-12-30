@@ -16,6 +16,7 @@ import (
 // openDeviceActions opens the explicit action step for one selected device.
 // from is "picker" (initial picker) or "device" (add-tab selector).
 func (m *Model) openDeviceActions(dev device.Device, from string) {
+	dev = m.mergeDeviceIntoTabs(dev)
 	m.deviceActionOpen = true
 	m.deviceActionFrom = from
 	m.deviceActionDev = dev
@@ -26,6 +27,17 @@ func (m *Model) openDeviceActions(dev device.Device, from string) {
 	if from == "device" {
 		m.deviceErr = ""
 	}
+}
+
+func (m *Model) openDeviceRemoteAction(dev device.Device, from string) (tea.Model, tea.Cmd) {
+	for i, action := range deviceActionsFor(dev) {
+		if action.Kind == DeviceActionRemote {
+			m.openDeviceActions(dev, from)
+			m.deviceActionIdx = i
+			return m, nil
+		}
+	}
+	return m, nil
 }
 
 // closeDeviceActions returns to the device list that opened the step.
@@ -131,30 +143,55 @@ func (m *Model) deviceActionKey(key string) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// deviceActionOpenRemote opens the autonomous remote session without
-// creating or connecting a streaming tab.
+// deviceActionOpenRemote opens the device workspace in Remote Control without
+// connecting a Cast session. Remote and playback lifecycles stay independent.
 func (m *Model) deviceActionOpenRemote() (tea.Model, tea.Cmd) {
 	dev := m.deviceActionDev
-	id := dev.Physical().ID
 	if m.devicesSvc != nil {
 		phys, err := m.devicesSvc.Register(dev.Physical())
 		if err != nil {
 			m.deviceActionSetErr("registro: " + err.Error())
 			return m, nil
 		}
-		id = phys.ID
+		originalID := dev.Physical().ID
+		registered := *phys
+		dev.PhysicalDevice = &registered
+		for _, existing := range m.tabs {
+			if existing.dev.Physical().ID == originalID {
+				existing.dev.PhysicalDevice = &registered
+			}
+		}
 	}
 	m.closeDeviceActions()
 	m.picker = false
 	m.deviceOpen = false
 	m.errLine = ""
 	m.deviceErr = ""
-	return m.openRemoteForDevice(id)
+	tb := m.tabForDevice(dev)
+	var cmd tea.Cmd
+	if tb == nil {
+		tb = m.newTab(dev)
+		tb.connecting = false
+		m.activateTab(len(m.tabs) - 1)
+		m.initializeNewTabContent(tb)
+		m.saveWorkspace(tb)
+	} else {
+		for i, existing := range m.tabs {
+			if existing == tb {
+				cmd = m.activateTab(i)
+				break
+			}
+		}
+	}
+	if tb.workspace.mode != workspaceRemote {
+		cmd = m.switchWorkspaceMode(workspaceRemote)
+	}
+	return m, cmd
 }
 
-// deviceActionStream is the explicit streaming choice. It reproduces the
-// historical picker (always a new tab) and selector (focus an already open
-// tab instead of duplicating it) behaviour.
+// deviceActionStream is the explicit streaming choice. It focuses an existing
+// physical-device workspace when present, otherwise creating one before Cast
+// connection.
 func (m *Model) deviceActionStream() (tea.Model, tea.Cmd) {
 	dev := m.deviceActionDev
 	from := m.deviceActionFrom
@@ -163,22 +200,56 @@ func (m *Model) deviceActionStream() (tea.Model, tea.Cmd) {
 		if tb := m.tabForDevice(dev); tb != nil {
 			for i, t := range m.tabs {
 				if t == tb {
-					m.active = i
-					break
+					if i == m.active {
+						cmd := m.switchWorkspaceMode(workspaceCast)
+						m.deviceOpen = false
+						if tb.session == nil && !tb.connecting {
+							tb.connecting = true
+							return m, m.connectCmd(tb)
+						}
+						return m, cmd
+					}
+					tb.workspace.mode = workspaceCast
+					cmd := m.activateTab(i)
+					m.deviceOpen = false
+					if tb.session == nil && !tb.connecting {
+						tb.connecting = true
+						return m, m.connectCmd(tb)
+					}
+					return m, cmd
 				}
 			}
-			m.deviceOpen = false
-			return m, nil
 		}
 		tb := m.newTab(dev)
-		m.active = len(m.tabs) - 1
+		m.activateTab(len(m.tabs) - 1)
+		m.initializeNewTabContent(tb)
 		m.deviceOpen = false
 		m.picker = false
 		m.debugf("TAB open from selector dev=%s", dev.String())
 		return m, m.connectCmd(tb)
 	}
+	if tb := m.tabForDevice(dev); tb != nil {
+		for i, existing := range m.tabs {
+			if existing == tb {
+				var cmd tea.Cmd
+				if i == m.active {
+					cmd = m.switchWorkspaceMode(workspaceCast)
+				} else {
+					tb.workspace.mode = workspaceCast
+					cmd = m.activateTab(i)
+				}
+				m.picker = false
+				if tb.session == nil && !tb.connecting {
+					tb.connecting = true
+					return m, m.connectCmd(tb)
+				}
+				return m, cmd
+			}
+		}
+	}
 	tb := m.newTab(dev)
-	m.active = len(m.tabs) - 1
+	m.activateTab(len(m.tabs) - 1)
+	m.initializeNewTabContent(tb)
 	m.picker = false
 	m.errLine = ""
 	if m.opts.FilePath != "" {
@@ -186,4 +257,16 @@ func (m *Model) deviceActionStream() (tea.Model, tea.Cmd) {
 		tb.autoplay = true
 	}
 	return m, m.connectCmd(tb)
+}
+
+func (m *Model) initializeNewTabContent(tb *tab) {
+	if tb == nil {
+		return
+	}
+	if m.opts.FilePath != "" {
+		tb.q.Add(m.localItem(m.opts.FilePath))
+		tb.autoplay = true
+		return
+	}
+	m.openBrowser(tb)
 }

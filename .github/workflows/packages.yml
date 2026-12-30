@@ -1,0 +1,141 @@
+name: Distribution packages
+
+on:
+  push:
+    branches: [main, 'work/**']
+    tags: ['v*']
+    paths-ignore: ['*.md', '**/*.md', '.junie/**']
+  pull_request:
+    paths-ignore: ['*.md', '**/*.md', '.junie/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  termux-deb:
+    name: Termux .deb — ${{ matrix.arch }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, arm, i686, x86_64]
+    steps:
+      - name: Check out source and tags
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Set up pinned Android NDK toolchain
+        run: bash scripts/ensure-android-ndk.sh
+
+      - name: Resolve package version
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(bash packaging/version.sh "$GITHUB_SHA")"
+          printf 'value=%s\n' "$version" >> "$GITHUB_OUTPUT"
+
+      - name: Cross-build and validate Termux package
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          package="$(bash packaging/termux/build.sh \
+            '${{ matrix.arch }}' '${{ steps.version.outputs.value }}' \
+            "$GITHUB_SHA" "$GITHUB_WORKSPACE/dist/termux/${{ matrix.arch }}")"
+          printf 'package=%s\n' "$package"
+          (cd "$(dirname "$package")" && sha256sum "$(basename "$package")" > "$(basename "$package").sha256")
+          dpkg-deb --info "$package"
+          dpkg-deb --contents "$package"
+
+      - name: Upload independently downloadable package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: castui-termux-${{ matrix.arch }}-${{ steps.version.outputs.value }}
+          path: dist/termux/${{ matrix.arch }}/*.deb*
+          if-no-files-found: error
+          retention-days: 30
+
+  arch-package:
+    name: Arch Linux x86_64 package
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: archlinux:base-devel@sha256:754e5935939a70ad97ee24578ecab61bd0d04575d9d6ad0a4063bda57c825d36
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install source checkout prerequisites
+        run: pacman -Syu --noconfirm --needed git go
+
+      - name: Check out source and tags
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Build native Arch package from this source commit
+        run: |
+          set -euo pipefail
+          workspace="$PWD"
+          git config --global --add safe.directory "$workspace"
+          version="$(bash packaging/version.sh "$GITHUB_SHA")"
+          source_date_epoch="$(git -C "$workspace" show -s --format=%ct "$GITHUB_SHA")"
+          git config --local --unset-all http.https://github.com/.extraheader || true
+          useradd --create-home castui-builder
+          chown -R castui-builder:castui-builder "$GITHUB_WORKSPACE"
+          runuser -u castui-builder -- env HOME=/home/castui-builder \
+            git config --global --add safe.directory "$workspace"
+          runuser -u castui-builder -- env HOME=/home/castui-builder \
+            git -C "$workspace" rev-parse --show-toplevel
+          runuser -u castui-builder -- env \
+            HOME=/home/castui-builder \
+            GITHUB_WORKSPACE="$workspace" \
+            CASTUI_PACKAGE_VERSION="$version" \
+            CASTUI_SOURCE_COMMIT="$GITHUB_SHA" \
+            CASTUI_SOURCE_URL="file://$workspace" \
+            SOURCE_DATE_EPOCH="$source_date_epoch" \
+            bash -c 'cd "$GITHUB_WORKSPACE/packaging/arch" && makepkg --cleanbuild --noconfirm --nodeps'
+          mkdir -p dist/arch
+          mv packaging/arch/castui-*.pkg.tar.zst dist/arch/
+          (cd dist/arch && sha256sum castui-*.pkg.tar.zst > castui-arch-x86_64.pkg.tar.zst.sha256)
+          package="dist/arch/castui-${version}-1-x86_64.pkg.tar.zst"
+          pkginfo="$(bsdtar -xOf "$package" .PKGINFO)"
+          printf '%s\n' "$pkginfo"
+          awk -v expected_version="${version}-1" '
+            $0 == "pkgname = castui" { name = 1 }
+            $0 == "pkgver = " expected_version { version = 1 }
+            $0 == "arch = x86_64" { arch = 1 }
+            END { exit !(name && version && arch) }
+          ' <<< "$pkginfo"
+          binary="$RUNNER_TEMP/castui-arch-x86_64"
+          bsdtar -xOf "$package" usr/bin/castui > "$binary"
+          chmod 0755 "$binary"
+          elf_class="$(readelf -h "$binary" | awk -F: '/Class:/ {gsub(/^[[:space:]]+/, "", $2); print $2}')"
+          elf_machine="$(readelf -h "$binary" | awk -F: '/Machine:/ {gsub(/^[[:space:]]+/, "", $2); print $2}')"
+          [[ "$elf_class" == ELF64 && "$elf_machine" == 'Advanced Micro Devices X86-64' ]]
+          version_output="$("$binary" --version)"
+          [[ "$version_output" == "CastUI $version (commit ${GITHUB_SHA:0:12})" ]]
+          printf 'binary_format=%s\nelf_class=%s\nelf_machine=%s\n' \
+            "$(file -b "$binary")" "$elf_class" "$elf_machine"
+
+      - name: Upload Arch package artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: castui-arch-x86_64
+          path: dist/arch/*
+          if-no-files-found: error
+          retention-days: 30

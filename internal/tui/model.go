@@ -7,7 +7,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -24,6 +26,7 @@ import (
 	"github.com/leonisauro/castui/internal/remote"
 	"github.com/leonisauro/castui/internal/resolve"
 	"github.com/leonisauro/castui/internal/streaming"
+	"github.com/leonisauro/castui/internal/termimage"
 )
 
 // Session is the protocol-independent playback surface the TUI needs.
@@ -108,6 +111,13 @@ type ConnectFunc func(ctx context.Context, dev device.Device) (Target, error)
 // ScanFunc re-runs discovery.
 type ScanFunc func(ctx context.Context) ([]device.Device, error)
 
+// ProgressScanFunc reports each completed discovery-source batch as it
+// arrives. It must honor ctx and must not open streaming or remote sessions.
+type ProgressScanFunc func(ctx context.Context, publish func([]device.Device)) error
+
+// DeviceResolveFunc resolves one explicitly entered device name or address.
+type DeviceResolveFunc func(ctx context.Context, target string) (device.Device, error)
+
 // ProbeFunc inspects a media file (ffprobe by default, injectable in tests).
 type ProbeFunc func(ctx context.Context, path string) (probe.Info, error)
 
@@ -116,17 +126,22 @@ type ResolveFunc func(ctx context.Context, rawurl string) (resolve.Item, error)
 
 // Options configures a Model.
 type Options struct {
-	Devices  []device.Device
-	Device   *device.Device // preselected target (-d); nil shows the picker
-	FilePath string
+	Devices      []device.Device
+	Device       *device.Device // preselected target (-d); nil shows the picker
+	StartRemote  bool           // open a selected remote-only device without Cast
+	DeferConnect bool           // browse a selected target before opening streaming
+	FilePath     string
+	StartDir     string
 	// State overrides the persisted state (tests); nil loads from disk.
 	State *config.State
 
-	Connect ConnectFunc
-	Scan    ScanFunc
-	Probe   ProbeFunc
-	Resolve ResolveFunc
-	Debugf  func(format string, args ...any)
+	Connect       ConnectFunc
+	Scan          ScanFunc
+	ProgressScan  ProgressScanFunc
+	ResolveDevice DeviceResolveFunc
+	Probe         ProbeFunc
+	Resolve       ResolveFunc
+	Debugf        func(format string, args ...any)
 
 	// DevicesSvc is the universal device service (physical devices +
 	// autonomous remote sessions). Nil keeps legacy behaviour.
@@ -192,6 +207,14 @@ type (
 		info  probe.Info
 		err   error
 	}
+	artworkResultMsg struct {
+		tabID       int
+		gen         uint64
+		mediaPath   string
+		artworkPath string
+		data        []byte
+		err         error
+	}
 	resolveResultMsg struct {
 		tabID int
 		raw   string
@@ -212,6 +235,16 @@ type (
 		gen     int    // scan generation; stale generations are dropped
 		devices []device.Device
 		err     error
+		done    bool
+		ctx     context.Context
+		events  <-chan devicesMsg
+	}
+	deviceResolvedMsg struct {
+		gen    uint64
+		source string
+		raw    string
+		device device.Device
+		err    error
 	}
 )
 
@@ -248,12 +281,18 @@ type tab struct {
 
 	state cast.State
 
-	filePath   string
-	mediaTitle string
-	mediaURL   string
-	serverURL  string
+	filePath    string
+	mediaTitle  string
+	mediaURL    string
+	serverURL   string
+	artworkPath string
+	artwork     []byte
+	artworkGen  uint64
 
 	q *queue.Queue
+
+	repeat    repeatMode
+	workspace workspaceState
 
 	probeInfo probe.Info
 	probePath string
@@ -277,6 +316,8 @@ type tab struct {
 
 // Model is the Bubble Tea model.
 type Model struct {
+	viewMu sync.Mutex // View records per-frame widget geometry on the model.
+
 	ctx    context.Context
 	cancel context.CancelFunc
 	opts   Options
@@ -287,22 +328,42 @@ type Model struct {
 	tabSeq int
 	idSeq  int
 
-	devices   []device.Device
-	picker    bool
-	pickerIdx int
-	scanning  bool
-	scanGen   int // incremented per scan start; devicesMsg carries it
+	devices         []device.Device
+	picker          bool
+	pickerIdx       int
+	scanning        bool
+	scanGen         int // incremented per scan start; devicesMsg carries it
+	scanCancel      context.CancelFunc
+	scanSource      string
+	scanResults     []device.Device
+	lastScanResults []device.Device
 
 	queueOpen bool
 	queueIdx  int
 
-	browserOpen    bool
-	browserDir     string
-	browserEntries []browserEntry // unfiltered, sorted directory listing
-	browserList    []browserEntry // entries after search + kind filter
-	browserIdx     int            // index into browserView
-	browserOffset  int
-	browserErr     string
+	browserOpen        bool
+	browserMode        browseMode
+	browserDir         string
+	libraryRootPath    string
+	browserEntries     []browserEntry // unfiltered, sorted directory listing
+	browserList        []browserEntry // entries after search + kind filter
+	browserIdx         int            // index into browserView
+	browserOffset      int
+	browserErr         string
+	libraryRename      bool
+	libraryRenamePath  string
+	libraryRenameInput string
+
+	browserPreviewGen     uint64
+	browserPreviewTabID   int
+	browserPreviewPath    string
+	browserPreviewKey     string
+	browserPreviewData    []byte
+	browserPreviewPending bool
+	browserPreviewErr     bool
+	browserPreviewCancel  context.CancelFunc
+	browserPreviewCache   *browserPreviewCache
+	browserPreviewDisplay termimage.Display
 
 	// Media-browser state (search/filter/sort). Listings are cached in
 	// browserEntries and only re-read on navigation/reload (r); filtering
@@ -326,11 +387,17 @@ type Model struct {
 	urlErr   string
 	urlBusy  bool
 
-	deviceOpen     bool
-	deviceList     []device.Device
-	deviceIdx      int
-	deviceScanning bool
-	deviceErr      string
+	deviceOpen        bool
+	deviceList        []device.Device
+	deviceIdx         int
+	deviceScanning    bool
+	deviceErr         string
+	deviceInputOpen   bool
+	deviceInputValue  string
+	deviceInputBusy   bool
+	deviceInputGen    uint64
+	deviceInputSource string
+	deviceInputCancel context.CancelFunc
 
 	// Device action step. Selecting a device (picker enter or add-tab
 	// selector enter) opens this step instead of starting streaming. The
@@ -404,6 +471,12 @@ type Model struct {
 	// Explicit transport selected for the remote overlay ("" = service
 	// default). Kept separate from any streaming tab.
 	remoteTransportProto string
+	// Independent target chooser for the autonomous remote. Browsing is
+	// read-only; a target session opens only after explicit confirmation.
+	remoteTargetOpen bool
+	remoteTargetList []remoteTargetOption
+	remoteTargetIdx  int
+	remoteTargetErr  string
 	// Manual app-link input used when the transport supports launch_app
 	// but cannot enumerate apps (e.g. Android TV Remote v2).
 	remoteAppManual bool
@@ -449,6 +522,7 @@ type Model struct {
 	// and written back by saveConfig. The C settings screen edits these;
 	// "o" keeps the alignment overlay.
 	cfgDevices         []config.RegisteredDevice
+	cfgLibraryFolders  []config.LibraryFolder
 	cfgKeybindings     map[string]string
 	cfgAppearance      config.Appearance
 	cfgRemoteLayouts   map[string]map[string]string
@@ -480,6 +554,12 @@ type Model struct {
 	gset         glyphs
 	remoteLayout atomic.Pointer[remoteLayout]
 
+	graphicsCaps    termimage.Caps
+	cellPixels      termimage.CellPixels
+	artworkCache    *termimage.Cache
+	artworkDisplay  termimage.Display
+	pendingGraphics string
+
 	shutdownOnce sync.Once
 }
 
@@ -488,24 +568,31 @@ type Model struct {
 func New(parent context.Context, opts Options) *Model {
 	ctx, cancel := context.WithCancel(parent)
 	m := &Model{
-		ctx:     ctx,
-		cancel:  cancel,
-		opts:    opts,
-		debugf:  opts.Debugf,
-		devices: append([]device.Device(nil), opts.Devices...),
-		picker:  opts.Device == nil,
-		width:   80,
-		ascii:   asciiMode(),
-		gset:    glyphSet(asciiMode()),
+		ctx:                 ctx,
+		cancel:              cancel,
+		opts:                opts,
+		debugf:              opts.Debugf,
+		devices:             append([]device.Device(nil), opts.Devices...),
+		picker:              opts.Device == nil,
+		width:               80,
+		ascii:               asciiMode(),
+		gset:                glyphSet(asciiMode()),
+		graphicsCaps:        termimage.Detect(),
+		artworkCache:        termimage.NewCache(8 << 20),
+		browserPreviewCache: newBrowserPreviewCache(browserPreviewCacheBytes),
 	}
 	if m.debugf == nil {
 		m.debugf = func(string, ...any) {}
 	}
+	m.cellPixels = termimage.DetectCellPixels(os.Stdout.Fd())
 	if m.opts.Probe == nil {
 		m.opts.Probe = probe.Probe
 	}
 	if m.opts.Resolve == nil {
 		m.opts.Resolve = resolve.Resolve
+	}
+	if m.opts.ResolveDevice == nil {
+		m.opts.ResolveDevice = device.Resolve
 	}
 
 	var st config.State
@@ -524,8 +611,10 @@ func New(parent context.Context, opts Options) *Model {
 	}
 	m.lastDevice, m.lastHost, m.lastDir, m.lastDeviceID = st.LastDevice, st.LastHost, st.LastDir, st.LastDeviceID
 	m.cfgDevices = st.Devices
+	m.cfgLibraryFolders = config.SanitizeLibraryFolders(st.LibraryFolders)
 	m.cfgKeybindings = st.Keybindings
 	m.cfgAppearance = st.Appearance
+	m.cfgAppearance.ImageBackend = config.NormalizeImageBackend(m.cfgAppearance.ImageBackend)
 	m.cfgRemoteLayouts = st.RemoteLayouts
 	m.cfgAdapterSettings = st.AdapterSettings
 	m.devicesSvc = opts.DevicesSvc
@@ -544,11 +633,17 @@ func New(parent context.Context, opts Options) *Model {
 
 	if opts.Device != nil {
 		tb := m.newTab(*opts.Device)
+		if opts.StartRemote || opts.DeferConnect {
+			tb.connecting = false
+		}
 		if opts.FilePath != "" {
 			tb.q.Add(m.localItem(opts.FilePath))
 			tb.autoplay = true
 		}
 		m.active = len(m.tabs) - 1
+		if opts.FilePath == "" && !opts.StartRemote {
+			m.openBrowser(tb)
+		}
 	} else {
 		m.preselectPicker()
 	}
@@ -611,11 +706,17 @@ func (m *Model) noteExternal(tb *tab) {
 	if tb == nil || tb.mediaURL != "" {
 		return
 	}
+	if tb.filePath != "" {
+		tb.filePath = ""
+		m.clearArtwork(tb)
+	}
 	if isActiveState(tb.state.PlayerState) {
-		if tb.mediaTitle == "" {
+		if title := strings.TrimSpace(tb.state.MediaTitle); title != "" {
+			tb.mediaTitle = title
+		} else if tb.mediaTitle == "" {
 			tb.mediaTitle = "reproducción externa"
 		}
-	} else if tb.mediaTitle == "reproducción externa" {
+	} else {
 		tb.mediaTitle = ""
 	}
 }
@@ -624,7 +725,7 @@ func (m *Model) noteExternal(tb *tab) {
 // TV is now playing something else. This is what keeps s/ctrl+w/q from sending
 // Home for external playback.
 func (m *Model) syncOwnership(tb *tab) {
-	if tb == nil || tb.mediaURL == "" || !isActiveState(tb.state.PlayerState) {
+	if tb == nil || tb.mediaURL == "" {
 		return
 	}
 	or, ok := tb.session.(OwnershipReporter)
@@ -633,32 +734,32 @@ func (m *Model) syncOwnership(tb *tab) {
 	}
 	m.debugf("OWNERSHIP tab=%d lost; the TV plays external media", tb.id)
 	tb.mediaURL = ""
-	tb.mediaTitle = "reproducción externa"
+	if isActiveState(tb.state.PlayerState) {
+		tb.mediaTitle = strings.TrimSpace(tb.state.MediaTitle)
+		if tb.mediaTitle == "" {
+			tb.mediaTitle = "reproducción externa"
+		}
+	} else {
+		tb.mediaTitle = ""
+	}
+	tb.filePath = ""
+	m.clearArtwork(tb)
 	tb.probeInfo = probe.Info{}
 	tb.probePath = ""
-	if m.tabIsActive(tb) {
+	if isActiveState(tb.state.PlayerState) && m.tabIsActive(tb) {
 		m.setNotice("la TV pasó a reproducción externa; castui ya no controla ese medio", noticeWarn)
 	}
 }
 
-// tabForDevice finds an open tab for the same physical device. Identity
-// is the stable physical ID (never host or display name alone); a legacy
-// kind+host match is accepted only when the candidate has no persistent
-// identity to compare (both sides endpoint-derived with empty persistent
-// IDs), which keeps pre-service test fixtures working without making
-// host equality an identity rule in production.
+// tabForDevice finds an open tab for the same physical device. Identity is
+// the stable physical ID or explicitly shared hardware ID, never a host or
+// display name by itself.
 func (m *Model) tabForDevice(d device.Device) *tab {
-	id := d.Physical().ID
+	identity := d.Physical()
 	for _, tb := range m.tabs {
-		if tb.dev.Physical().ID == id {
+		physical := tb.dev.Physical()
+		if physical.ID == identity.ID || identity.HardwareID != "" && physical.HardwareID == identity.HardwareID {
 			return tb
-		}
-	}
-	if device.IsProvisionalID(id) {
-		for _, tb := range m.tabs {
-			if tb.dev.Kind == d.Kind && tb.dev.Host == d.Host {
-				return tb
-			}
 		}
 	}
 	return nil
@@ -668,6 +769,19 @@ func (m *Model) tabForDevice(d device.Device) *tab {
 // (the initial -d tab).
 func (m *Model) Init() tea.Cmd {
 	cmds := []tea.Cmd{tickCmd()}
+	if m.picker && len(m.devices) == 0 && m.canScan() {
+		m.scanning = true
+		cmds = append(cmds, m.scanCmd("picker"))
+	}
+	if m.browserOpen {
+		cmds = append(cmds, m.requestBrowserPreview())
+	}
+	if m.opts.StartRemote {
+		m.opts.StartRemote = false
+		if m.tab() != nil {
+			cmds = append(cmds, m.switchWorkspaceMode(workspaceRemote))
+		}
+	}
 	for _, tb := range m.tabs {
 		if tb.connecting && tb.session == nil {
 			cmds = append(cmds, m.connectCmd(tb))
@@ -686,6 +800,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.cellPixels = termimage.DetectCellPixels(os.Stdout.Fd())
+		m.pendingGraphics += m.artworkDisplay.Hide()
+		m.pendingGraphics += m.browserPreviewDisplay.Hide()
 		m.remoteLayout.Store(nil)
 		m.mainSeek = nil
 		m.alignOffX, m.alignOffY, m.alignOffScreen = 0, 0, ""
@@ -760,6 +877,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tb.connecting = false
 		if msg.err != nil {
 			tb.connErr = msg.err
+			if tb.autoplay {
+				tb.autoplay = false
+				tb.advancing = false
+				tb.advanceBlocked = true
+			}
 			if m.tabIsActive(tb) {
 				m.errLine = "conexión: " + msg.err.Error()
 			}
@@ -862,16 +984,34 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tb.mediaURL = msg.url
 		tb.mediaTitle = msg.item.Title
 		tb.state = cast.State{PlayerState: "BUFFERING"}
+		m.clearArtwork(tb)
 		if msg.item.Source.Path != "" {
 			tb.filePath = msg.item.Source.Path
 			tb.probePath = msg.item.Source.Path
 			tb.probeInfo = probe.Info{}
 			m.debugf("LOADED tab=%d title=%q mime=%s url=%s", tb.id, msg.item.Title, msg.mime, msg.url)
-			return m, m.probeCmd(tb, msg.item.Source.Path)
+			return m, tea.Batch(m.probeCmd(tb, msg.item.Source.Path), m.artworkCmd(tb, msg.item.Source.Path, tb.artworkGen))
 		}
+		tb.filePath = ""
 		tb.probeInfo = probe.Info{}
 		tb.probePath = ""
 		m.debugf("LOADED tab=%d title=%q mime=%s url=%s", tb.id, msg.item.Title, msg.mime, msg.url)
+		return m, nil
+
+	case artworkResultMsg:
+		tb := m.tabByID(msg.tabID)
+		if tb == nil || msg.gen != tb.artworkGen || msg.mediaPath != tb.filePath {
+			return m, nil
+		}
+		if msg.err != nil {
+			return m, nil
+		}
+		tb.artworkPath = msg.artworkPath
+		tb.artwork = append(tb.artwork[:0], msg.data...)
+		return m, nil
+
+	case browserPreviewResultMsg:
+		m.updateBrowserPreview(msg)
 		return m, nil
 
 	case probeResultMsg:
@@ -934,6 +1074,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.tabIsActive(tb) && m.errLine != "" {
 			m.errLine = ""
+		}
+		if msg.action == "stop" {
+			tb.mediaURL = ""
+			tb.mediaTitle = ""
+			tb.filePath = ""
+			m.clearArtwork(tb)
+			tb.probePath = ""
+			tb.probeInfo = probe.Info{}
 		}
 		if tb.relVol == nil && (msg.action == "volumen" || msg.action == "mute") {
 			return m, m.volumeCmd(tb)
@@ -1037,57 +1185,137 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.gen != 0 && msg.gen < m.scanGen {
 			return m, nil
 		}
-		if msg.err != nil {
-			if msg.source == "device" {
-				m.deviceScanning = false
-				m.deviceErr = msg.err.Error()
-			} else {
-				m.scanning = false
-				m.errLine = "escaneo: " + msg.err.Error()
-			}
-			return m, nil
+		var previous []device.Device
+		previousIndex := -1
+		if msg.source == "device" {
+			previous, previousIndex = m.deviceList, m.deviceIdx
+		} else {
+			previous, previousIndex = m.devices, m.pickerIdx
 		}
-		// Register every scan result with the device service so opened
-		// remotes and future scans agree on physical identity. Scans are
-		// observations: RegisterObservation stamps source provenance and
-		// endpoint freshness, which per-endpoint expiry relies on.
-		// Failures are surfaced, never silently discarded.
-		if m.devicesSvc != nil {
-			for _, d := range msg.devices {
-				source := d.Source
-				if source == "" {
-					source = msg.source
-				}
-				obs := device.Observation{
-					Source:     source,
-					Device:     d.Physical(),
-					ObservedAt: time.Now(),
-				}
-				if _, err := m.devicesSvc.RegisterObservation(obs); err != nil {
-					m.debugf("RES CAN register device=%s failed: %v", d.String(), err)
-					if msg.source == "device" {
-						m.deviceErr = "registro: " + err.Error()
-					} else {
-						m.errLine = "registro: " + err.Error()
+		if len(msg.devices) > 0 {
+			// Register only the newly completed source batch. Re-registering
+			// earlier batches would falsely refresh their endpoint timestamps.
+			if m.devicesSvc != nil {
+				for _, d := range msg.devices {
+					source := d.Source
+					if source == "" {
+						source = msg.source
+					}
+					obs := device.Observation{
+						Source:     source,
+						Device:     d.Physical(),
+						ObservedAt: time.Now(),
+					}
+					if _, err := m.devicesSvc.RegisterObservation(obs); err != nil {
+						m.debugf("RES CAN register device=%s failed: %v", d.String(), err)
+						if msg.source == "device" {
+							m.deviceErr = "registro: " + err.Error()
+						} else {
+							m.errLine = "registro: " + err.Error()
+						}
 					}
 				}
 			}
+			m.scanResults = device.MergeDiscoveredDevices(m.scanResults, msg.devices)
+			for _, discovered := range msg.devices {
+				m.mergeDeviceIntoTabs(discovered)
+			}
+			if msg.source == "device" {
+				m.deviceList = device.MergeDiscoveredDevices(m.deviceList, msg.devices)
+				m.deviceIdx = preserveDeviceIndex(previous, previousIndex, m.deviceList)
+				if m.deviceIdx < 0 {
+					m.deviceIdx = m.preselectDevice(m.deviceList)
+				}
+			} else {
+				m.devices = device.MergeDiscoveredDevices(m.devices, msg.devices)
+				m.pickerIdx = preserveDeviceIndex(previous, previousIndex, m.devices)
+				if m.pickerIdx < 0 {
+					m.preselectPicker()
+				}
+			}
+		}
+		if msg.err != nil && !(msg.done && len(m.scanResults) > 0 && errors.Is(msg.err, context.DeadlineExceeded)) {
+			if msg.source == "device" {
+				m.deviceErr = msg.err.Error()
+				if m.remoteTargetOpen {
+					m.remoteTargetErr = "escaneo: " + msg.err.Error()
+				}
+			} else {
+				m.errLine = "escaneo: " + msg.err.Error()
+			}
+		}
+		if !msg.done {
+			if msg.ctx != nil && msg.events != nil {
+				return m, scanResultCmd(msg.ctx, msg.events, msg.source, msg.gen)
+			}
+			return m, nil
+		}
+		if m.scanCancel != nil {
+			m.scanCancel()
+			m.scanCancel = nil
 		}
 		if msg.source == "device" {
 			m.deviceScanning = false
-			m.deviceList = msg.devices
-			m.deviceIdx = m.preselectDevice(msg.devices)
+			if m.remoteTargetOpen {
+				m.remoteTargetsStart()
+			}
+		} else {
+			m.scanning = false
+		}
+		m.lastScanResults = append([]device.Device(nil), m.scanResults...)
+		m.scanSource = ""
+		m.scanResults = nil
+		return m, nil
+
+	case deviceResolvedMsg:
+		if msg.gen != m.deviceInputGen || !m.deviceInputOpen {
 			return m, nil
 		}
-		m.scanning = false
-		m.devices = msg.devices
-		// Re-derive the picker position from identity (pinned last
-		// device / active tab), not merely clamp the old index: after a
-		// rescan the same device may sit at a different row.
-		m.preselectPicker()
-		if m.pickerIdx >= len(m.devices) {
-			m.pickerIdx = max(0, len(m.devices)-1)
+		if m.deviceInputCancel != nil {
+			m.deviceInputCancel()
+			m.deviceInputCancel = nil
 		}
+		m.deviceInputBusy = false
+		m.deviceInputOpen = false
+		m.deviceInputValue = ""
+		if msg.err != nil {
+			if msg.source == "device" {
+				m.deviceErr = msg.err.Error()
+			} else {
+				m.errLine = msg.err.Error()
+			}
+			return m, nil
+		}
+		if m.devicesSvc != nil {
+			obs := device.Observation{Source: msg.device.Source, Device: msg.device.Physical(), ObservedAt: time.Now()}
+			if obs.Source == "" {
+				obs.Source = "explicit-address"
+			}
+			registered, err := m.devicesSvc.RegisterObservation(obs)
+			if err != nil {
+				if msg.source == "device" {
+					m.deviceErr = "registro: " + err.Error()
+				} else {
+					m.errLine = "registro: " + err.Error()
+				}
+				return m, nil
+			}
+			registeredCopy := registered.Clone()
+			msg.device.PhysicalDevice = &registeredCopy
+		}
+		if m.scanning || m.deviceScanning {
+			m.scanResults = device.MergeDiscoveredDevices(m.scanResults, []device.Device{msg.device})
+		} else {
+			m.lastScanResults = device.MergeDiscoveredDevices(m.lastScanResults, []device.Device{msg.device})
+		}
+		if msg.source == "device" {
+			m.deviceList = appendDeviceUnique(m.deviceList, msg.device)
+			m.deviceIdx = indexOfDevice(m.deviceList, msg.device)
+		} else {
+			m.devices = appendDeviceUnique(m.devices, msg.device)
+			m.pickerIdx = indexOfDevice(m.devices, msg.device)
+		}
+		m.openDeviceActions(msg.device, msg.source)
 		return m, nil
 
 	case tea.MouseMsg:
@@ -1138,25 +1366,30 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 	case cast.EventStatus:
 		tb.state = ev.State
 		m.noteExternal(tb)
-		if tb.state.PlayerState == "IDLE" && tb.mediaURL != "" {
-			m.debugf("OWNERSHIP tab=%d cleared on IDLE/%s", tb.id, tb.state.IdleReason)
-			tb.mediaURL = ""
-		}
 		m.syncOwnership(tb)
 	case cast.EventFinished:
 		tb.state = ev.State
 		m.noteExternal(tb)
+		m.syncOwnership(tb)
 		dup := ev.State.MediaSessionID != 0 && ev.State.MediaSessionID == tb.lastFinishedMedia
 		cmd := m.maybeAutoAdvance(tb, ev)
 		if cmd == nil && !tb.advancing && !dup {
 			// No advance happened: drop ownership so a later external
 			// playback cannot inherit the item that just ended.
 			tb.mediaURL = ""
+			tb.filePath = ""
+			m.clearArtwork(tb)
+			tb.probePath = ""
+			tb.probeInfo = probe.Info{}
 		}
 		return cmd
 	case cast.EventFailed:
 		tb.state = ev.State
 		tb.mediaURL = ""
+		tb.filePath = ""
+		m.clearArtwork(tb)
+		tb.probePath = ""
+		tb.probeInfo = probe.Info{}
 		tb.advanceBlocked = true
 		if m.tabIsActive(tb) {
 			if ev.Err != nil {
@@ -1192,6 +1425,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	if (m.remoteOpen || m.showRemoteInline) && m.remotePairOpen {
 		return m.remotePairKey(k, key)
 	}
+	if (m.remoteOpen || m.showRemoteInline) && m.remoteTargetOpen {
+		return m.remoteTargetKey(key)
+	}
 	if (m.remoteOpen || m.showRemoteInline) && m.remoteTransportOpen {
 		return m.remoteTransportKey(k, key)
 	}
@@ -1200,6 +1436,43 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// remote shortcuts (see remoteTextKey in remote.go).
 	if (m.remoteOpen || m.showRemoteInline) && (m.remoteTextInputActive() || m.remoteAppMode || m.remoteAppManual) {
 		return m.remoteTextKey(k, key)
+	}
+	if tb := m.tab(); tb != nil && !m.picker && !m.showHelp && !m.deviceOpen && !m.urlOpen && !m.settingsOpen && !m.fullSettingsOpen && !m.libraryRename {
+		mode := tb.workspace.mode
+		if mode == workspaceSettings && m.fullSettingsCapture {
+			return m.fullSettingsKey(key)
+		}
+		switch key {
+		case "alt+left":
+			return m, m.cycleTab(-1)
+		case "alt+right":
+			return m, m.cycleTab(1)
+		case "f1":
+			return m, m.switchWorkspaceMode(workspaceCast)
+		case "f2":
+			return m, m.switchWorkspaceMode(workspaceRemote)
+		case "f3":
+			return m, m.switchWorkspaceMode(workspaceSettings)
+		case "esc":
+			if mode == workspaceRemote || mode == workspaceSettings {
+				return m, m.switchWorkspaceMode(workspaceCast)
+			}
+		case "ctrl+b":
+			if mode == workspaceCast && !m.browserOpen {
+				if m.browserMode == browseLibrary {
+					m.switchBrowseMode(browseFiles)
+				} else {
+					m.switchBrowseMode(browseLibrary)
+				}
+				return m, nil
+			}
+		}
+		if mode == workspaceRemote {
+			return m.remoteKey(key)
+		}
+		if mode == workspaceSettings {
+			return m.fullSettingsKey(key)
+		}
 	}
 	switch {
 	case m.fullSettingsOpen:
@@ -1240,24 +1513,16 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	}
 	tb := m.tab()
 	if tb == nil {
-		// No streaming tab: remote control is still a genuine workflow.
-		// The remote keys ('k' dedicated, 'g' inline) and the device
-		// picker resolve a device from the registry/service; no tab is
-		// created merely to make the remote work.
+		// Device selection leads to a per-device workspace; remote control
+		// remains available without creating a Cast session.
 		if key == m.effectiveKey(config.KeyQuit) {
 			return m.quit()
 		}
 		if key == m.effectiveKey(config.KeyOpenRemote) {
-			return m.openRemote(nil)
+			return m.openDeviceSelector()
 		}
 		if key == m.effectiveKey(config.KeyToggleRemote) {
-			if m.showRemoteInline {
-				m.showRemoteInline = false
-				m.focusArea = focusTransport
-				m.resetPairing()
-				return m, nil
-			}
-			return m.openInlineRemote()
+			return m.openDeviceSelector()
 		}
 		if key == m.effectiveKey(config.KeyDevicePicker) || key == "+" || key == "d" {
 			return m.openDeviceSelector()
@@ -1276,6 +1541,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) pickerKey(key string) (tea.Model, tea.Cmd) {
+	if m.deviceInputOpen {
+		return m.deviceInputKey(key)
+	}
 	if m.deviceActionOpen {
 		return m.deviceActionKey(key)
 	}
@@ -1301,29 +1569,19 @@ func (m *Model) pickerKey(key string) (tea.Model, tea.Cmd) {
 		m.openDeviceActions(m.devices[m.pickerIdx], "picker")
 		return m, nil
 	case "r":
-		if m.opts.Scan != nil && !m.scanning {
+		if m.canScan() && !m.scanning {
 			m.scanning = true
 			return m, m.scanCmd("picker")
 		}
+	case "i":
+		m.openDeviceIPInput("picker")
 	case "m":
-		// Open the autonomous remote for the highlighted device without
-		// creating a streaming tab (shared device-ID path); enter still
-		// connects streaming as before.
+		// Preserve the remote shortcut while routing it through the same
+		// workspace action that binds the endpoint to a device tab.
 		if len(m.devices) == 0 {
 			return m, nil
 		}
-		dev := m.devices[m.pickerIdx]
-		id := dev.Physical().ID
-		if m.devicesSvc != nil {
-			phys, err := m.devicesSvc.Register(dev.Physical())
-			if err != nil {
-				m.errLine = "registro: " + err.Error()
-				return m, nil
-			}
-			id = phys.ID
-		}
-		m.picker = false
-		return m.openRemoteForDevice(id)
+		return m.openDeviceRemoteAction(m.devices[m.pickerIdx], "picker")
 	case "o":
 		if key == m.effectiveKey(config.KeyAlignment) {
 			m.openSettings()
@@ -1356,7 +1614,7 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		return m.quit()
 	}
 	if key == m.effectiveKey(config.KeyOpenRemote) {
-		return m.openRemote(tb)
+		return m, m.switchWorkspaceMode(workspaceRemote)
 	}
 	if key == m.effectiveKey(config.KeyToggleRemote) {
 		if m.showRemoteInline {
@@ -1381,8 +1639,7 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key == m.effectiveKey(config.KeyOpenSettings) {
-		m.openFullSettings()
-		return m, nil
+		return m, m.switchWorkspaceMode(workspaceSettings)
 	}
 	if key == m.effectiveKey(config.KeyAlignment) {
 		m.openSettings()
@@ -1402,22 +1659,18 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 	}
 	switch key {
 	case "ctrl+w":
-		m.closeTab(m.active)
-		return m, nil
+		return m, m.closeTab(m.active)
 	case "tab":
-		m.cycleTab(1)
-		return m, nil
+		return m, m.cycleTab(1)
 	case "shift+tab":
-		m.cycleTab(-1)
-		return m, nil
+		return m, m.cycleTab(-1)
 	case "+", "d":
 		// Historical device-picker aliases that are not configurable
 		// actions; "t" itself goes through effectiveKey above.
 		return m.openDeviceSelector()
 	}
 	if len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
-		m.jumpTab(int(key[0] - '1'))
-		return m, nil
+		return m, m.jumpTab(int(key[0] - '1'))
 	}
 
 	if tb.session == nil {
@@ -1427,15 +1680,26 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 	case " ":
 		switch tb.state.PlayerState {
 		case "PAUSED":
+			if !capabilitiesFor(tb).Play {
+				m.setNotice("reanudar no disponible: el transporte no admite Play", noticeWarn)
+				return m, nil
+			}
 			return m, m.opCmd(tb, "play", tb.session.Play)
 		case "PLAYING", "BUFFERING":
+			if !capabilitiesFor(tb).Pause {
+				m.setNotice("pausa no disponible: el transporte no admite Pause", noticeWarn)
+				return m, nil
+			}
 			return m, m.opCmd(tb, "pause", tb.session.Pause)
 		default:
+			if !capabilitiesFor(tb).Play {
+				m.setNotice("reproducir no disponible: el transporte no admite Play", noticeWarn)
+				return m, nil
+			}
 			return m, m.opCmd(tb, "play", tb.session.Play)
 		}
 	case "s":
 		owns := tb.ownsActiveMedia()
-		cmd := m.stopOwnMediaCmd(tb)
 		if !owns && isActiveState(tb.state.PlayerState) {
 			// Not ours: never send Stop/Home. Block auto-advance too, so a
 			// FINISHED event already in flight cannot start our next item.
@@ -1443,9 +1707,16 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 			m.setNotice("no se detiene: castui no cargó este medio", noticeWarn)
 			return m, nil
 		}
+		if owns && !capabilitiesFor(tb).Stop {
+			m.setNotice("detener no disponible: el transporte no admite Stop", noticeWarn)
+			return m, nil
+		}
+		cmd := m.stopOwnMediaCmd(tb)
 		tb.state = cast.State{PlayerState: "IDLE"}
 		tb.mediaTitle = ""
 		tb.mediaURL = ""
+		tb.filePath = ""
+		m.clearArtwork(tb)
 		tb.probeInfo = probe.Info{}
 		tb.probePath = ""
 		// A FINISHED event may already be in flight; block it so a manual
@@ -1496,27 +1767,32 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 }
 
 // cycleTab moves through tabs; only the active tab is affected.
-func (m *Model) cycleTab(delta int) {
+func (m *Model) cycleTab(delta int) tea.Cmd {
 	if len(m.tabs) < 2 {
-		return
+		return nil
 	}
-	m.active = (m.active + delta + len(m.tabs)) % len(m.tabs)
+	return m.activateTab((m.active + delta + len(m.tabs)) % len(m.tabs))
 }
 
-func (m *Model) jumpTab(i int) {
+func (m *Model) jumpTab(i int) tea.Cmd {
 	if i >= 0 && i < len(m.tabs) {
-		m.active = i
+		return m.activateTab(i)
 	}
+	return nil
 }
 
 // closeTab tears down one tab: cancel its context, stop only media castui
 // loaded, close session and server, then fix the active index (or fall back to
 // the picker when none remain).
-func (m *Model) closeTab(idx int) {
+func (m *Model) closeTab(idx int) tea.Cmd {
 	if idx < 0 || idx >= len(m.tabs) {
-		return
+		return nil
 	}
 	tb := m.tabs[idx]
+	wasActive := idx == m.active
+	if wasActive {
+		m.saveWorkspace(tb)
+	}
 	m.debugf("TAB close id=%d dev=%s", tb.id, tb.dev.String())
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	if err := m.stopIfOwnMedia(tb, ctx); err != nil {
@@ -1556,8 +1832,8 @@ func (m *Model) closeTab(idx int) {
 	if len(m.tabs) == 0 {
 		m.active = 0
 		m.picker = true
-		m.queueOpen = false
-		return
+		m.clearWorkspaceView()
+		return nil
 	}
 	if idx < m.active {
 		m.active--
@@ -1565,6 +1841,13 @@ func (m *Model) closeTab(idx int) {
 	if m.active >= len(m.tabs) {
 		m.active = len(m.tabs) - 1
 	}
+	if wasActive {
+		m.restoreWorkspace(m.tab())
+		if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
+			return m.openWorkspaceRemote(tb)
+		}
+	}
+	return nil
 }
 
 // ownsActiveMedia is the one rule for stopping: castui loaded the media
@@ -1586,6 +1869,9 @@ func (tb *tab) ownsActiveMedia() bool {
 // media and a session exists.
 func stopOwned(sess Session, owns bool, ctx context.Context) error {
 	if sess == nil || !owns {
+		return nil
+	}
+	if reporter, ok := sess.(CapabilityReporter); ok && !reporter.Capabilities().Stop {
 		return nil
 	}
 	if ownedStopper, ok := sess.(OwnedPlaybackStopper); ok {
@@ -1618,6 +1904,7 @@ func (m *Model) stopOwnMediaCmd(tb *tab) tea.Cmd {
 
 func (m *Model) quit() (tea.Model, tea.Cmd) {
 	m.quitting = true
+	m.pendingGraphics += m.artworkDisplay.Hide()
 	m.shutdown()
 	return m, tea.Quit
 }
@@ -1630,6 +1917,10 @@ func (m *Model) Shutdown() { m.shutdown() }
 func (m *Model) shutdown() {
 	m.shutdownOnce.Do(func() {
 		m.debugf("SHUTDOWN begin tabs=%d", len(m.tabs))
+		if m.scanCancel != nil {
+			m.scanCancel()
+			m.scanCancel = nil
+		}
 		m.cancel()
 		for _, tb := range m.tabs {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -1686,17 +1977,155 @@ func (m *Model) connectCmd(tb *tab) tea.Cmd {
 	}
 }
 
+const deviceDiscoveryTimeout = 10 * time.Second
+
+func (m *Model) canScan() bool {
+	return m.opts.ProgressScan != nil || m.opts.Scan != nil
+}
+
+func preserveDeviceIndex(previous []device.Device, previousIndex int, current []device.Device) int {
+	if previousIndex < 0 || previousIndex >= len(previous) {
+		return -1
+	}
+	identity := previous[previousIndex].Physical()
+	for i, candidate := range current {
+		p := candidate.Physical()
+		if p.ID == identity.ID || identity.HardwareID != "" && p.HardwareID == identity.HardwareID {
+			return i
+		}
+	}
+	return -1
+}
+
+func deviceInList(target device.Device, devices []device.Device) bool {
+	return preserveDeviceIndex([]device.Device{target}, 0, devices) >= 0
+}
+
+func (m *Model) mergeDeviceIntoTabs(observed device.Device) device.Device {
+	mergedResult := observed
+	for _, tb := range m.tabs {
+		merged := device.MergeDiscoveredDevices([]device.Device{tb.dev}, []device.Device{observed})
+		if len(merged) == 1 {
+			tb.dev = merged[0]
+			mergedResult = merged[0]
+		}
+	}
+	return mergedResult
+}
+
+func (m *Model) deviceDiscoveryStatus(d device.Device) string {
+	if m.scanning || m.deviceScanning {
+		if deviceInList(d, m.scanResults) {
+			return "visto en esta búsqueda"
+		}
+		return "comprobando"
+	}
+	if deviceInList(d, m.lastScanResults) {
+		return "visto en esta sesión"
+	}
+	return "no visto; disponibilidad desconocida"
+}
+
+func (m *Model) deviceAvailabilityUnknown(d device.Device) bool {
+	if m.scanning || m.deviceScanning {
+		return !deviceInList(d, m.scanResults)
+	}
+	return !deviceInList(d, m.lastScanResults)
+}
+
+func (m *Model) deviceIdentitySeen(id string, inProgress bool) bool {
+	devices := m.lastScanResults
+	if inProgress {
+		devices = m.scanResults
+	}
+	for _, d := range devices {
+		if d.Physical().ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func (m *Model) scanCmd(source string) tea.Cmd {
 	// Generation is captured now (scan start); a newer scan supersedes
 	// this one and its late result is dropped in Update.
 	m.scanGen++
 	gen := m.scanGen
-	return func() tea.Msg {
-		if m.opts.Scan == nil {
-			return devicesMsg{source: source, gen: gen, err: errors.New("escaneo no disponible")}
+	if m.scanCancel != nil {
+		m.scanCancel()
+		if m.scanSource == "device" {
+			m.deviceScanning = false
+		} else if m.scanSource != "" {
+			m.scanning = false
 		}
-		devices, err := m.opts.Scan(m.ctx)
-		return devicesMsg{source: source, gen: gen, devices: devices, err: err}
+	}
+	m.scanSource = source
+	if source == "device" {
+		m.deviceScanning = true
+		m.deviceErr = ""
+		m.remoteTargetErr = ""
+	} else {
+		m.scanning = true
+		m.errLine = ""
+	}
+	m.scanResults = nil
+	ctx, cancel := context.WithTimeout(m.ctx, deviceDiscoveryTimeout)
+	m.scanCancel = cancel
+	return func() tea.Msg {
+		events := make(chan devicesMsg, 1)
+		publish := func(devices []device.Device) {
+			if len(devices) == 0 {
+				return
+			}
+			select {
+			case events <- devicesMsg{source: source, gen: gen, devices: devices}:
+			case <-ctx.Done():
+			}
+		}
+		go func() {
+			var err error
+			switch {
+			case m.opts.ProgressScan != nil:
+				err = m.opts.ProgressScan(ctx, publish)
+			case m.opts.Scan != nil:
+				var devices []device.Device
+				devices, err = m.opts.Scan(ctx)
+				publish(devices)
+			default:
+				err = errors.New("escaneo no disponible")
+			}
+			select {
+			case events <- devicesMsg{source: source, gen: gen, err: err, done: true}:
+			case <-ctx.Done():
+			}
+			close(events)
+		}()
+		return scanResultCmd(ctx, events, source, gen)()
+	}
+}
+
+func scanResultCmd(ctx context.Context, events <-chan devicesMsg, source string, gen int) tea.Cmd {
+	return func() tea.Msg {
+		select {
+		case msg, ok := <-events:
+			if !ok {
+				return devicesMsg{source: source, gen: gen, done: true}
+			}
+			msg.ctx = ctx
+			msg.events = events
+			return msg
+		case <-ctx.Done():
+			select {
+			case msg, ok := <-events:
+				if ok {
+					msg.ctx = ctx
+					msg.events = events
+					return msg
+				}
+			default:
+			}
+			return devicesMsg{source: source, gen: gen, err: ctx.Err(), done: true}
+		}
 	}
 }
 
@@ -1774,6 +2203,10 @@ func (m *Model) duration(tb *tab) time.Duration {
 
 func (m *Model) seekCmd(tb *tab, delta time.Duration) tea.Cmd {
 	if tb == nil || tb.session == nil {
+		return nil
+	}
+	if !capabilitiesFor(tb).Seek {
+		m.setNotice("búsqueda no disponible: el transporte no admite Seek", noticeWarn)
 		return nil
 	}
 	pos := tb.state.Position + delta

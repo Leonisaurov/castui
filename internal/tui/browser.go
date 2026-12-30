@@ -12,30 +12,34 @@ import (
 
 // browserEntry is one row of the file browser.
 type browserEntry struct {
-	name  string
-	path  string
-	dir   bool
-	up    bool
-	size  int64
-	kind  mediaKind
-	mtime time.Time
+	name               string
+	path               string
+	dir                bool
+	up                 bool
+	libraryUnavailable bool
+	size               int64
+	kind               mediaKind
+	mtime              time.Time
 }
 
-// initialBrowseDir picks the starting directory: the argument/current file's
-// folder, then the persisted last directory, then the process cwd.
+// initialBrowseDir prefers an explicit directory, then a supplied media file's
+// parent, and otherwise the process working directory.
 func (m *Model) initialBrowseDir(tb *tab) string {
 	candidates := []string{}
+	if m.opts.StartDir != "" {
+		candidates = append(candidates, m.opts.StartDir)
+	}
 	if tb != nil && tb.filePath != "" {
 		candidates = append(candidates, filepath.Dir(tb.filePath))
 	}
 	if m.opts.FilePath != "" {
 		candidates = append(candidates, filepath.Dir(m.opts.FilePath))
 	}
-	if m.lastDir != "" {
-		candidates = append(candidates, m.lastDir)
-	}
 	for _, dir := range candidates {
 		if isDir(dir) {
+			if absolute, err := filepath.Abs(dir); err == nil {
+				return absolute
+			}
 			return dir
 		}
 	}
@@ -58,8 +62,13 @@ func (m *Model) openBrowser(tb *tab) {
 		return
 	}
 	m.browserOpen = true
-	m.browserErr = ""
-	m.loadDir(m.initialBrowseDir(tb))
+	if m.browserMode == browseLibrary && m.browserDir == "" {
+		m.reloadDir()
+	} else if m.browserDir == "" {
+		m.loadDir(m.initialBrowseDir(tb))
+	} else if !isDir(m.browserDir) {
+		m.reloadDir()
+	}
 }
 
 // loadDir switches directory, resets the cursor and persists the choice.
@@ -67,9 +76,10 @@ func (m *Model) loadDir(dir string) {
 	m.browserDir = dir
 	m.browserIdx = 0 // applyBrowserView moves it past ".." (see below)
 	m.browserOffset = 0
-	m.lastDir = dir
-	m.saveConfig()
-	clearDirCountCache()
+	if m.browserMode == browseFiles {
+		m.lastDir = dir
+		m.saveConfig()
+	}
 	m.reloadDir()
 }
 
@@ -79,6 +89,10 @@ func (m *Model) loadDir(dir string) {
 func (m *Model) reloadDir() {
 	m.browserErr = ""
 	clearDirCountCache()
+	if m.browserMode == browseLibrary && m.browserDir == "" {
+		m.loadLibraryRoot()
+		return
+	}
 	list, err := readBrowserDir(m.browserDir)
 	if err != nil {
 		m.browserErr = fmt.Sprintf("%s: %v", m.browserDir, err)
@@ -87,14 +101,36 @@ func (m *Model) reloadDir() {
 		m.browserIdx = 0
 		return
 	}
+	if m.browserMode == browseLibrary && filepath.Clean(m.browserDir) == filepath.Clean(m.libraryRootPath) && len(list) > 0 && list[0].up {
+		list = list[1:]
+	}
 	m.browserEntries = list
+	m.applyBrowserView()
+}
+
+func (m *Model) loadLibraryRoot() {
+	m.browserDir = ""
+	m.libraryRootPath = ""
+	m.browserErr = ""
+	m.browserEntries = make([]browserEntry, 0, len(m.cfgLibraryFolders))
+	for _, folder := range m.cfgLibraryFolders {
+		m.browserEntries = append(m.browserEntries, browserEntry{
+			name:               folder.Name,
+			path:               folder.Path,
+			dir:                true,
+			kind:               kindDir,
+			libraryUnavailable: !isDir(folder.Path),
+		})
+	}
+	m.browserIdx = min(m.browserIdx, max(0, len(m.browserEntries)-1))
+	m.browserOffset = min(m.browserOffset, max(0, len(m.browserEntries)-1))
 	m.applyBrowserView()
 }
 
 // browserWindowSize is how many rows the list shows: fills the terminal
 // height instead of a fixed 18 (the view caps total height itself).
 func (m *Model) browserWindowSize() int {
-	h := m.height - 12
+	h := m.height - 12 - m.workspaceChromeLineCount(m.tab())
 	if h < 5 {
 		h = 5
 	}
@@ -135,10 +171,18 @@ func (m *Model) browserKey(key string) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) browserKeyMsg(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+	model, cmd := m.browserKeyMsgCore(k)
+	return model, tea.Batch(cmd, m.requestBrowserPreview())
+}
+
+func (m *Model) browserKeyMsgCore(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	tb := m.tab()
 	if tb == nil {
 		m.browserOpen = false
 		return m, nil
+	}
+	if m.libraryRename {
+		return m.libraryRenameKey(k)
 	}
 	key := k.String()
 	switch key {
@@ -156,6 +200,36 @@ func (m *Model) browserKeyMsg(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.browserOpen = false
 		m.showHelp = true
 		return m, nil
+	case "ctrl+b":
+		if m.browserMode == browseLibrary {
+			m.switchBrowseMode(browseFiles)
+		} else {
+			m.switchBrowseMode(browseLibrary)
+		}
+	case "ctrl+a":
+		if m.browserMode == browseFiles {
+			if e, ok := m.browserSelected(); ok && e.dir {
+				m.addLibraryFolder(e.path)
+			} else {
+				m.setNotice("selecciona una carpeta para añadirla a Library", noticeWarn)
+			}
+		}
+	case "ctrl+x":
+		m.removeSelectedLibraryFolder()
+	case "ctrl+e":
+		m.beginLibraryRename()
+	case "[":
+		if m.browserMode == browseLibrary && m.browserDir == "" {
+			m.moveSelectedLibraryFolder(-1)
+		} else {
+			return m.browserTypeRunes(k)
+		}
+	case "]":
+		if m.browserMode == browseLibrary && m.browserDir == "" {
+			m.moveSelectedLibraryFolder(1)
+		} else {
+			return m.browserTypeRunes(k)
+		}
 	case "up", "ctrl+p":
 		if m.browserIdx > 0 {
 			m.browserIdx--
@@ -182,7 +256,15 @@ func (m *Model) browserKeyMsg(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		if m.browserQuery != "" {
 			return m.browserBackspace()
 		}
-		if parent := filepath.Dir(m.browserDir); parent != m.browserDir {
+		if m.browserMode == browseLibrary {
+			if m.browserDir != "" && filepath.Clean(m.browserDir) == filepath.Clean(m.libraryRootPath) {
+				m.loadLibraryRoot()
+			} else if m.browserDir != "" {
+				if parent := filepath.Dir(m.browserDir); parent != m.browserDir {
+					m.loadDir(parent)
+				}
+			}
+		} else if parent := filepath.Dir(m.browserDir); parent != m.browserDir {
 			m.loadDir(parent)
 		}
 	case "ctrl+w":
@@ -218,8 +300,10 @@ func (m *Model) browserKeyMsg(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	case "ctrl+h":
 		return m.browserBackspace()
 	case "ctrl+l":
-		if home, err := os.UserHomeDir(); err == nil {
-			m.loadDir(home)
+		if m.browserMode == browseFiles {
+			if home, err := os.UserHomeDir(); err == nil {
+				m.loadDir(home)
+			}
 		}
 	case "right", "enter":
 		e, ok := m.browserSelected()
@@ -230,6 +314,12 @@ func (m *Model) browserKeyMsg(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			// keep the search? No: a new directory starts fresh, but keep
 			// the kind filter/sort preferences across navigation.
 			m.browserQuery = ""
+			if m.browserMode == browseLibrary && m.browserDir == "" {
+				m.libraryRootPath = e.path
+				if e.libraryUnavailable {
+					m.setNotice("carpeta no disponible: "+e.path, noticeWarn)
+				}
+			}
 			m.loadDir(e.path)
 			return m, nil
 		}
@@ -293,11 +383,16 @@ func (m *Model) browserAddSelected(tb *tab) (tea.Model, tea.Cmd) {
 		m.setNotice("formato no soportado: "+e.name, noticeWarn)
 		return m, nil
 	}
-	tb.q.Add(m.localItem(e.path))
+	addedAt := tb.q.Add(m.localItem(e.path))
 	if tb.mediaURL == "" && !isActiveState(tb.state.PlayerState) {
 		m.setNotice(fmt.Sprintf("añadido a cola (%d); pulsa n o abre la cola (c) para reproducir", tb.q.Len()), noticeInfo)
 	} else {
 		m.setNotice(fmt.Sprintf("añadido: %s (%d en cola)", e.name, tb.q.Len()), noticeInfo)
+		if isActiveState(tb.state.PlayerState) {
+			m.browserOpen = false
+			m.queueOpen = true
+			m.queueIdx = addedAt
+		}
 	}
 	return m, nil
 }

@@ -13,7 +13,7 @@ import (
 //
 // Layout (wide, detail pane):
 //
-//	┌ Archivo ──────── /media/videos ─────────────────────┐
+//	┌ Files / Library ────────────────────────────────────┐
 //	│ 🔍 peli  [todo|video|audio|imagen]  orden:nombre    │  <- live search
 //	├──────────────────────────────┬──────────────────────┤
 //	│ ▸ ⤒ ..                       │  DETALLE             │
@@ -37,19 +37,31 @@ func (m *Model) browserViewNew() string {
 	if contentW < 24 {
 		contentW = 24
 	}
-	// Reserve: title(1) breadcrumb(1) search(1) sep(1) list(N) status(1)
-	// hint(1) + borders(2). Height-aware padding below caps the list.
+	// Reserve: workspace chrome, title, breadcrumb, search, filter, status,
+	// hint and panel borders. Height-aware padding below caps the list.
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("castui") + mutedStyle.Render("  "+m.t("archivos", "files")) + "\n")
+	header := titleStyle.Render("castui")
+	if tb := m.tab(); tb != nil && tb.mediaTitle != "" && isActiveState(tb.state.PlayerState) {
+		header += mutedStyle.Render(" · ▶ " + tb.mediaTitle)
+	}
+	b.WriteString(m.truncate(header, contentW) + "\n")
 
 	// Breadcrumb: every segment clickable in spirit (keyboard: <- up, ~ home)
-	b.WriteString(labelStyle.Render(m.t("ruta ", "path ")) + m.mutedTrunc(m.browserBreadcrumb(), contentW-5) + "\n")
+	b.WriteString(labelStyle.Render("ruta ") + m.mutedTrunc(m.browserBreadcrumb(), contentW-5) + "\n")
 
 	// Live search field
-	b.WriteString(m.browserSearchLine(contentW) + "\n")
+	if m.libraryRename {
+		b.WriteString(labelStyle.Render("nombre de carpeta: ") + m.truncate(m.libraryRenameInput, contentW-22) + "█\n")
+	} else {
+		b.WriteString(m.browserSearchLine(contentW) + "\n")
+	}
 
 	// Filter chips + sort + counts
-	b.WriteString(m.browserFilterLine(contentW) + "\n")
+	if m.browserMode == browseLibrary && m.browserDir == "" {
+		b.WriteString(mutedStyle.Render(fmt.Sprintf("%d carpetas registradas", len(m.browserList))) + "\n")
+	} else {
+		b.WriteString(m.browserFilterLine(contentW) + "\n")
+	}
 
 	// List (+ detail pane on wide)
 	win := m.browserListWindow()
@@ -84,7 +96,7 @@ func (m *Model) browserViewNew() string {
 	if n := m.noticeView(); n != "" {
 		b.WriteString(n)
 	}
-	b.WriteString(footerStyle.Render(m.browserHint()))
+	b.WriteString(footerStyle.Render(m.truncate(m.browserHint(), contentW)))
 	return b.String()
 }
 
@@ -98,8 +110,25 @@ func (m *Model) browserSelectedOrZero() browserEntry {
 // browserBreadcrumb renders the path as segments: / home user Vídeos
 func (m *Model) browserBreadcrumb() string {
 	dir := m.browserDir
+	if m.browserMode == browseLibrary {
+		if dir == "" {
+			return "Library folders"
+		}
+		if m.libraryRootPath != "" {
+			if rel, err := filepath.Rel(m.libraryRootPath, dir); err == nil {
+				name := filepath.Base(m.libraryRootPath)
+				if name == "." || name == string(filepath.Separator) {
+					name = m.libraryRootPath
+				}
+				if rel == "." {
+					return "Library / " + name
+				}
+				return "Library / " + name + " / " + filepath.ToSlash(rel)
+			}
+		}
+	}
 	if dir == "" {
-		return "/"
+		return "Files /"
 	}
 	parts := strings.Split(filepath.Clean(dir), string(filepath.Separator))
 	var segs []string
@@ -112,7 +141,7 @@ func (m *Model) browserBreadcrumb() string {
 	if len(segs) == 0 {
 		return "/"
 	}
-	return "/" + strings.Join(segs, " / ")
+	return "Files / " + strings.Join(segs, " / ")
 }
 
 func (m *Model) mutedTrunc(s string, w int) string {
@@ -284,6 +313,8 @@ func (m *Model) browserListLines(contentW int) []string {
 	} else if len(m.browserList) == 0 || (len(m.browserList) == 1 && m.browserList[0].up) {
 		if m.browserErr != "" {
 			lines = append(lines, mutedStyle.Render("(sin acceso a esta carpeta)"))
+		} else if m.browserMode == browseLibrary && m.browserDir == "" {
+			lines = append(lines, mutedStyle.Render("(Library vacía: cambia a Files y añade una carpeta)"))
 		} else if m.browserQuery != "" {
 			lines = append(lines, mutedStyle.Render(m.t("sin resultados para «"+m.browserQuery+"» — esc para borrar", "no results — esc to clear")))
 		} else if len(m.browserEntries) <= 1 {
@@ -317,7 +348,7 @@ func (m *Model) browserDetail(e browserEntry, w int) string {
 	lines = append(lines, labelStyle.Render("DETALLE"), "")
 	if e.path == "" {
 		lines = append(lines, mutedStyle.Render("(nada seleccionado)"))
-		return strings.Join(lines, "\n")
+		return m.browserPreviewDisplay.Hide() + strings.Join(lines, "\n")
 	}
 	name := e.name
 	if e.up {
@@ -342,6 +373,9 @@ func (m *Model) browserDetail(e browserEntry, w int) string {
 		kindLabel = "no soportado"
 	}
 	lines = append(lines, mutedStyle.Render(kindLabel+" · "+extOf(name)))
+	if e.libraryUnavailable {
+		lines = append(lines, errorStyle.Render("carpeta no disponible"))
+	}
 	if e.dir && !e.up {
 		if n := m.dirItemCountCached(e.path); n >= 0 {
 			lines = append(lines, mutedStyle.Render(fmt.Sprintf("%d elementos", n)))
@@ -349,6 +383,25 @@ func (m *Model) browserDetail(e browserEntry, w int) string {
 	} else if !e.dir {
 		lines = append(lines, mutedStyle.Render(humanBytes(e.size)))
 		lines = append(lines, mutedStyle.Render("modificado "+formatModTime(e.mtime)))
+	}
+	if e.kind == kindImage || e.kind == kindVideo {
+		previewHeight := 6
+		if m.height > 0 && m.height < 24 {
+			previewHeight = 3
+		} else if m.height >= 32 {
+			previewHeight = 8
+		}
+		preview, pending, unavailable := m.browserPreviewFrame(e, min(26, w), previewHeight)
+		lines = append(lines, "", labelStyle.Render("VISTA PREVIA"))
+		if preview != "" {
+			lines = append(lines, preview)
+		} else if pending {
+			lines = append(lines, mutedStyle.Render("generando vista previa…"))
+		} else if unavailable {
+			lines = append(lines, mutedStyle.Render("vista previa no disponible"))
+		} else {
+			lines = append(lines, mutedStyle.Render("vista previa no disponible"))
+		}
 	}
 	lines = append(lines, "")
 	// Wrapped path (full, no fabrication): break at "/" so a long path
@@ -406,43 +459,42 @@ func wrapPath(p string, w int) []string {
 
 func (m *Model) browserHint() string {
 	if m.width > 0 && m.width < 60 {
-		if m.isASCII() {
-			return "buscar - enter - esc"
+		if m.browserMode == browseLibrary {
+			if m.browserDir == "" {
+				return "Library: enter · ctrl+e rename · ctrl+x remove · [/] move · ctrl+b Files"
+			}
+			return "Library · enter · ctrl+b Files · esc"
 		}
-		return "buscar · enter · esc"
+		return "Files · enter · ctrl+a Library · ctrl+b switch · esc"
+	}
+	if m.browserMode == browseLibrary && m.browserDir == "" {
+		return "buscar · enter abrir · ctrl+e renombrar · ctrl+x quitar · [/] reordenar · ctrl+b Files · esc"
+	}
+	if m.browserMode == browseLibrary {
+		return "buscar · enter abrir/reproducir · ← subir · ctrl+b Files · esc"
 	}
 	if m.width > 0 && m.width < 90 {
-		if m.isASCII() {
-			return "buscar: escribe - enter - ctrl+s anadir - tab filtro - ctrl+t no sop. - esc"
-		}
-		return "buscar: escribe · enter · ctrl+s añadir · tab filtro · ctrl+t no sop. · esc"
+		return "buscar · enter reproducir ahora/abrir · ctrl+s añadir a cola · ctrl+a Library · ctrl+b modo · esc"
 	}
 	if m.width > 0 && m.width < 140 {
-		if m.isASCII() {
-			return "escribe para buscar - enter abrir/reprod. - ctrl+s anadir - ctrl+r recargar - esc cerrar"
-		}
-		return "escribe para buscar · enter abrir/reprod. · ctrl+s añadir · ctrl+r recargar · esc cerrar"
+		return "buscar · enter reproducir ahora/abrir carpeta · ctrl+s añadir a cola · ctrl+a añadir carpeta a Library · ctrl+b modo · esc cerrar"
 	}
-	if m.isASCII() {
-		return "escribe: buscar - enter abrir - ctrl+s anadir - tab filtro - ctrl+o orden - <- arriba - ctrl+r recargar - ctrl+t no sop. - esc cerrar"
-	}
-	return "escribe: buscar · enter abrir · ctrl+s añadir · tab filtro · ctrl+o orden · ← arriba · ctrl+r recargar · ctrl+t no sop. · esc cerrar"
+	return "buscar · enter reproducir ahora/abrir carpeta · ctrl+s añadir a cola · ctrl+a añadir carpeta a Library · tab filtrar · ctrl+o ordenar · ← subir · ctrl+r recargar · ctrl+b modo · esc cerrar"
 }
 
 // --- mouse -----------------------------------------------------------------
 
 // handleBrowserMouse: click a row to select, double-click (two presses on
-// the same row) to open/play. Lines are counted from the rendered frame:
-// browserViewNew writes title, breadcrumb, search, filter, then the panel.
-// The panel's first inner line is at frame line 5 (0-based) + border(1).
+// the same row) to open/play. The workspace chrome precedes the browser's
+// title, breadcrumb, search and filter lines.
 func (m *Model) handleBrowserMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
 		return m, nil
 	}
 	win := m.browserListWindow()
-	// Frame lines: 0 title,1 breadcrumb,2 search,3 filter,4 panel border,
-	// 5.. first list row.
-	row := msg.Y - 5
+	// Frame lines: workspace chrome, title, breadcrumb, search, filter,
+	// panel border, then the first list row.
+	row := msg.Y - (5 + m.workspaceChromeLineCount(m.tab()))
 	if row < 0 || row >= win {
 		// clicks on search/filter line clear query? Keep simple: ignore.
 		return m, nil
@@ -456,8 +508,14 @@ func (m *Model) handleBrowserMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 		e := m.browserList[idx]
 		if e.dir {
 			m.browserQuery = ""
+			if m.browserMode == browseLibrary && m.browserDir == "" {
+				m.libraryRootPath = e.path
+				if e.libraryUnavailable {
+					m.setNotice("carpeta no disponible: "+e.path, noticeWarn)
+				}
+			}
 			m.loadDir(e.path)
-			return m, nil
+			return m, m.requestBrowserPreview()
 		}
 		if e.kind == kindUnsupported {
 			// Same explicit feedback as the keyboard path: never fail
@@ -479,19 +537,19 @@ func (m *Model) handleBrowserMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	}
 	m.browserIdx = idx
 	m.ensureBrowserVisible()
-	return m, nil
+	return m, m.requestBrowserPreview()
 }
 
 func (m *Model) handleQueueMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
 		return m, nil
 	}
-	// queueView: title(0), blank(1), rows from line 2
+	// queueView: workspace chrome, title, blank line, then queue rows.
 	tb := m.tab()
 	if tb == nil {
 		return m, nil
 	}
-	row := msg.Y - 2
+	row := msg.Y - (2 + m.workspaceChromeLineCount(tb))
 	win := m.browserWindow()
 	start := 0
 	if m.queueIdx >= win {

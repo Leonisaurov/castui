@@ -53,7 +53,7 @@ func registeredDeviceOf(dev device.Device) config.RegisteredDevice {
 // Failures are logged AND surfaced in the notice line: the settings UI
 // must never claim changes were safely saved when persistence failed
 // (e.g. a corrupt pre-existing state.json is preserved, not overwritten).
-func (m *Model) saveConfig() {
+func (m *Model) saveConfig() bool {
 	st := config.State{
 		LastDevice:   m.lastDevice,
 		LastHost:     m.lastHost,
@@ -61,6 +61,7 @@ func (m *Model) saveConfig() {
 		LastDeviceID: m.lastDeviceID,
 	}
 	st.Devices = m.cfgDevices
+	st.LibraryFolders = append([]config.LibraryFolder(nil), m.cfgLibraryFolders...)
 	st.Keybindings = m.cfgKeybindings
 	st.Appearance = m.cfgAppearance
 	st.RemoteLayouts = m.cfgRemoteLayouts
@@ -88,11 +89,12 @@ func (m *Model) saveConfig() {
 		if m.fullSettingsOpen {
 			m.fullSettingsErr = "no guardado: " + err.Error()
 		}
-		return
+		return false
 	}
 	if m.fullSettingsOpen {
 		m.fullSettingsErr = ""
 	}
 	m.debugf("CONFIG saved device=%q host=%q dir=%q align=%q perScreen=%d",
 		st.LastDevice, st.LastHost, st.LastDir, st.Alignment, len(st.PerScreenAlignment))
+	return true
 }

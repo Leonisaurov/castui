@@ -1,14 +1,12 @@
 # CastUI — Universal Device Control Architecture
 
-The native streaming phase started from `integrate/remote-tui` at
-`37ce2f89fa86bf5ff8fd3361a2dea78636434715`; implementation changes remain
-local and uncommitted. Streaming now uses the neutral
-`internal/streaming` contract/service; Cast and Roku retain their production
-sessions behind it, and UPnP AVTransport is a third connector. SSDP discovery
-feeds the existing physical-device fan-in and preserves service descriptors
-through the legacy TUI device row. Targeted tests for the changed packages
-pass; the bounded full test suite, targeted race tests, build and vet all pass.
-Physical-device qualification has not been performed.
+The streaming architecture uses the neutral `internal/streaming`
+contract/service; Cast and Roku retain their production sessions behind it,
+and UPnP AVTransport is a third connector. SSDP discovery feeds the existing
+physical-device fan-in and preserves service descriptors through the TUI
+device row. Product implementation and qualification state are maintained in
+`docs/PRODUCT_DEVELOPMENT_MATRIX.md`; historical test evidence and current
+workflow results are distinguished in `docs/PROGRESS.md`.
 
 Each TUI tab owns its playback session and one-file HTTP server. The remote
 subsystem remains independent; DLNA is playback-only, reports sink MIME
@@ -17,6 +15,15 @@ natural end from `STOPPED` or auto-advance. Cast and Roku behavior remains
 covered by their existing production tests. The prior Samsung report is
 separate hardware evidence, not physical qualification of this implementation.
 See `docs/PROGRESS.md`, `docs/ADAPTERS.md` and `docs/BLOCKERS.md`.
+
+Cast connection now sends a read-only receiver status request and adopts the
+Default Media Receiver only when it is already running. A new receiver app is
+launched only by `Load`, after an explicit playback request. Switching views
+does not stop playback; explicit tab close and process shutdown stop only
+active media owned by that tab, then close the per-tab media server. Playback
+served from the process-local HTTP server is therefore not promised to
+continue after CastUI exits. Status from arbitrary external Cast apps is not
+yet represented uniformly in the TUI.
 
 ## 1. Historical pre-change architecture snapshot
 
@@ -59,29 +66,34 @@ PhysicalDevice (stable ID, manufacturer/model/type, endpoints)
   `MergeObserved` refreshes endpoints and keeps identity.
 - `EndpointCapability{Protocol, Kind, Endpoint, Verified, Metadata}` with
   kinds `cast_streaming`, `remote_control`, `media_playback`, `device_info`.
-- Identity: `StableID(protocol, persistentID, host)` =
-  `protocol:sha256(protocol+persistentID)[:16]`. Persistent IDs: Cast
-  device ID, Roku serial (UDN/serial from ECP `device-info`). Display
-  names are **never** identifiers. Limitation: when a protocol exposes no
-  persistent ID, the ID is endpoint-derived and an IP change creates a
-  new record (documented, migration path: mDNS instance name / MAC).
-  Provisional records are kept distinguishable and are never merged with
-  a persistent record on endpoint-host evidence (households reuse IPs);
-  the persistent record is authoritative when both exist.
-- Cross-protocol `hardware_id` reconciliation is a **design capability
-  without a production producer today**: no discovery path currently
-  publishes `hardware_id` (`HardwareIDMetadataKey`), so cross-protocol
-  records for the same TV stay separate until a protocol actually
-  supplies that evidence. No speculative identifiers are invented.
-- `Registry` deduplicates observations by stable ID.
-- Legacy `device.Device` (Kind-based) is kept for discovery compatibility;
-  `Device.Physical()`, `RemoteDeviceID()`, `StreamingDeviceID()` bridge it.
+- Identity: `StableID(protocol, persistentID, host)` is protocol-namespaced.
+  Persistent inputs currently include Cast device ID, Roku serial, DLNA UDN,
+  LG SSAP UPnP UUID, and Android TV Remote v2's advertised `bt` MAC when
+  present. Android TV ADB mDNS exposes no established persistent identity and
+  remains endpoint-derived; an IP change can create a new provisional ID.
+  Display names, model, manufacturer and IP are **never** identity evidence.
+  A shared `hardware_id` can correlate protocols only when both actually
+  publish the same value; it is not authentication. Remote v2's Bluetooth MAC
+  and a DLNA UDN are different identifier types and are not assumed equal.
+- `devicesvc` reconciles same IDs and exact shared hardware IDs. The picker and
+  workspace merger use the same conservative evidence; uncertain peers remain
+  separate and are labeled as such. ADB endpoint-derived observations without
+  cross-protocol evidence can therefore still appear separately from Cast or
+  Remote v2 endpoints.
+- No persistent user-confirmed association/separation flow exists yet. The
+  proposed TUI path uses the existing device-details/Settings surfaces to
+  confirm links between protocol-scoped endpoint identities, persist IDs rather
+  than names/addresses, and expose explicit separation. It must preserve
+  protocol-specific credential lookup and session routing; a provisional
+  address-derived link must be reconfirmed after the address changes.
+- Legacy `device.Device` (Kind-based) remains for discovery compatibility;
+  `Device.Physical()`, `RemoteDeviceID()`, and `StreamingDeviceID()` bridge it.
 
-A Google TV can therefore be *one* `PhysicalDevice` with both
-`cast_streaming` and `androidtv-adb` remote capabilities when shared
-identity evidence exists — or separate Cast and ADB records today, since
-the ADB mDNS observation is provisional. Nothing assumes a remote endpoint
-implies a Cast receiver.
+A Google TV is one `PhysicalDevice` when current observations share the same
+physical ID or advertised hardware ID. Android TV ADB mDNS alone cannot
+correlate with a Cast ID; a Remote v2 `bt` identity is useful only to another
+protocol that actually publishes the same hardware value. Nothing assumes a
+remote endpoint implies a Cast receiver.
 
 ### 2.2 Remote contract (`internal/remote/remote.go`)
 
@@ -180,10 +192,11 @@ autonomous remote.
 
 ### 2.5 Multiple devices
 
-`devicesvc` and `Registry` are maps by stable ID — N TVs coexist, each
-with its own remote session and (in tabs) its own streaming session.
-Tab switching already cycles tabs; a future device-panel switch selects
-the physical device for remote routing without touching streaming tabs.
+`devicesvc` owns the runtime physical-device map by stable ID — N TVs coexist,
+each with its own remote session and (in tabs) its own streaming session. The
+older `device.Registry` type was removed; it is not a second store. The TUI
+retains per-device workspace tabs and reconciles new observations without
+replacing their playback state. Tab switching does not touch streaming sessions.
 
 ## 3. How independence is enforced
 
@@ -223,7 +236,9 @@ controls render from `Caps`.
 - `RemoteLayouts map[deviceOrProtocol]map[buttonID]label`.
 - `AdapterSettings map[protocol]map[key]value` — opaque settings only;
   **secrets (pairing tokens/client-keys) are never stored in this file**
-  (future: separate 0600 credential store per device ID).
+  (`remote.CredentialProvider` is the separate per-device/protocol boundary;
+  Linux Secret Service is implemented, while Android/Termux and other
+  unsupported platforms fail closed).
 
 Migration/versioning (single authority: `CurrentVersion = 2`): `Load`
 migrates v1 files **in memory only** and never writes; `Migrate` is
@@ -246,10 +261,12 @@ settings UI shows them and never claims an unsaved change was saved).
 Limitation: unknown future JSON fields are not preserved on round-trip
 (Go struct decoding) — acceptable until a second writer exists.
 
-TUI: `C` (Shift+C) opens the settings overlay from the main screen
-(`c` still opens the queue; `o` still opens alignment). The full
-settings screen (devices/keybindings/layouts editing) is future work;
-the document and action table exist now so that screen has a foundation.
+TUI: `C` (Shift+C) opens the full settings screen from the main screen
+(`c` still opens the queue; `o` still opens alignment). The implemented
+screen edits device pins, keybindings, remote layouts, appearance choices
+and alignment; it reports persistence errors instead of claiming an
+unsaved change succeeded. Theme selection remains unavailable until a theme
+engine exists.
 The `Devices` pin is populated on every connect (TUI and headless `-d`):
 stable ID + manufacturer/model/display-name labels + last known endpoint
 hints, sanitized deterministically by `SanitizeDevices` inside `Migrate`
@@ -261,12 +278,34 @@ device is kept and matches only on rediscovery.
 
 ## 6. Terminal presentation (`internal/termimage`)
 
-Boundary only: `Detect()` classifies the terminal without device/playback
-knowledge — Kitty (`KITTY_WINDOW_ID`/`TERM=xterm-kitty`/`TERM_PROGRAM=kitty`)
-→ `kitty`; `COLORTERM=truecolor` → `unicode` (true-color blocks);
-otherwise `unicode`. Sixel/iTerm2 are named backends for future probing.
-`Renderer` interface defined; extraction/rendering (yt-dlp thumbnails,
-Kitty APC, Sixel DCS) is **not** implemented this phase.
+`Detect()` requires both stdin and stdout to be TTYs and reads environment
+metadata only. Redirected/headless output and `TERM=dumb` select `none`; SSH
+and terminal multiplexers conservatively select Unicode; Kitty is selected in
+`auto` only from a Kitty-specific environment hint outside SSH/multiplexers;
+SIXEL requires the explicit `CASTUI_SIXEL=1` hint. No startup query is sent and
+stdin is never read for capability negotiation. These are hints, not proof that
+a terminal or multiplexer passes the protocol. An explicit `kitty`/`sixel`
+setting overrides an unknown terminal hint only while both streams are TTYs.
+`--terminal-info` reports the effective mode, preference and non-sensitive
+detection reason.
+
+`internal/termimage` uses pure-Go PNG/JPEG/GIF decoders and provides Kitty
+Graphics Protocol transmission/deletion, SIXEL DCS output, 24-bit or 256-color
+Unicode half-block output, and a disabled mode. Artwork is the selected local
+image itself or the first existing regular sidecar among `cover.*`,
+`folder.*`, `<stem>.cover.*`, `<stem>.*` and `<filename>.*`; there is no remote
+art lookup or embedded audio/video cover extractor. Files are limited to
+12 MiB, 4096 pixels per dimension and 16 million pixels before full decode.
+Resizing uses a letterboxed nominal 8×16-pixel terminal cell, and rendered
+frames use an 8 MiB LRU cache. The player reserves an 8×4-cell art tile, loads
+sidecars asynchronously, rejects stale tab generations, and clears/replaces its
+single owned image when media, view or terminal size changes. Kitty images are
+deleted by ID; SIXEL has no portable targeted-delete operation, so the TUI
+repaints its reserved cells and exits the alternate screen on shutdown.
+Settings changes only alter local rendering; this subsystem does not invoke
+device, playback or remote-control operations. Embedded artwork extraction,
+per-terminal pixel-cell measurement and real Kitty/SIXEL terminal qualification
+remain open.
 
 ## 7. Bubble Tea v1 → v2 assessment (§8 of brief)
 
@@ -362,16 +401,14 @@ with pair -> fresh-process connect without pairing -> revocation rejected.
 No secret is logged or placed in argv/state.json; backend failures are
 generic and do not touch existing items.
 
-Verification status: this continuation ran targeted builds/tests and a
-controlled physical Google TV validation of the v2 protocol path
-(discovery, pairing, auth/connect, real Secret Service credential storage,
-fresh-process reconnect without pairing, revocation rejection,
-volume-safe behavior, navigation/back/home, IME text, pause/play-pause
-command acceptance, close/idempotency). Identity evidence reconciled the
-mDNS name `GoogleTV-Test-A` and protocol/cert model `SampleTVModel` as the same
-`192.0.2.22` device. Visual UI state, local-media playback/seek, BT/CEC
-hardware, non-Linux credential backends, and all non-v2 transports remain
-unverified. Bluetooth/CEC research/decisions are in
+Verification status: this continuation ran targeted builds/tests and an
+owner-authorized physical validation of the Android TV Remote v2 protocol
+path (discovery, pairing, credential persistence, reconnect, revocation,
+capability negotiation and supported command acceptance). Exact device names,
+network endpoints and hardware identifiers are held in private engineering
+records and omitted from the publication candidate. Visual UI state,
+local-media playback/seek, BT/CEC hardware, non-Linux credential backends, and
+all non-v2 transports remain unverified. Bluetooth/CEC research/decisions are in
 `docs/BLUETOOTH_CEC_RESEARCH.md`.
 
 ## 13. Native multi-protocol streaming (current implementation)

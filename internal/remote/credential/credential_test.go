@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -79,9 +80,12 @@ func TestCleanupHook(t *testing.T) {
 }
 
 type fakeBackend struct {
-	mu      sync.Mutex
-	service map[string]map[string]string
-	fail    error
+	mu                sync.Mutex
+	service           map[string]map[string]string
+	fail              error
+	failDeleteAccount string
+	deleteAttempts    []string
+	deletedAccounts   []string
 }
 
 func newFakeBackend() *fakeBackend {
@@ -117,7 +121,12 @@ func (f *fakeBackend) Delete(service, account string) error {
 	if f.fail != nil {
 		return f.fail
 	}
+	f.deleteAttempts = append(f.deleteAttempts, account)
+	if account == f.failDeleteAccount {
+		return errors.New("one delete failed")
+	}
 	delete(f.service[service], account)
+	f.deletedAccounts = append(f.deletedAccounts, account)
 	return nil
 }
 
@@ -131,6 +140,7 @@ func (f *fakeBackend) List(service string) ([]string, error) {
 	for account := range f.service[service] {
 		out = append(out, account)
 	}
+	sort.Strings(out)
 	return out, nil
 }
 
@@ -208,43 +218,43 @@ func TestPersistentNoFallbackAndGenericErrors(t *testing.T) {
 	}
 }
 
-func TestParseGDBusSecretListOutput(t *testing.T) {
-	paths := parseGDBusObjectPaths("([objectpath '/org/freedesktop/secrets/collection/login/231', '/org/freedesktop/secrets/collection/login/232'], @ao [])")
-	if len(paths) != 2 || paths[0] != "/org/freedesktop/secrets/collection/login/231" || paths[1] != "/org/freedesktop/secrets/collection/login/232" {
-		t.Fatalf("paths = %v", paths)
-	}
-	if got := parseGDBusObjectPaths("([], @ao [])"); len(got) != 0 {
-		t.Fatalf("empty paths = %v", got)
-	}
-	account, ok := parseGDBusAccount("(<{'account': 'AAAA', 'service': 'castui-credentials'}>,)")
-	if !ok || account != "AAAA" {
-		t.Fatalf("account = %q ok=%v", account, ok)
-	}
-	if _, ok := parseGDBusAccount("(<{'service': 'x'}>,)"); ok {
-		t.Fatal("missing account parsed as present")
-	}
-}
-
-func TestSecretServiceBackendFailuresGeneric(t *testing.T) {
-	dir := t.TempDir()
-	bin := dir + "/fail"
-	if err := os.WriteFile(bin, []byte("#!/bin/sh\nexit 2\n"), 0o700); err != nil {
+func TestPersistentDeleteAllContinuesAfterSingleDeletionFailure(t *testing.T) {
+	b := newFakeBackend()
+	p, err := NewPersistent(b)
+	if err != nil {
 		t.Fatal(err)
 	}
-	b := &secretServiceBackend{bin: bin, gdbus: bin, timeout: time.Second}
-	if _, ok, err := b.Get("s", "a"); !errors.Is(err, ErrBackendFailed) || ok {
-		t.Fatalf("Get err=%v ok=%v, want ErrBackendFailed", err, ok)
+	for _, protocol := range []string{"alpha", "beta"} {
+		if err := p.Put("dev", protocol, "secret"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	if err := b.Put("s", "a", "leaked-secret-X"); !errors.Is(err, ErrBackendFailed) {
-		t.Fatalf("Put err=%v, want ErrBackendFailed", err)
-	} else if strings.Contains(err.Error(), "leaked-secret-X") {
-		t.Fatalf("Put error leaked secret: %v", err)
+	if err := p.Put("other", "alpha", "keep"); err != nil {
+		t.Fatal(err)
 	}
-	if err := b.Delete("s", "a"); !errors.Is(err, ErrBackendFailed) {
-		t.Fatalf("Delete err=%v, want ErrBackendFailed", err)
+	accounts, err := b.List(ServiceName)
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, err := b.List("s"); !errors.Is(err, ErrBackendFailed) {
-		t.Fatalf("List err=%v, want ErrBackendFailed", err)
+	matching := []string{encodeAccount("dev", "alpha"), encodeAccount("dev", "beta")}
+	sort.Strings(matching)
+	b.failDeleteAccount = matching[0]
+
+	err = p.DeleteAllForDevice("dev")
+	if !errors.Is(err, ErrBackendFailed) {
+		t.Fatalf("DeleteAllForDevice err = %v, want ErrBackendFailed", err)
+	}
+	if len(b.deleteAttempts) != 2 || b.deleteAttempts[0] != matching[0] || b.deleteAttempts[1] != matching[1] {
+		t.Fatalf("matching delete attempts = %v (all listed accounts %v)", b.deleteAttempts, accounts)
+	}
+	if len(b.deletedAccounts) != 1 || b.deletedAccounts[0] != matching[1] {
+		t.Fatalf("successful deletes = %v, want the account after the failed deletion", b.deletedAccounts)
+	}
+	if _, ok, err := p.Get("dev", "beta"); err != nil || ok {
+		t.Fatalf("later device credential was not deleted: present=%v err=%v", ok, err)
+	}
+	if _, ok, err := p.Get("other", "alpha"); err != nil || !ok {
+		t.Fatalf("other device credential changed: present=%v err=%v", ok, err)
 	}
 }
 

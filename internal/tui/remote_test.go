@@ -8,6 +8,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 )
 
@@ -57,6 +58,79 @@ func TestRemoteOpensAndMapsKeys(t *testing.T) {
 		if _, ok := msg.(remoteMsg); !ok {
 			t.Fatalf("%q returned %T", tc.key, msg)
 		}
+	}
+}
+
+func TestRemoteButtonLabelsUseDeviceAndProtocolOverrides(t *testing.T) {
+	m, _ := newRokuModel(t)
+	b, ok := buttonByID("up")
+	if !ok {
+		t.Fatal("up button missing")
+	}
+	protocol := m.remoteProvider()
+	if protocol == "" {
+		t.Fatal("remote protocol unavailable")
+	}
+	deviceID := m.remoteDeviceID
+	if deviceID == "" {
+		t.Fatal("remote physical device ID unavailable")
+	}
+	m.cfgRemoteLayouts = map[string]map[string]string{
+		protocol: {"up": "Protocol Up"},
+		deviceID: {"up": "North"},
+	}
+	if got := m.buttonLabel(b); got != "North" {
+		t.Fatalf("device-specific button label = %q, want North", got)
+	}
+	delete(m.cfgRemoteLayouts[deviceID], "up")
+	if got := m.buttonLabel(b); got != "Protocol Up" {
+		t.Fatalf("protocol button label = %q, want Protocol Up", got)
+	}
+	if b.cmd != "up" {
+		t.Fatalf("label override changed button command to %q", b.cmd)
+	}
+}
+
+func TestRemoteActionShortcutUsesConfiguredBinding(t *testing.T) {
+	m, r := newRokuModel(t)
+	m.cfgKeybindings = map[string]string{config.KeyRemoteHome: "H"}
+	update(t, m, key("k"))
+	before := len(r.calls)
+	cmd := update(t, m, key("H"))
+	if cmd == nil {
+		t.Fatal("configured home shortcut produced no command")
+	}
+	update(t, m, cmd())
+	if !r.has("home") {
+		t.Fatalf("configured home shortcut did not dispatch home: %v", r.calls[before:])
+	}
+	before = len(r.calls)
+	update(t, m, key("h"))
+	if len(r.calls) != before {
+		t.Fatalf("old home shortcut remained active after rebind: %v", r.calls[before:])
+	}
+}
+
+func TestRemoteHintsOnlyAdvertiseSupportedCommands(t *testing.T) {
+	m, _ := newRokuModel(t)
+	shortcuts := m.remoteActionShortcutsHint()
+	actions := strings.Join(shortcuts[:], " ")
+	for _, unsupported := range []string{"n siguiente", "s stop"} {
+		if strings.Contains(actions, unsupported) {
+			t.Fatalf("unsupported command was advertised: %q in %q", unsupported, actions)
+		}
+	}
+	if !strings.Contains(actions, "i info") {
+		t.Fatalf("supported info command missing from shortcut hint: %q", actions)
+	}
+	modes := m.remoteModeShortcutsHint()
+	for _, unsupported := range []string{"t texto", "l apps", "0-9"} {
+		if strings.Contains(modes, unsupported) {
+			t.Fatalf("unsupported mode was advertised: %q in %q", unsupported, modes)
+		}
+	}
+	if !strings.Contains(modes, "v transportes") || !strings.Contains(modes, "d destinos") {
+		t.Fatalf("available device-service modes missing: %q", modes)
 	}
 }
 
@@ -186,45 +260,28 @@ func TestRemoteRealKeyMsgs(t *testing.T) {
 	}
 }
 
-// remoteECPVocabulary is a superset of ECP key names used to detect any
-// stray ECP key mentioned by the modal help. InstantReplay is no longer
-// exposed as a button (its universal command has no ECP mapping); the
-// footer must not claim it.
-var remoteECPVocabulary = []string{
-	"Up", "Down", "Left", "Right", "Select", "Back", "Home", "Play", "Pause",
-	"Fwd", "Rev", "VolumeUp", "VolumeDown", "VolumeMute", "Info", "Power",
-	"Search", "Enter", "Backspace", "ChannelUp", "ChannelDown",
-}
-
 func TestRemoteHelpMatchesMappings(t *testing.T) {
 	m, _ := newRokuModel(t)
 	update(t, m, key("k"))
 	view := m.View()
-
-	// The physical remote exposes these ECP actions; the view must mention
-	// each enabled one (button names) and must not claim ones it lacks.
-	want := map[string]bool{
-		"Up": true, "Down": true, "Left": true, "Right": true, "Select": true,
-		"Back": true, "Home": true, "Info": true,
-	}
-	got := make(map[string]bool)
-	for _, ecp := range remoteECPVocabulary {
-		if strings.Contains(view, ecp) {
-			got[ecp] = true
+	for _, id := range []string{"up", "down", "left", "right", "ok", "back", "home", "info"} {
+		button, ok := buttonByID(id)
+		if !ok || !m.buttonEnabled(m.tab(), button) {
+			t.Fatalf("Roku fixture must support button %q", id)
+		}
+		if label := m.buttonLabel(button); !strings.Contains(view, label) {
+			t.Errorf("remote view does not show supported %s button label %q", id, label)
 		}
 	}
-	for ecp := range want {
-		if !got[ecp] {
-			t.Errorf("remote view does not mention %s:\n%s", ecp, view)
+	shortcuts := m.remoteActionShortcutsHint()
+	for _, hint := range []string{"f avance", "r rebobinar", "m mute", "i info", "h inicio"} {
+		if !strings.Contains(strings.Join(shortcuts[:], " "), hint) {
+			t.Errorf("remote view does not show supported shortcut %q: %v", hint, shortcuts)
 		}
 	}
-	for ecp := range got {
-		if ecp == "Play" || ecp == "Fwd" || ecp == "Rev" || ecp == "VolumeUp" || ecp == "VolumeDown" || ecp == "VolumeMute" || ecp == "Pause" {
-			// transport/volume are shared Session ops, mentioned generically
-			continue
-		}
-		if !want[ecp] {
-			t.Errorf("remote view mentions %s which the remote does not expose", ecp)
+	for _, unsupported := range []string{"n siguiente", "s stop", "t texto", "l apps", "0-9"} {
+		if strings.Contains(view, unsupported) {
+			t.Errorf("remote view advertises unsupported command %q", unsupported)
 		}
 	}
 }

@@ -34,6 +34,8 @@ type Media struct {
 type State struct {
 	PlayerState    string
 	IdleReason     string
+	ErrorMessage   string
+	MediaTitle     string
 	Position       time.Duration
 	Duration       time.Duration
 	MediaSessionID int

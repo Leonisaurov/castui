@@ -17,16 +17,40 @@ no ha sido calificada físicamente desde CastUI.
 - `mDNS` para descubrir Cast (`_googlecast._tcp`) y SSDP para Roku
   (`roku:ecp`) y renderers UPnP (`MediaRenderer:1`). `-d <ip>` resuelve Cast/Roku
   directamente; DLNA requiere SSDP para recuperar los servicios UPnP.
-- Opcionales: `ffprobe` (preflight de códecs/duración) y `yt-dlp` (URLs que no
-  son un medio directo).
+- Opcionales: `ffprobe` (preflight de códecs/duración), `ffmpeg` (miniaturas
+  de vídeo al seleccionar archivos; si falta, el vídeo sigue siendo reproducible
+  y solo se omite la vista previa) y `yt-dlp` (URLs que no son un medio directo).
 - Para Roku, el canal Media Assistant (782875) y "Control by mobile apps →
   Network access" activado (ver la sección Roku).
 
 ## Build
 
 ```sh
-CGO_ENABLED=0 go build -o bin/castui ./cmd/castui
+set -eu
+commit="$(git rev-parse --verify HEAD)"
+version="$(bash packaging/version.sh "$commit")"
+CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+  -ldflags "-s -w -X main.version=$version -X main.commit=${commit:0:12}" \
+  -o bin/castui ./cmd/castui
 ```
+
+## Distribución y estado de calificación
+
+Los workflows de GitHub Actions están configurados para construir paquetes
+`.deb` nativos para Termux (`aarch64`, `arm`, `i686`, `x86_64`) y un paquete
+x86_64 de Arch Linux. Los artefactos se descargan desde la ejecución del
+workflow durante 30 días; no se publican en un repositorio, AUR ni GitHub
+Releases. Consulta
+[`docs/DISTRIBUTION.md`](docs/DISTRIBUTION.md) para instalación, dependencias,
+arquitecturas y calificación. La matriz de estado del producto está en
+[`docs/PRODUCT_DEVELOPMENT_MATRIX.md`](docs/PRODUCT_DEVELOPMENT_MATRIX.md).
+
+La construcción cruzada no equivale a ejecución Android: la calificación en
+Termux se realiza por separado mediante un workflow manual de Termux Runtime.
+No hay un backend concreto de almacenamiento seguro para credenciales de
+pairing en Android: existe un contrato de `crypto.Signer` en la rama de
+desarrollo, pero `PlatformBackend` permanece fail-closed. DLNA desde CastUI
+sigue pendiente de calificación física.
 
 ## Uso
 
@@ -34,8 +58,12 @@ CGO_ENABLED=0 go build -o bin/castui ./cmd/castui
 ./bin/castui                                    # picker explícito de dispositivos
 ./bin/castui -d "receiver-name" video.mp4        # cast directo
 ./bin/castui -d receiver.example:8009 video.mp4  # IP o host:puerto
+./bin/castui -d "receiver-name" --dir ~/Downloads # navegador Files desde una carpeta explícita
 ./bin/castui --debug -d "receiver" video.mp4     # log en ~/.cache/castui/castui.log
 ./bin/castui --list-devices                     # lista dispositivos y sale
+./bin/castui --version                           # versión y commit
+./bin/castui --init-config                       # crea o migra configuración sin descubrir TVs
+./bin/castui --terminal-info                     # detección local; no consulta el terminal
 ```
 
 `-d` acepta nombre exacto (sin distinguir mayúsculas), prefijo único, IP o
@@ -43,7 +71,32 @@ CGO_ENABLED=0 go build -o bin/castui ./cmd/castui
 
 **Sin `-d` nunca se conecta ni castea automáticamente**: siempre aparece el
 picker (con el último dispositivo preseleccionado si sigue en la lista) y hace
-falta pulsar Enter.
+falta pulsar Enter. Al elegir un dispositivo sin un archivo para reproducir,
+Files abre el directorio de trabajo actual; `--dir` permite elegir otro
+directorio inicial. El último directorio guardado no reemplaza el directorio de
+trabajo al iniciar.
+
+En el arranque interactivo normal (sin `-d` ni un modo de diagnóstico), el
+picker aparece antes de cualquier consulta de red. El descubrimiento se
+ejecuta en segundo plano, añade resultados por protocolo conforme llegan y
+muestra `▶` para streaming y `↔` para mando; los detalles enumeran los
+protocolos. Una observación no encontrada en el último escaneo se marca como
+disponibilidad desconocida, no como desconectada. La inspección de dispositivos
+no inicia reproducción, conexiones remotas ni pairing.
+
+En el panel de detalle del navegador, seleccionar una foto compatible muestra
+una vista previa. Para vídeos, `ffmpeg` opcional extrae un solo fotograma
+acotado en memoria; no modifica el archivo ni inicia la reproducción. Las
+portadas embebidas de música son una función distinta del reproductor.
+
+Seleccionar un dispositivo Cast establece una conexión de lectura y se une al
+Default Media Receiver solo si ya está activo; no inicia una aplicación nueva.
+El receiver se inicia cuando el usuario solicita reproducción explícita. Cerrar
+una vista de ajustes o mando y cambiar de vista conserva las sesiones. Cerrar
+una pestaña con `ctrl+w` o salir de CastUI detiene solo el medio activo que esa
+pestaña cargó, según el estado/ownership que informe el transporte, y después
+cierra sus recursos. Por ello un medio servido por el HTTP local no se promete
+que continúe al salir del proceso.
 
 Extensiones servidas: `.mp4 .m4v .webm .mkv .mov .ts .mp3 .m4a .aac .flac .wav
 .ogg .jpg .jpeg .png .gif .m3u8`.
@@ -76,6 +129,10 @@ Cola:
 | `c` | abrir/cerrar panel de cola (solo `c`; `Tab` es para pestañas) |
 | `enter` | reproducir el seleccionado |
 | `x` / `d` | eliminar el seleccionado (si es el actual, lo detiene) |
+| `[` / `]` | mover el seleccionado arriba/abajo sin cambiar el medio actual |
+| `n` (panel de cola) | marcar la pista seleccionada como siguiente |
+| `r` / `s` (panel de cola) | repetir off/todo/una pista; mezclar pistas siguientes |
+| `ctrl+x` (panel de cola) | quitar pistas pendientes; conservar el medio actual si CastUI lo posee |
 
 Pestañas y dispositivo:
 
@@ -94,6 +151,7 @@ Modales:
 |---|---|
 | `l` / `o` | navegador de archivos |
 | `u` | input de URL |
+| `C` | ajustes completos, incluida la pestaña **Teclas** |
 | `?` | ayuda |
 | `q` / `ctrl+c` | salir de todo |
 
@@ -108,15 +166,30 @@ fecha de modificación y ruta completa del elemento seleccionado.
 a la cola sin castear, `tab`/`shift+tab` filtro todo/vídeo/audio/imagen,
 `ctrl+o` orden nombre/tamaño/fecha, `←`/`backspace` subir de carpeta (o
 borrar la búsqueda), `ctrl+r` recargar, `ctrl+t` mostrar/ocultar
-archivos no soportados, `ctrl+l` home, `esc` borrar la búsqueda o cerrar.
+archivos no soportados, `ctrl+l` ir a Home (solo Files), `ctrl+b` alternar Files/Library, `esc`
+borrar la búsqueda o cerrar. Files muestra el sistema de archivos normal.
+`ctrl+a` registra la carpeta seleccionada en Library sin mover ni copiar sus
+contenidos. Library muestra solo esas carpetas: `ctrl+e` cambia el nombre,
+`ctrl+x` quita el registro sin borrar archivos, y `[`/`]` cambia el orden.
+Cada pestaña conserva por separado la ubicación y selección de Files y Library;
+las definiciones de Library se comparten y persisten en la configuración.
+Playlists e historial todavía no están implementados.
 Los archivos no soportados se ocultan por defecto (se anuncian en la
 línea de filtro). Ratón: clic selecciona, segundo clic abre/reproduce.
 La barra de progreso de la pantalla principal también acepta clic para
 saltar a esa posición.
 
+El arte local usa primero una imagen sidecar y, si falta, intenta extraer una
+portada embebida de MP3 (ID3 APIC), FLAC (PICTURE) o MP4/M4A (covr). Los
+metadatos y bytes de imagen están limitados; no se descarga arte externo.
+Kitty, SIXEL y Unicode siguen siendo opciones, con Unicode como fallback cuando
+no hay un protocolo gráfico utilizable. La geometría real de celdas y el
+comportamiento en multiplexores aún no están calificados.
+
 ## Pestañas
 
-Cada pestaña es una TV con su propia sesión, media server y cola. La barra
+Cada pestaña es una TV con su propia sesión, media server, cola y estado de
+navegación Files/Library. La barra
 superior muestra `1 Receiver A ▶ │ 2 Receiver B ⏸ │ +` con indicador por
 estado (▶ reproduciendo/buffering, ⏸ pausado, ● conectada/idle, … conectando,
 ! error).
@@ -156,13 +229,18 @@ rechaza antes de tocar HTTP).
 ## Mando físico (rediseño)
 
 La pantalla principal usa un layout en dos paneles (≥100 columnas: medio +
-rail de dispositivo; 52–99: apilados; <52: compacto) y el mando es un
-control físico compartido por Cast y Roku:
+rail de dispositivo; 52–99: apilados; <52: compacto) y el mando tiene un
+destino independiente de la reproducción Cast, Roku o DLNA:
 
 - `k` abre el mando a pantalla completa; `g` lo incrusta en la pantalla
-  principal. Botones: Back/Home/Info (Roku), D-pad + OK, transporte
-  (|◀◀ ◀◀ ▶❚❚ ▶▶ ▶▶|), stop/volumen/mute/replay, barra de seek clicable,
-  LCD con título/posición/estado y LED de estado.
+  principal. Botones: Back/Home/Info (cuando están disponibles), D-pad + OK,
+  transporte (|◀◀ ◀◀ ▶❚❚ ▶▶ ▶▶|), stop/volumen/mute/unmute (si el dispositivo
+  lo admite), barra de seek clicable, LCD con título/posición/estado y LED.
+- Dentro del mando, `d` abre el selector independiente de destino remoto;
+  `↑/↓` navega, `enter` abre la sesión y `esc` vuelve. `r` actualiza la lista
+  de forma explícita. Navegar no conecta ni envía comandos; abrir una sesión
+  no reemplaza la pestaña multimedia, y el destino remoto explícito se conserva
+  al cambiar de pestaña. Funciona incluso sin una pestaña de reproducción.
 - Foco: `Tab`/`Shift+Tab` (salta botones deshabilitados), `Enter`/`Espacio`
   pulsan, clic de ratón en botones o en la barra de seek. En Cast el D-pad
   se dibuja atenuado y pulsar un botón no soportado explica el motivo en
@@ -174,6 +252,35 @@ control físico compartido por Cast y Roku:
   (±10 s por pulsación, con salto a keyframe) y el volumen es relativo por
   paso. `stop`/cierre de pestaña/`q` solo detienen medio cargado por castui
   (regla de propiedad existente), nunca una reproducción externa.
+
+#### Teclas editables y nombres visibles
+
+Las teclas de acciones remotas (`h`, `p`, `f`, `r`, `+`, `-`, `m`, `i`, `n`,
+`s`) son valores iniciales editables en `C` → **Teclas**; el panel impide
+reasignarlas a teclas reservadas para navegación/modos del mando. D-pad, foco y
+clic mantienen su comportamiento accesible. Las ayudas del mando solo muestran
+acciones admitidas por las capacidades vivas del dispositivo seleccionado.
+
+Los textos de los botones se pueden personalizar (sin cambiar su comando) en
+`remote_layouts` dentro de `state.json`. Usa un protocolo como `roku-ecp` o el
+ID físico exacto del dispositivo; el override por dispositivo tiene precedencia
+y solo se aceptan IDs de botones integrados:
+
+```json
+{
+  "remote_layouts": {
+    "roku-ecp": {"home": "Inicio", "up": "Norte"},
+    "device-id-from-CastUI": {"volplus": "Subir"}
+  }
+}
+```
+
+IDs integrados: `back`, `home`, `info`, `up`, `left`, `ok`, `right`, `down`,
+`prev`, `rew`, `playpause`, `ff`, `next`, `stop`, `volminus`, `mute`,
+`volplus` y `unmute`.
+
+Un nombre visible no añade una acción ni evita la comprobación de capacidades:
+los controles no soportados siguen deshabilitados y explican el motivo.
 
 Capturas de verificación (generadas con dispositivos simulados, nunca con
 receptores reales): `screenshots/shot-*.html` + PNG. Regenerar con

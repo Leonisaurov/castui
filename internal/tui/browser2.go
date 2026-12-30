@@ -53,6 +53,20 @@ func (k mediaKind) String() string {
 
 type mediaKindFilter int
 
+type browseMode uint8
+
+const (
+	browseFiles browseMode = iota
+	browseLibrary
+)
+
+func (m browseMode) label() string {
+	if m == browseLibrary {
+		return "Library"
+	}
+	return "Files"
+}
+
 const (
 	filterAll mediaKindFilter = iota
 	filterVideo
@@ -168,6 +182,9 @@ func (m *Model) browserIconFor(e browserEntry) string {
 // extension for files ("2.0 KB · MP4"); directories show the items hint
 // only in the detail pane, so rows stay scannable.
 func (m *Model) browserMeta(e browserEntry) string {
+	if e.libraryUnavailable {
+		return "no disponible"
+	}
 	if e.dir {
 		return ""
 	}
@@ -180,6 +197,22 @@ func (m *Model) browserMeta(e browserEntry) string {
 func (m *Model) applyBrowserView() {
 	q := foldLower(strings.TrimSpace(m.browserQuery))
 	out := make([]browserEntry, 0, len(m.browserEntries))
+	if m.browserMode == browseLibrary && m.browserDir == "" {
+		for _, e := range m.browserEntries {
+			if q == "" || strings.Contains(foldLower(e.name), q) {
+				out = append(out, e)
+			}
+		}
+		m.browserList = out
+		if m.browserIdx >= len(out) {
+			m.browserIdx = max(0, len(out)-1)
+		}
+		if m.browserIdx < 0 {
+			m.browserIdx = 0
+		}
+		m.ensureBrowserVisible()
+		return
+	}
 	for _, e := range m.browserEntries {
 		if !e.dir && e.kind == kindUnsupported && !m.browserShowUnsup {
 			continue

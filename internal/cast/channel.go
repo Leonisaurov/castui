@@ -43,18 +43,31 @@ func (c *conn) getReceiverStatus(ctx context.Context) (*receiverStatus, error) {
 	return &st, nil
 }
 
-// ensureApp returns the session/transport ids of the media app, launching it
-// only when it is not already running. Reusing a running app keeps a second
-// castui run from blanking the screen with a relaunch.
-func (c *conn) ensureApp(ctx context.Context, appID string) (sessionID, transportID string, err error) {
+// findApp reports the media app's current session without changing receiver
+// state. A missing app is not an error: connection and device selection must
+// not launch or replace a receiver application.
+func (c *conn) findApp(ctx context.Context, appID string) (sessionID, transportID string, found bool, err error) {
 	st, err := c.getReceiverStatus(ctx)
 	if err != nil {
-		return "", "", fmt.Errorf("receiver GET_STATUS: %w", err)
+		return "", "", false, fmt.Errorf("receiver GET_STATUS: %w", err)
 	}
 	for _, app := range st.Status.Applications {
 		if app.AppID == appID && app.TransportID != "" {
-			return app.SessionID, app.TransportID, nil
+			return app.SessionID, app.TransportID, true, nil
 		}
+	}
+	return "", "", false, nil
+}
+
+// ensureApp is used only after an explicit media Load. It adopts an existing
+// Default Media Receiver or launches one when none is running.
+func (c *conn) ensureApp(ctx context.Context, appID string) (sessionID, transportID string, err error) {
+	sessionID, transportID, found, err := c.findApp(ctx, appID)
+	if err != nil {
+		return "", "", err
+	}
+	if found {
+		return sessionID, transportID, nil
 	}
 
 	raw, err := c.request(ctx, receiverID, nsReceiver, map[string]any{"type": "LAUNCH", "appId": appID})

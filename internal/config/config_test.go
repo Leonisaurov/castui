@@ -22,7 +22,10 @@ func TestPathUsesXDG(t *testing.T) {
 
 func TestSaveLoadRoundtrip(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	want := State{LastDevice: "CastTestReceiver", LastHost: "receiver.example", LastDir: "/path/to/videos"}
+	want := State{
+		LastDevice: "CastTestReceiver", LastHost: "receiver.example", LastDir: "/path/to/videos",
+		LibraryFolders: []LibraryFolder{{Path: "/media/movies", Name: "Films"}},
+	}
 	if err := Save(want); err != nil {
 		t.Fatal(err)
 	}
@@ -35,6 +38,37 @@ func TestSaveLoadRoundtrip(t *testing.T) {
 	// the round-trip must preserve the migrated form, not the raw input.
 	if migrated := Migrate(want); !reflect.DeepEqual(got, migrated) {
 		t.Fatalf("Load() = %+v, want %+v (migrated)", got, migrated)
+	}
+}
+
+func TestLibraryFolderOperationsPreserveReferencesAndOrder(t *testing.T) {
+	root := t.TempDir()
+	first := filepath.Join(root, "Movies")
+	second := filepath.Join(root, "Series")
+	if err := os.Mkdir(first, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(second, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	st := State{}
+	if !st.AddLibraryFolder(first, "Movies") || st.AddLibraryFolder(filepath.Join(root, ".", "Movies"), "Duplicate") {
+		t.Fatal("library folder registration did not reject a duplicate path")
+	}
+	if !st.AddLibraryFolder(second, "Series") {
+		t.Fatal("second library folder was not registered")
+	}
+	if !st.RenameLibraryFolder(first, "Cinema") {
+		t.Fatal("library folder rename failed")
+	}
+	if !st.MoveLibraryFolder(second, -1) || st.LibraryFolders[0].Path != second {
+		t.Fatalf("library order after move = %+v", st.LibraryFolders)
+	}
+	if !st.RemoveLibraryFolder(first) || len(st.LibraryFolders) != 1 || st.LibraryFolders[0].Path != second {
+		t.Fatalf("library removal changed unexpected registrations: %+v", st.LibraryFolders)
+	}
+	if _, err := os.Stat(first); err != nil {
+		t.Fatalf("removing a registration changed the referenced directory: stat err=%v", err)
 	}
 }
 
@@ -106,6 +140,27 @@ func TestSaveStampsCurrentVersion(t *testing.T) {
 	newer := Migrate(State{Version: CurrentVersion + 5})
 	if newer.Version != CurrentVersion+5 {
 		t.Fatalf("future version downgraded: %d", newer.Version)
+	}
+}
+
+func TestImageBackendPreferenceNormalization(t *testing.T) {
+	for input, want := range map[string]string{
+		"":        "auto",
+		"auto":    "auto",
+		"kitty":   "kitty",
+		"sixel":   "sixel",
+		"unicode": "unicode",
+		"none":    "none",
+		"invalid": "auto",
+		"Kitty":   "auto",
+	} {
+		if got := NormalizeImageBackend(input); got != want {
+			t.Errorf("NormalizeImageBackend(%q) = %q, want %q", input, got, want)
+		}
+	}
+	state := Migrate(State{Appearance: Appearance{ImageBackend: "invalid"}})
+	if state.Appearance.ImageBackend != "auto" {
+		t.Fatalf("Migrate retained invalid image preference: %+v", state.Appearance)
 	}
 }
 

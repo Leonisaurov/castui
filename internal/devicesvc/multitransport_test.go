@@ -3,6 +3,8 @@ package devicesvc
 import (
 	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -291,14 +293,43 @@ func TestMultiTransportVerificationIsPerProtocol(t *testing.T) {
 
 type mtStarterConnector struct {
 	mtConnector
-	pairReq remote.PairRequest
+	pairReq  remote.PairRequest
+	session  remote.PairSession
+	startErr error
 }
 
 func (c *mtStarterConnector) StartPair(_ context.Context, req remote.PairRequest) (remote.PairSession, []remote.PairField, error) {
 	c.mu.Lock()
 	c.pairReq = req
 	c.mu.Unlock()
-	return &mtPairSession{deviceID: req.DeviceID}, []remote.PairField{{ID: "code", Secret: true, Required: true}}, nil
+	if c.session != nil {
+		return c.session, []remote.PairField{{ID: "code", Secret: true, Required: true}}, c.startErr
+	}
+	return &mtPairSession{deviceID: req.DeviceID}, []remote.PairField{{ID: "code", Secret: true, Required: true}}, c.startErr
+}
+
+func TestStartPairClosesSessionReturnedWithError(t *testing.T) {
+	svc := New(nil)
+	startedSession := &mtPairSession{}
+	startErr := errors.New("mock pairing start failed")
+	starter := &mtStarterConnector{
+		mtConnector: mtConnector{protocol: "androidtv-remote-v2"},
+		session:     startedSession,
+		startErr:    startErr,
+	}
+	if err := svc.RegisterConnector("androidtv-remote-v2", starter); err != nil {
+		t.Fatal(err)
+	}
+	dev := multiTransportDevice(true, false)
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := svc.StartPairSessionFor(context.Background(), dev.ID, "androidtv-remote-v2"); !errors.Is(err, startErr) {
+		t.Fatalf("StartPairSessionFor err = %v, want %v", err, startErr)
+	}
+	if !startedSession.closed {
+		t.Fatal("session returned with start error was not closed")
+	}
 }
 
 type mtPairSession struct {
@@ -314,6 +345,68 @@ func (p *mtPairSession) Finish(_ context.Context, input map[string]string) error
 	return nil
 }
 func (p *mtPairSession) Close() error { p.closed = true; return nil }
+
+type blockingPairSession struct {
+	finishStarted chan struct{}
+	release       chan struct{}
+	closed        chan struct{}
+	closeOnce     sync.Once
+}
+
+type blockingInputPairer struct {
+	started  chan struct{}
+	returned chan struct{}
+}
+
+type latePairStarter struct {
+	mtConnector
+	started        chan struct{}
+	cancelObserved chan struct{}
+	release        chan struct{}
+	releaseOnce    sync.Once
+	returned       chan struct{}
+	session        *mtPairSession
+}
+
+func (c *latePairStarter) StartPair(ctx context.Context, req remote.PairRequest) (remote.PairSession, []remote.PairField, error) {
+	close(c.started)
+	go func() {
+		<-ctx.Done()
+		close(c.cancelObserved)
+	}()
+	<-c.release
+	c.session.deviceID = req.DeviceID
+	close(c.returned)
+	return c.session, []remote.PairField{{ID: "code", Secret: true, Required: true}}, nil
+}
+
+func (p *blockingInputPairer) Connect(context.Context, string, string, int) (remote.Session, error) {
+	return nil, remote.Unsupported("androidtv-adb", remote.CmdUp)
+}
+func (p *blockingInputPairer) PairFields() []remote.PairField {
+	return []remote.PairField{{ID: "code", Secret: true, Required: true}}
+}
+func (p *blockingInputPairer) PairWithInput(ctx context.Context, _ remote.PairRequest) error {
+	close(p.started)
+	<-ctx.Done()
+	close(p.returned)
+	return ctx.Err()
+}
+
+func (p *blockingPairSession) Finish(ctx context.Context, _ map[string]string) error {
+	close(p.finishStarted)
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-p.release:
+		return nil
+	}
+}
+
+func (p *blockingPairSession) Close() error {
+	p.closeOnce.Do(func() { close(p.closed) })
+	return nil
+}
 
 func TestMultiTransportPairSessionRouting(t *testing.T) {
 	svc := New(nil)
@@ -362,6 +455,227 @@ func TestMultiTransportPairSessionRouting(t *testing.T) {
 	}
 }
 
+func TestRemoveCancelsPairSessionBeforeCredentialCleanup(t *testing.T) {
+	svc := New(nil)
+	blocked := &blockingPairSession{
+		finishStarted: make(chan struct{}),
+		release:       make(chan struct{}),
+		closed:        make(chan struct{}),
+	}
+	defer close(blocked.release)
+	starter := &mtStarterConnector{
+		mtConnector: mtConnector{protocol: "androidtv-remote-v2"},
+		session:     blocked,
+	}
+	if err := svc.RegisterConnector("androidtv-remote-v2", starter); err != nil {
+		t.Fatal(err)
+	}
+	dev := multiTransportDevice(true, false)
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	finishReturned := make(chan struct{})
+	cleanupDrained := make(chan bool, 1)
+	svc.SetCredentialCleanup(func(string) error {
+		select {
+		case <-finishReturned:
+			cleanupDrained <- true
+		default:
+			cleanupDrained <- false
+		}
+		return nil
+	})
+	pairSession, _, err := svc.StartPairSessionFor(context.Background(), dev.ID, "androidtv-remote-v2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go func() {
+		_ = pairSession.Finish(context.Background(), map[string]string{"code": "123456"})
+		close(finishReturned)
+	}()
+	select {
+	case <-blocked.finishStarted:
+	case <-time.After(time.Second):
+		t.Fatal("pairing Finish did not start")
+	}
+	if !svc.Remove(dev.ID) {
+		t.Fatal("Remove returned false")
+	}
+	select {
+	case drained := <-cleanupDrained:
+		if !drained {
+			t.Fatal("credential cleanup ran before pairing Finish returned")
+		}
+	case <-time.After(time.Second):
+		t.Fatal("credential cleanup did not run")
+	}
+	select {
+	case <-blocked.closed:
+	default:
+		t.Fatal("Remove did not close the active pair session")
+	}
+}
+
+func TestRemoveWaitsForLatePairSessionStartBeforeCredentialCleanup(t *testing.T) {
+	svc := New(nil)
+	late := &latePairStarter{
+		mtConnector:    mtConnector{protocol: "androidtv-remote-v2"},
+		started:        make(chan struct{}),
+		cancelObserved: make(chan struct{}),
+		release:        make(chan struct{}),
+		returned:       make(chan struct{}),
+		session:        &mtPairSession{},
+	}
+	defer late.releaseOnce.Do(func() { close(late.release) })
+	if err := svc.RegisterConnector("androidtv-remote-v2", late); err != nil {
+		t.Fatal(err)
+	}
+	dev := multiTransportDevice(true, false)
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	cleanupAfterClose := make(chan bool, 1)
+	svc.SetCredentialCleanup(func(string) error {
+		select {
+		case <-late.returned:
+			cleanupAfterClose <- late.session.closed
+		default:
+			cleanupAfterClose <- false
+		}
+		return nil
+	})
+	startDone := make(chan error, 1)
+	go func() {
+		_, _, err := svc.StartPairSessionFor(context.Background(), dev.ID, "androidtv-remote-v2")
+		startDone <- err
+	}()
+	select {
+	case <-late.started:
+	case <-time.After(time.Second):
+		t.Fatal("StartPair did not begin")
+	}
+	removeDone := make(chan bool, 1)
+	go func() { removeDone <- svc.Remove(dev.ID) }()
+	select {
+	case <-late.cancelObserved:
+	case <-time.After(time.Second):
+		t.Fatal("Remove did not cancel the in-progress StartPair")
+	}
+	late.releaseOnce.Do(func() { close(late.release) })
+	if err := <-startDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("late StartPair result err = %v, want context.Canceled", err)
+	}
+	if !<-removeDone {
+		t.Fatal("Remove returned false")
+	}
+	if closed := <-cleanupAfterClose; !closed {
+		t.Fatal("credential cleanup ran before late PairSession was closed")
+	}
+}
+
+func TestRemoveCancelsSynchronousPairingBeforeCredentialCleanup(t *testing.T) {
+	svc := New(nil)
+	pairer := &blockingInputPairer{started: make(chan struct{}), returned: make(chan struct{})}
+	if err := svc.RegisterConnector("androidtv-adb", pairer); err != nil {
+		t.Fatal(err)
+	}
+	dev := multiTransportDevice(false, true)
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	cleanupDrained := make(chan bool, 1)
+	svc.SetCredentialCleanup(func(string) error {
+		select {
+		case <-pairer.returned:
+			cleanupDrained <- true
+		default:
+			cleanupDrained <- false
+		}
+		return nil
+	})
+	pairDone := make(chan error, 1)
+	go func() {
+		pairDone <- svc.PairRemoteWithInputFor(context.Background(), dev.ID, "androidtv-adb", map[string]string{"code": "000000"})
+	}()
+	select {
+	case <-pairer.started:
+	case <-time.After(time.Second):
+		t.Fatal("synchronous pairing did not start")
+	}
+	if !svc.Remove(dev.ID) {
+		t.Fatal("Remove returned false")
+	}
+	if err := <-pairDone; !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled synchronous pairing err = %v", err)
+	}
+	if drained := <-cleanupDrained; !drained {
+		t.Fatal("credential cleanup ran before synchronous pairing returned")
+	}
+}
+
+func TestRemoveCanRetryFailedCredentialCleanupBeforeReregister(t *testing.T) {
+	svc := New(nil)
+	dev := multiTransportDevice(true, false)
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCalls := 0
+	svc.SetCredentialCleanup(func(string) error {
+		cleanupCalls++
+		if cleanupCalls == 1 {
+			return errors.New("private backend detail")
+		}
+		return nil
+	})
+	if !svc.Remove(dev.ID) {
+		t.Fatal("first Remove returned false")
+	}
+	if _, err := svc.Register(dev); !errors.Is(err, remote.ErrInvalid) {
+		t.Fatalf("re-registration during failed cleanup err = %v", err)
+	}
+	if svc.Remove(dev.ID) {
+		t.Fatal("cleanup retry should not report an existing device")
+	}
+	if cleanupCalls != 2 {
+		t.Fatalf("cleanup attempts = %d, want 2", cleanupCalls)
+	}
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatalf("registration after successful cleanup retry: %v", err)
+	}
+}
+
+func TestExpireSweepRetriesPendingCredentialCleanup(t *testing.T) {
+	svc := New(nil)
+	dev := multiTransportDevice(true, false)
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCalls := 0
+	svc.SetCredentialCleanup(func(string) error {
+		cleanupCalls++
+		if cleanupCalls == 1 {
+			return errors.New("private backend detail")
+		}
+		return nil
+	})
+	cutoff := time.Now().Add(time.Hour)
+	if expired := svc.ExpireOlderThan(cutoff); expired != 1 {
+		t.Fatalf("first expiration count = %d, want 1", expired)
+	}
+	if _, err := svc.Register(dev); !errors.Is(err, remote.ErrInvalid) {
+		t.Fatalf("re-registration before expiry cleanup retry err = %v", err)
+	}
+	if expired := svc.ExpireOlderThan(cutoff); expired != 0 {
+		t.Fatalf("retry sweep expiration count = %d, want 0", expired)
+	}
+	if cleanupCalls != 2 {
+		t.Fatalf("cleanup attempts = %d, want 2", cleanupCalls)
+	}
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatalf("registration after successful expiry cleanup retry: %v", err)
+	}
+}
+
 func TestMultiTransportRemoveClosesAllAndCleansCredentials(t *testing.T) {
 	svc := New(nil)
 	remoteConn := &mtConnector{protocol: "androidtv-remote-v2"}
@@ -373,7 +687,10 @@ func TestMultiTransportRemoveClosesAllAndCleansCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	var cleaned []string
-	svc.SetCredentialCleanup(func(deviceID string) { cleaned = append(cleaned, deviceID) })
+	svc.SetCredentialCleanup(func(deviceID string) error {
+		cleaned = append(cleaned, deviceID)
+		return nil
+	})
 	ctx := context.Background()
 	if _, err := svc.OpenRemoteTransport(ctx, dev.ID, "androidtv-remote-v2"); err != nil {
 		t.Fatal(err)
@@ -393,6 +710,25 @@ func TestMultiTransportRemoveClosesAllAndCleansCredentials(t *testing.T) {
 	}
 	if _, ok := svc.RemoteSessionFor(dev.ID, "androidtv-remote-v2"); ok {
 		t.Fatal("session survived Remove")
+	}
+}
+
+func TestRemoveReportsCredentialCleanupFailureWithoutDetails(t *testing.T) {
+	svc := New(nil)
+	dev := multiTransportDevice(true, false)
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	var logs []string
+	svc.SetDebugf(func(format string, args ...any) {
+		logs = append(logs, fmt.Sprintf(format, args...))
+	})
+	svc.SetCredentialCleanup(func(string) error { return errors.New("private credential detail") })
+	if !svc.Remove(dev.ID) {
+		t.Fatal("Remove returned false")
+	}
+	if len(logs) != 1 || !strings.Contains(logs[0], "credentials may remain") || strings.Contains(logs[0], "private credential") {
+		t.Fatalf("credential cleanup failure log = %v", logs)
 	}
 }
 

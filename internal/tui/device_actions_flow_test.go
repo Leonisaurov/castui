@@ -8,6 +8,7 @@ import (
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/dlna"
 )
 
 func pickerActionModel(t *testing.T, devices []device.Device, connects *int) *Model {
@@ -57,7 +58,7 @@ func TestPickerEnterOpensActionStepNotStreaming(t *testing.T) {
 	}
 }
 
-func TestDeviceActionRemoteOpensWithoutStreamingTab(t *testing.T) {
+func TestDeviceActionRemoteCreatesDeviceWorkspaceWithoutStreaming(t *testing.T) {
 	connects := 0
 	m := pickerActionModel(t, []device.Device{
 		{Kind: device.KindRoku, Name: "RokuTestReceiver", Host: "192.0.2.11", Port: 8060, ID: "SERIAL-TEST-1"},
@@ -74,8 +75,11 @@ func TestDeviceActionRemoteOpensWithoutStreamingTab(t *testing.T) {
 	if !m.remoteOpen {
 		t.Fatal("choosing Abrir mando must open the remote overlay")
 	}
-	if len(m.tabs) != 0 || connects != 0 {
-		t.Fatalf("remote action must not stream: tabs=%d connects=%d", len(m.tabs), connects)
+	if len(m.tabs) != 1 || connects != 0 || m.tabs[0].session != nil {
+		t.Fatalf("remote action must create a dormant workspace, not stream: tabs=%d connects=%d session=%v", len(m.tabs), connects, m.tabs[0].session)
+	}
+	if m.tabs[0].workspace.mode != workspaceRemote || m.tab() != m.tabs[0] {
+		t.Fatalf("remote action did not activate that device's Remote Control workspace: active=%v mode=%v", m.tab(), m.tabs[0].workspace.mode)
 	}
 }
 
@@ -153,5 +157,80 @@ func TestDeviceSelectorEnterOpensActionStep(t *testing.T) {
 	cmd = update(t, m, key("enter"))
 	if cmd == nil || len(m.tabs) != 2 {
 		t.Fatalf("Reproducir must create the tab: cmd=%v tabs=%d", cmd, len(m.tabs))
+	}
+}
+
+func TestDeviceSelectorAddsExplicitDLNAIPWithoutConnecting(t *testing.T) {
+	m, _ := newTestModel(t)
+	resolved := 0
+	m.opts.Scan = func(context.Context) ([]device.Device, error) { return nil, nil }
+	m.opts.ResolveDevice = func(_ context.Context, raw string) (device.Device, error) {
+		resolved++
+		if raw != "192.0.2.34" {
+			t.Fatalf("resolved target = %q, want explicit IP", raw)
+		}
+		return device.FromDLNA(dlna.Device{
+			UDN: "uuid:living-room", Name: "Living Room TV", Host: raw, Port: 1400,
+			AVTransportServiceType:       "urn:schemas-upnp-org:service:AVTransport:1",
+			AVTransportControlURL:        "http://" + raw + ":1400/avtransport",
+			ConnectionManagerServiceType: "urn:schemas-upnp-org:service:ConnectionManager:1",
+			ConnectionManagerControlURL:  "http://" + raw + ":1400/connectionmanager",
+		}), nil
+	}
+	cmd := update(t, m, key("d"))
+	runCmdUpdate(t, m, cmd)
+	update(t, m, key("i"))
+	if !m.deviceInputOpen {
+		t.Fatal("i in the device selector did not open the IP field")
+	}
+	for _, r := range "192.0.2.34" {
+		update(t, m, key(string(r)))
+	}
+	cmd = update(t, m, key("enter"))
+	if cmd == nil || !m.deviceInputBusy {
+		t.Fatalf("submitting the IP did not start bounded resolution: cmd=%v busy=%v", cmd, m.deviceInputBusy)
+	}
+	runCmdUpdate(t, m, cmd)
+	if resolved != 1 || !m.deviceActionOpen || m.deviceActionDev.Name != "Living Room TV" {
+		t.Fatalf("resolved=%d actionOpen=%v target=%+v", resolved, m.deviceActionOpen, m.deviceActionDev)
+	}
+	if len(m.deviceActionDev.Physical().StreamingEndpoints()) != 1 || m.deviceActionDev.Kind != device.KindDLNA {
+		t.Fatalf("DLNA capability not retained in device action target: %+v", m.deviceActionDev)
+	}
+	if len(m.tabs) != 1 || m.tab().dev.Name != "CastTestReceiverA" {
+		t.Fatalf("adding a discovered target must not connect or replace the active tab: tabs=%d active=%q", len(m.tabs), m.tab().dev.Name)
+	}
+}
+
+func TestInitialPickerCanAddDLNAByIPThenChooseStreamExplicitly(t *testing.T) {
+	connects := 0
+	m := pickerActionModel(t, nil, &connects)
+	m.opts.Scan = func(context.Context) ([]device.Device, error) { return nil, nil }
+	m.opts.ResolveDevice = func(_ context.Context, raw string) (device.Device, error) {
+		if raw != "192.0.2.35" {
+			t.Fatalf("resolved target = %q", raw)
+		}
+		return device.FromDLNA(dlna.Device{
+			UDN: "uuid:initial-picker", Name: "Bedroom TV", Host: raw, Port: 1400,
+			AVTransportServiceType:       "urn:schemas-upnp-org:service:AVTransport:1",
+			AVTransportControlURL:        "http://" + raw + ":1400/avtransport",
+			ConnectionManagerServiceType: "urn:schemas-upnp-org:service:ConnectionManager:1",
+			ConnectionManagerControlURL:  "http://" + raw + ":1400/connectionmanager",
+		}), nil
+	}
+	update(t, m, key("i"))
+	for _, r := range "192.0.2.35" {
+		update(t, m, key(string(r)))
+	}
+	cmd := update(t, m, key("enter"))
+	runCmdUpdate(t, m, cmd)
+	if !m.deviceActionOpen || m.deviceActionDev.Name != "Bedroom TV" || m.deviceActionFrom != "picker" {
+		t.Fatalf("manual target did not enter the initial picker action step: %+v", m.deviceActionDev)
+	}
+	if connects != 0 || len(m.tabs) != 0 {
+		t.Fatalf("device addition connected without explicit Play Now: connects=%d tabs=%d", connects, len(m.tabs))
+	}
+	if got := m.deviceActionList[m.deviceActionIdx].Kind; got != DeviceActionStream {
+		t.Fatalf("default DLNA action = %v, want Stream", got)
 	}
 }

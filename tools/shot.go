@@ -144,8 +144,12 @@ func main() {
 	sess := &fakeSess{events: make(chan cast.Event, 1), state: st, rok: rok}
 	shotDir := os.Getenv("CASTUI_SHOT_DIR")
 	if shotDir == "" {
-		shotDir = "/tmp/opencode/shotmedia"
-		_ = os.MkdirAll(shotDir, 0o755)
+		var err error
+		shotDir, err = os.MkdirTemp("", "castui-shotmedia-")
+		if err != nil {
+			panic(err)
+		}
+		defer os.RemoveAll(shotDir)
 		for name, size := range map[string]int{"pelicula.mp4": 2048, "song.flac": 8192, "foto.jpg": 500, "clip.webm": 1024, "notes.txt": 3, "pelicula2.mkv": 4096, "Podcast.mp3": 3000} {
 			_ = os.WriteFile(filepath.Join(shotDir, name), make([]byte, size), 0o644)
 		}

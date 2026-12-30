@@ -7,11 +7,12 @@
 
 > **Historical roadmap.** This plan records the earlier phases and their
 > original execution constraints; it is not the current repository status.
-> The remote/TUI integration is consolidated on `integrate/remote-tui` at
-> code checkpoint `b950f77`. See `docs/PROGRESS.md`, `docs/tui-audit.md`, and
-> `docs/BLOCKERS.md` for the current integration, validation evidence, and
-> remaining work. Where this historical plan conflicts with a later issue,
-> follow that issue's scope and validation instructions.
+> The `b950f77` code checkpoint and original phase restrictions are historical.
+> See `docs/PRODUCT_DEVELOPMENT_MATRIX.md`, `docs/DISTRIBUTION.md`,
+> `docs/PROGRESS.md`, `docs/tui-audit.md`, and `docs/BLOCKERS.md` for current
+> implementation, qualification evidence, and remaining work. Where this
+> historical plan conflicts with a later issue, follow that issue's scope and
+> validation instructions.
 
 - **Mission type:** Comprehensive architecture consolidation and implementation
 - **Expected working style:** Autonomous, multi-phase engineering

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -229,7 +230,7 @@ func TestProbeInfoDrivesCardAndDurationFallback(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("no probe command after play")
 	}
-	update(t, m, cmd())
+	runCmdUpdate(t, m, cmd)
 
 	if m.tab().probeInfo.VideoCodec != "h264" {
 		t.Fatalf("probeInfo = %+v", m.tab().probeInfo)
@@ -325,7 +326,11 @@ func TestConnectPersistsDevice(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st.LastDevice != "CastTestReceiverA" || st.LastHost != "192.0.2.24" || st.LastDir != "/videos" {
+	cwd, cwdErr := os.Getwd()
+	if cwdErr != nil {
+		t.Fatal(cwdErr)
+	}
+	if st.LastDevice != "CastTestReceiverA" || st.LastHost != "192.0.2.24" || st.LastDir != cwd {
 		t.Fatalf("persisted state = %+v", st)
 	}
 	m.Shutdown()

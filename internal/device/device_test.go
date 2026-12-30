@@ -59,12 +59,15 @@ func TestResolveIPRokuWithoutMDNS(t *testing.T) {
 func TestResolveIPCastNoRegression(t *testing.T) {
 	old := identifyRoku
 	oldDLNA := discoverDLNA
+	oldDLNAAt := discoverDLNAAt
 	defer func() { identifyRoku = old }()
 	defer func() { discoverDLNA = oldDLNA }()
+	defer func() { discoverDLNAAt = oldDLNAAt }()
 	identifyRoku = func(context.Context, string) (roku.Device, error) {
 		return roku.Device{}, errors.New("no ecp here")
 	}
 	discoverDLNA = func(context.Context) ([]dlna.Device, error) { return nil, nil }
+	discoverDLNAAt = func(context.Context, string) ([]dlna.Device, error) { return nil, nil }
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 	d, err := Resolve(ctx, "192.0.2.24")
@@ -73,6 +76,142 @@ func TestResolveIPCastNoRegression(t *testing.T) {
 	}
 	if d.Kind != KindCast || d.Addr() != "192.0.2.24:8009" {
 		t.Fatalf("device = %+v", d)
+	}
+}
+
+func TestResolveIPUsesTargetedDLNAAfterMulticastMiss(t *testing.T) {
+	oldRoku, oldDLNA, oldDLNAAt := identifyRoku, discoverDLNA, discoverDLNAAt
+	defer func() {
+		identifyRoku, discoverDLNA, discoverDLNAAt = oldRoku, oldDLNA, oldDLNAAt
+	}()
+	identifyRoku = func(context.Context, string) (roku.Device, error) {
+		return roku.Device{}, errors.New("no ECP service")
+	}
+	discoverDLNA = func(context.Context) ([]dlna.Device, error) { return nil, nil }
+	discoverDLNAAt = func(_ context.Context, host string) ([]dlna.Device, error) {
+		if host != "192.0.2.34" {
+			t.Fatalf("targeted DLNA host = %q", host)
+		}
+		return []dlna.Device{{
+			UDN: "uuid:renderer-034", Name: "Living Room TV", Host: host, Port: 1400,
+			AVTransportServiceType:       "urn:schemas-upnp-org:service:AVTransport:1",
+			AVTransportControlURL:        "http://" + host + ":1400/avtransport",
+			ConnectionManagerServiceType: "urn:schemas-upnp-org:service:ConnectionManager:1",
+			ConnectionManagerControlURL:  "http://" + host + ":1400/connectionmanager",
+		}}, nil
+	}
+
+	got, err := Resolve(context.Background(), "192.0.2.34")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != KindDLNA || got.Name != "Living Room TV" {
+		t.Fatalf("resolved device = %+v, want the friendly-named DLNA renderer", got)
+	}
+	endpoints := got.Physical().StreamingEndpoints()
+	if len(endpoints) != 1 || endpoints[0].Protocol != dlna.Protocol || endpoints[0].Metadata[dlna.MetadataAVTransportControlURL] == "" {
+		t.Fatalf("resolved streaming capabilities = %+v", endpoints)
+	}
+}
+
+type progressDiscoverySource struct {
+	name string
+	fn   func(context.Context) ([]PhysicalDevice, error)
+}
+
+func (s progressDiscoverySource) Name() string { return s.name }
+func (s progressDiscoverySource) Discover(ctx context.Context) ([]PhysicalDevice, error) {
+	return s.fn(ctx)
+}
+
+func TestCollectSourcesProgressPublishesFastSourceBeforeSlowSourceFinishes(t *testing.T) {
+	releaseSlow := make(chan struct{})
+	fastPublished := make(chan struct{})
+	done := make(chan struct{})
+	sources := []DiscoverySource{
+		progressDiscoverySource{name: "slow", fn: func(ctx context.Context) ([]PhysicalDevice, error) {
+			select {
+			case <-releaseSlow:
+				return nil, nil
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+		}},
+		progressDiscoverySource{name: "fast", fn: func(context.Context) ([]PhysicalDevice, error) { return nil, nil }},
+	}
+	go func() {
+		CollectSourcesProgress(context.Background(), sources, func(result SourceResult) {
+			if result.Source == "fast" {
+				close(fastPublished)
+			}
+		})
+		close(done)
+	}()
+	select {
+	case <-fastPublished:
+	case <-time.After(500 * time.Millisecond):
+		close(releaseSlow)
+		t.Fatal("fast discovery result waited for the slow source")
+	}
+	close(releaseSlow)
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("discovery workers did not finish after release")
+	}
+}
+
+func TestMergeDiscoveredDevicesRequiresSharedIdentityEvidence(t *testing.T) {
+	makeDevice := func(id, protocol string, kind CapabilityKind, hardwareID string, port int) Device {
+		physical := PhysicalDevice{
+			ID: id, DisplayName: "Android TV", Model: "TV Model", HardwareID: hardwareID,
+			Type: TypeTelevision,
+			Capabilities: []EndpointCapability{{
+				Protocol: protocol, Kind: kind, Endpoint: Endpoint{Host: "192.0.2.41", Port: port},
+				Metadata: map[string]string{"protocol_id": id},
+			}},
+		}
+		return Device{Kind: KindCast, Name: physical.DisplayName, Host: "192.0.2.41", Port: port, ID: id, Source: protocol, PhysicalDevice: &physical}
+	}
+
+	stream := makeDevice("cast:id-1", "cast", CapCastStreaming, "aa:bb:cc:dd:ee:ff", CastPort)
+	remote := makeDevice("androidtv-remote-v2:id-2", "androidtv-remote-v2", CapRemoteControl, "aa:bb:cc:dd:ee:ff", AndroidTVRemotePort)
+	merged := MergeDiscoveredDevices(nil, []Device{stream, remote})
+	if len(merged) != 1 {
+		t.Fatalf("shared hardware identity produced %d device entries, want one", len(merged))
+	}
+	physical := merged[0].Physical()
+	if len(physical.StreamingEndpoints()) != 1 || len(physical.RemoteEndpoints()) != 1 {
+		t.Fatalf("merged capabilities lost a protocol: %+v", physical.Capabilities)
+	}
+	for _, capability := range physical.Capabilities {
+		if capability.Metadata["protocol_id"] == "" {
+			t.Errorf("metadata lost while merging %s capability: %+v", capability.Protocol, capability.Metadata)
+		}
+	}
+
+	uncorrelatedStream := makeDevice("cast:id-3", "cast", CapCastStreaming, "", CastPort)
+	uncorrelatedRemote := makeDevice("androidtv-remote-v2:id-4", "androidtv-remote-v2", CapRemoteControl, "", AndroidTVRemotePort)
+	separate := MergeDiscoveredDevices(nil, []Device{uncorrelatedStream, uncorrelatedRemote})
+	if len(separate) != 2 {
+		t.Fatalf("same name and host without shared identity merged into %d entries, want two", len(separate))
+	}
+}
+
+func TestProtocolLabelPrefersStreamingCapabilityOnCompositeDevice(t *testing.T) {
+	physical := PhysicalDevice{
+		ID: "test:living-room", DisplayName: "Living Room TV",
+		Capabilities: []EndpointCapability{
+			{Protocol: "lg-ssap", Kind: CapRemoteControl, Endpoint: Endpoint{Host: "192.0.2.34", Port: 3001}},
+			{Protocol: dlna.Protocol, Kind: CapStreaming, Endpoint: Endpoint{Host: "192.0.2.34", Port: 1400}},
+		},
+	}
+	got := (Device{PhysicalDevice: &physical}).ProtocolLabel()
+	if got != dlna.Protocol {
+		t.Fatalf("protocol label = %q, want streaming protocol %q for Cast workspace", got, dlna.Protocol)
+	}
+	if len(physical.Capabilities) != 2 {
+		t.Fatalf("composite device lost independent remote/streaming capabilities: %+v", physical.Capabilities)
 	}
 }
 

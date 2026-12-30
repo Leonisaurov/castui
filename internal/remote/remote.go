@@ -31,6 +31,7 @@ const (
 	CmdVolUp       Command = "vol_up"
 	CmdVolDown     Command = "vol_down"
 	CmdMute        Command = "mute"
+	CmdUnmute      Command = "unmute"
 	CmdChannelUp   Command = "channel_up"
 	CmdChannelDown Command = "channel_down"
 	CmdPlay        Command = "play"
@@ -64,7 +65,7 @@ const (
 type Caps struct {
 	Navigation   bool     // up/down/left/right/ok
 	HomeBackInfo bool     // home/back/menu/info
-	Volume       bool     // vol_up/vol_down/mute
+	Volume       bool     // vol_up/vol_down/mute (unmute is independently gated)
 	Channel      bool     // channel_up/down + digits
 	Transport    bool     // play/pause/stop/rew/ff/prev/next
 	Power        bool     // power on/off
@@ -343,8 +344,10 @@ type PairField struct {
 // PairSession is an interactive pairing attempt whose first phase has
 // already been initiated (for example, an Android TV has been asked to show
 // its pairing code). Finish receives the adapter-declared input and Close
-// cancels/releases the temporary connection. Implementations must be safe
-// to Close more than once.
+// cancels/releases the temporary connection. Finish must honor context
+// cancellation and check it before committing credentials. Close must be
+// idempotent, interrupt blocked Finish I/O, and be safe when called
+// concurrently with Finish.
 type PairSession interface {
 	Finish(ctx context.Context, input map[string]string) error
 	Close() error
@@ -355,7 +358,7 @@ type PairSession interface {
 // handshake. StartPair opens the temporary pairing connection, advances the
 // handshake until the device is ready for the code, and returns the inputs
 // to collect plus the live PairSession. It never opens a remote-control
-// session.
+// session. StartPair must honor context cancellation during the handshake.
 type PairSessionStarter interface {
 	StartPair(ctx context.Context, req PairRequest) (PairSession, []PairField, error)
 }
@@ -378,7 +381,8 @@ type PairRequest struct {
 // form without manufacturer conditionals; PairWithInput receives the
 // collected values. Implementations must validate every required value
 // fail-closed before touching the network/process boundary, and must not
-// include input values (especially Secret ones) in errors or logs.
+// include input values (especially Secret ones) in errors or logs. PairWithInput
+// must honor context cancellation before committing credentials.
 //
 // A connector may implement Pairer (no input), InputPairer (input), or
 // both; devicesvc.PairRemoteWithInput supports all three and keeps

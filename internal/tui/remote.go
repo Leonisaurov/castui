@@ -34,6 +34,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
 )
@@ -70,7 +71,7 @@ var remoteButtons = []remoteButton{
 	{id: "volminus", label: "−", name: "Volume down", cmd: remote.CmdVolDown, row: 5, col: 1},
 	{id: "mute", label: "✕", name: "Mute", cmd: remote.CmdMute, row: 5, col: 2},
 	{id: "volplus", label: "+", name: "Volume up", cmd: remote.CmdVolUp, row: 5, col: 3},
-	{id: "replay", label: "↺", name: "Replay", cmd: "", row: 5, col: 4}, // no universal command exists for this; stays disabled with its reason
+	{id: "unmute", label: "✓", name: "Unmute", cmd: remote.CmdUnmute, row: 5, col: 4},
 }
 
 func buttonByID(id string) (remoteButton, bool) {
@@ -82,12 +83,38 @@ func buttonByID(id string) (remoteButton, bool) {
 	return remoteButton{}, false
 }
 
+func (m *Model) configuredRemoteButtonLabel(id string) string {
+	if m.cfgRemoteLayouts == nil || id == "" {
+		return ""
+	}
+	for _, key := range []string{m.remoteDeviceID, m.remoteProvider()} {
+		if key == "" {
+			continue
+		}
+		label := strings.Map(func(r rune) rune {
+			if unicode.IsControl(r) {
+				return -1
+			}
+			return r
+		}, m.cfgRemoteLayouts[key][id])
+		if label = strings.TrimSpace(label); label != "" {
+			return label
+		}
+	}
+	return ""
+}
+
 // remoteTarget resolves which physical device the overlay controls. It
 // comes from the device/service registries (stable physical ID), never
-// from the streaming tab's session object. The active tab's device is used
-// only as the *selection* hint when it exists and is registered; the
-// routing itself keys by physical ID through devicesvc.
+// from the streaming tab's session object. An explicit remote selection
+// takes precedence; the active tab is only the initial selection hint.
 func (m *Model) remoteTarget() (deviceID string, dev *device.Device) {
+	if m.devicesSvc != nil && m.remoteDeviceID != "" {
+		if physical, ok := m.devicesSvc.Device(m.remoteDeviceID); ok {
+			copy := cloneDeviceForRemote(*physical)
+			return m.remoteDeviceID, &copy
+		}
+	}
 	tb := m.tab()
 	if tb != nil {
 		d := tb.dev
@@ -109,14 +136,8 @@ func (m *Model) remoteTarget() (deviceID string, dev *device.Device) {
 		// Cast device has no remote endpoint; OpenRemote will explain.)
 		return d.Physical().ID, &d
 	}
-	// No streaming tab at all: the overlay can still target a registered
-	// device (e.g. opened from the picker). Use the first registered
-	// device with a verified remote endpoint if the service has one.
-	if m.devicesSvc != nil {
-		if id := m.devicesSvc.FirstRemoteDeviceID(); id != "" {
-			return id, nil
-		}
-	}
+	// With no media tab, require an explicitly chosen remote target; the
+	// caller can open the target chooser instead of guessing a device.
 	return "", nil
 }
 
@@ -312,15 +333,12 @@ type remoteResultMsg struct {
 	flash    string // button id acknowledged (for the pressed flash)
 }
 
-// openRemoteForDevice is the single shared opening path for every entry
-// point (dedicated remote 'k', inline remote 'g', device picker action):
-// it targets one physical device by stable ID and opens its autonomous
-// remote session through devicesvc. No streaming tab is required or
-// created. Switching devices clears the previous device's capabilities
-// and connection state immediately, so no button can appear enabled from
-// another device's caps and a failed open can never leave stale controls
-// looking active; remoteOpenedMsg results are matched against
-// remoteDeviceID, so a late response for a superseded device is dropped.
+// openRemoteForDevice is the shared opening path for the dedicated remote,
+// inline remote and device-action entry points. It targets one physical
+// device by stable ID and opens its autonomous device-service session; it
+// never creates or connects a Cast session. The TUI owns the workspace tab.
+// Switching devices clears prior capabilities immediately, and remoteOpenedMsg
+// results are matched against remoteDeviceID so stale responses are dropped.
 func (m *Model) openRemoteForDevice(deviceID string) (tea.Model, tea.Cmd) {
 	if deviceID != m.remoteDeviceID {
 		m.remoteTransportProto = ""
@@ -335,6 +353,10 @@ func (m *Model) openRemoteForDeviceProto(deviceID, protocol string) (tea.Model, 
 
 func (m *Model) openRemoteForDeviceWithProto(deviceID, protocol string) (tea.Model, tea.Cmd) {
 	m.resetPairing()
+	m.remoteTargetOpen = false
+	m.remoteTargetList = nil
+	m.remoteTargetIdx = 0
+	m.remoteTargetErr = ""
 	m.remoteTransportProto = protocol
 	m.remoteTransportOpen = false
 	m.remoteTransportList = nil
@@ -416,10 +438,12 @@ func (m *Model) openInlineRemote() (tea.Model, tea.Cmd) {
 	return m, cmd
 }
 
-// inlineRemoteTargetID picks the device for the inline remote: the
-// currently targeted remote if one is already selected, else the active
-// tab's device, else the first registered remote-capable device.
+// inlineRemoteTargetID picks the current remote target or the active tab's
+// device; with neither, the user must choose a target explicitly.
 func (m *Model) inlineRemoteTargetID() string {
+	if tb := m.tab(); tb != nil && !m.picker {
+		return tb.dev.Physical().ID
+	}
 	if m.remoteDeviceID != "" {
 		return m.remoteDeviceID
 	}
@@ -721,6 +745,10 @@ func (m *Model) closeRemoteModes() {
 	m.remoteAppMode = false
 	m.remoteAppManual = false
 	m.remoteAppInput = ""
+	m.remoteTargetOpen = false
+	m.remoteTargetList = nil
+	m.remoteTargetIdx = 0
+	m.remoteTargetErr = ""
 	m.remoteTransportOpen = false
 	m.remoteTransportList = nil
 	m.resetPairing()
@@ -741,6 +769,10 @@ func clampPos(dur, pos time.Duration) time.Duration {
 // session, never through the remote contract.
 func (m *Model) seekToPercent(tb *tab, pct int) tea.Cmd {
 	if tb == nil || tb.session == nil {
+		return nil
+	}
+	if !capabilitiesFor(tb).Seek {
+		m.setNotice("búsqueda no disponible: el transporte no admite Seek", noticeWarn)
 		return nil
 	}
 	dur := m.duration(tb)
@@ -798,12 +830,42 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 		m.remoteTransportsStart()
 		return m, nil
 	}
+	if key == "d" {
+		m.remoteTargetsStart()
+		return m, nil
+	}
 	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' {
 		if caps := m.liveRemoteCaps(); caps != nil && caps.Supported(remote.CmdDigit) {
 			return m, m.remoteDigitArg(key)
 		}
 		m.setNotice("dígito: no disponible — comando digit no soportado por este dispositivo", noticeWarn)
 		return m, nil
+	}
+	switch key {
+	case m.effectiveKey(config.KeyRemoteHome):
+		return m, m.activateButton(tb, "home")
+	case m.effectiveKey(config.KeyRemotePlay):
+		return m, m.activateButton(tb, "playpause")
+	case m.effectiveKey(config.KeyRemoteFF):
+		return m, m.activateButton(tb, "ff")
+	case m.effectiveKey(config.KeyRemoteRewind):
+		return m, m.activateButton(tb, "rew")
+	case m.effectiveKey(config.KeyRemoteVolUp):
+		return m, m.activateButton(tb, "volplus")
+	case m.effectiveKey(config.KeyRemoteVolDown):
+		return m, m.activateButton(tb, "volminus")
+	case m.effectiveKey(config.KeyRemoteMute):
+		return m, m.activateButton(tb, "mute")
+	case m.effectiveKey(config.KeyRemoteInfo):
+		return m, m.activateButton(tb, "info")
+	case m.effectiveKey(config.KeyRemoteNext):
+		return m, m.activateButton(tb, "next")
+	case m.effectiveKey(config.KeyRemoteStop):
+		return m, m.activateButton(tb, "stop")
+	case "=":
+		if m.effectiveKey(config.KeyRemoteVolUp) == "+" {
+			return m, m.activateButton(tb, "volplus")
+		}
 	}
 	if tb == nil && m.devicesSvc == nil && !m.showRemoteInline {
 		m.remoteOpen = false
@@ -842,29 +904,6 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 		return m, m.activateButton(tb, "right")
 	case "backspace":
 		return m, m.activateButton(tb, "back")
-	case "h":
-		return m, m.activateButton(tb, "home")
-	case "p":
-		return m, m.activateButton(tb, "playpause")
-	case "f":
-		return m, m.activateButton(tb, "ff")
-	case "r":
-		return m, m.activateButton(tb, "rew")
-	case "+", "=":
-		return m, m.activateButton(tb, "volplus")
-	case "-":
-		return m, m.activateButton(tb, "volminus")
-	case "m":
-		return m, m.activateButton(tb, "mute")
-	case "i":
-		return m, m.activateButton(tb, "info")
-	case "n":
-		// Next is a queue (streaming) concept, not a remote command the
-		// Roku adapter honours; the button explains itself. Keep the key
-		// routed to the button so unsupported devices answer honestly.
-		return m, m.activateButton(tb, "next")
-	case "s":
-		return m, m.activateButton(tb, "stop")
 	case "[", "]":
 		amt := -60 * time.Second
 		if key == "]" {
@@ -977,6 +1016,9 @@ func (m *Model) remoteMouseHit(x, y int) (remoteHit, bool) {
 // origin, so full-screen and embedded remotes (different origins) both work
 // and one model's render never overwrites another's geometry.
 func (m *Model) handleRemoteMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if m.remoteTargetOpen {
+		return m, nil
+	}
 	if !(msg.Action == tea.MouseActionPress) {
 		return m, nil
 	}

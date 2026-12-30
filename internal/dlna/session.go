@@ -17,9 +17,11 @@ import (
 )
 
 const (
-	soapNamespace = "http://schemas.xmlsoap.org/soap/envelope/"
-	soapTimeout   = 5 * time.Second
-	soapBodyLimit = 1 << 20
+	soapNamespace       = "http://schemas.xmlsoap.org/soap/envelope/"
+	soapTimeout         = 5 * time.Second
+	soapBodyLimit       = 1 << 20
+	maxDIDLMetadataSize = 256 << 10
+	startupWindow       = 30 * time.Second
 )
 
 // SessionConfig configures a renderer session. Service types and control URLs
@@ -55,6 +57,8 @@ type Session struct {
 	closed           bool
 	ownedURI         string
 	ownsPlayback     bool
+	startPending     bool
+	startDeadline    time.Time
 	lastDisconnected bool
 }
 
@@ -242,12 +246,24 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 	s.mu.Lock()
 	s.ownedURI = media.URL
 	s.ownsPlayback = true
+	s.startPending = true
+	s.startDeadline = time.Now().Add(startupWindow)
 	s.state = streaming.State{PlayerState: "BUFFERING", Duration: media.Duration, UpdatedAt: time.Now()}
 	s.mu.Unlock()
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Play", []soapArgument{
 		{Name: "InstanceID", Value: "0"},
 		{Name: "Speed", Value: "1"},
 	}); err != nil {
+		if isTimeoutError(err) && ctx.Err() == nil {
+			s.mu.Lock()
+			s.state.PlayerState = "BUFFERING"
+			s.state.IdleReason = ""
+			s.state.UpdatedAt = time.Now()
+			state := s.state
+			s.mu.Unlock()
+			s.emit(streaming.Event{Type: streaming.EventStatus, State: state})
+			return nil
+		}
 		stopCtx, cancel := context.WithTimeout(context.Background(), 2*soapTimeout)
 		stopped, stopErr := s.stopIfOwnedLocked(stopCtx)
 		cancel()
@@ -256,7 +272,8 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 			s.ownsPlayback = false
 			s.ownedURI = ""
 		}
-		s.state = streaming.State{PlayerState: "IDLE", IdleReason: "ERROR", UpdatedAt: time.Now()}
+		s.startPending = false
+		s.state = streaming.State{PlayerState: "IDLE", IdleReason: "ERROR", ErrorMessage: err.Error(), UpdatedAt: time.Now()}
 		state := s.state
 		s.mu.Unlock()
 		s.emit(streaming.Event{Type: streaming.EventStatus, State: state})
@@ -264,6 +281,14 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 	}
 	s.emit(streaming.Event{Type: streaming.EventStatus, State: s.Snapshot(time.Now())})
 	return nil
+}
+
+func isTimeoutError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var timeoutErr interface{ Timeout() bool }
+	return errors.As(err, &timeoutErr) && timeoutErr.Timeout()
 }
 
 func (s *Session) Play(ctx context.Context) error {
@@ -288,6 +313,20 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 		return err
 	}
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, action, []soapArgument{{Name: "InstanceID", Value: "0"}}); err != nil {
+		if action == "Play" && isTimeoutError(err) && ctx.Err() == nil {
+			s.mu.Lock()
+			state.Duration = s.state.Duration
+			state.Position = s.state.Position
+			state.UpdatedAt = time.Now()
+			if s.ownedURI != "" {
+				s.startPending = true
+				s.startDeadline = time.Now().Add(startupWindow)
+			}
+			s.state = state
+			s.mu.Unlock()
+			s.emit(streaming.Event{Type: streaming.EventStatus, State: s.Snapshot(time.Now())})
+			return nil
+		}
 		return fmt.Errorf("AVTransport %s: %w", action, err)
 	}
 	s.mu.Lock()
@@ -295,6 +334,15 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 	state.Position = s.state.Position
 	state.UpdatedAt = time.Now()
 	s.state = state
+	switch action {
+	case "Play":
+		if s.ownedURI != "" {
+			s.startPending = true
+			s.startDeadline = time.Now().Add(startupWindow)
+		}
+	case "Pause", "Stop":
+		s.startPending = false
+	}
 	if action == "Stop" {
 		s.ownsPlayback = false
 		s.ownedURI = ""
@@ -356,6 +404,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 	}
 	state := streaming.State{
 		PlayerState: mapTransportState(transport["CurrentTransportState"]),
+		MediaTitle:  parseDIDLTitle(mediaInfo["CurrentURIMetaData"]),
 		Position:    parseUPnPTime(position["RelTime"]),
 		Duration:    parseUPnPTime(position["TrackDuration"]),
 		UpdatedAt:   time.Now(),
@@ -370,14 +419,43 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 	if state.Position == 0 && state.PlayerState == "PLAYING" && s.state.Position > 0 {
 		state.Position = s.state.Position
 	}
-	if state.PlayerState == "IDLE" {
-		state.IdleReason = "CANCELLED"
-	}
 	if s.ownedURI != "" {
-		s.ownsPlayback = mediaInfo["CurrentURI"] == s.ownedURI
-		if !s.ownsPlayback {
+		if mediaInfo["CurrentURI"] != s.ownedURI {
+			s.ownsPlayback = false
 			s.ownedURI = ""
+			s.startPending = false
+			if state.PlayerState == "IDLE" {
+				state.IdleReason = "CANCELLED"
+			}
+		} else {
+			s.ownsPlayback = true
+			if strings.EqualFold(strings.TrimSpace(transport["CurrentTransportStatus"]), "ERROR_OCCURRED") {
+				s.startPending = false
+				state.PlayerState = "IDLE"
+				state.IdleReason = "ERROR"
+				state.ErrorMessage = "El renderer DLNA informó ERROR_OCCURRED para el medio solicitado"
+			} else if state.PlayerState == "PLAYING" || state.PlayerState == "PAUSED" {
+				s.startPending = false
+				state.ErrorMessage = ""
+			} else if s.startPending {
+				if time.Now().Before(s.startDeadline) {
+					state.PlayerState = "BUFFERING"
+				} else {
+					s.startPending = false
+					state.PlayerState = "IDLE"
+					state.IdleReason = "START_TIMEOUT"
+					state.ErrorMessage = "Inicio DLNA no confirmado tras 30 segundos; la URI sigue servida mientras el renderer la mantenga"
+				}
+			} else if s.state.ErrorMessage != "" {
+				if state.PlayerState != "BUFFERING" {
+					state.PlayerState = "IDLE"
+				}
+				state.IdleReason = s.state.IdleReason
+				state.ErrorMessage = s.state.ErrorMessage
+			}
 		}
+	} else if state.PlayerState == "IDLE" {
+		state.IdleReason = "CANCELLED"
 	}
 	s.state = state
 	s.lastDisconnected = false
@@ -425,6 +503,7 @@ func (s *Session) StopIfOwned(ctx context.Context) (bool, error) {
 	s.mu.Lock()
 	s.ownedURI = ""
 	s.ownsPlayback = false
+	s.startPending = false
 	s.state = streaming.State{PlayerState: "IDLE", IdleReason: "CANCELLED", UpdatedAt: time.Now()}
 	state := s.state
 	s.mu.Unlock()
@@ -454,6 +533,7 @@ func (s *Session) stopIfOwnedLocked(ctx context.Context) (bool, error) {
 		if s.ownedURI == ownedURI {
 			s.ownedURI = ""
 			s.ownsPlayback = false
+			s.startPending = false
 		}
 		s.mu.Unlock()
 		return false, nil
@@ -643,6 +723,26 @@ func parseSOAPResponse(data []byte) (map[string]string, *soapFault, error) {
 		}
 		values[start.Name.Local] = strings.TrimSpace(value)
 	}
+}
+
+func parseDIDLTitle(raw string) string {
+	if raw == "" || len(raw) > maxDIDLMetadataSize {
+		return ""
+	}
+	var metadata struct {
+		Items []struct {
+			Title string `xml:"title"`
+		} `xml:"item"`
+	}
+	if err := xml.Unmarshal([]byte(raw), &metadata); err != nil {
+		return ""
+	}
+	for _, item := range metadata.Items {
+		if title := strings.TrimSpace(item.Title); title != "" {
+			return title
+		}
+	}
+	return ""
 }
 
 func parseSinkProtocolInfo(raw string) []string {

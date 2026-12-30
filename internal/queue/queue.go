@@ -2,6 +2,8 @@
 // a current index that is always valid (0 when empty).
 package queue
 
+import "math/rand"
+
 // Source is where an item comes from: a local file served by the media server,
 // or a URL the receiver fetches directly.
 type Source struct {
@@ -105,6 +107,65 @@ func (q *Queue) Remove(i int) (Item, bool) {
 	}
 	q.clampIndex()
 	return removed, true
+}
+
+// Move relocates the item at from to its final index to. The current item
+// remains current unless it is the item being moved.
+func (q *Queue) Move(from, to int) bool {
+	if from < 0 || from >= len(q.items) || to < 0 || to >= len(q.items) {
+		return false
+	}
+	if from == to {
+		return true
+	}
+
+	item := q.items[from]
+	copy(q.items[from:], q.items[from+1:])
+	q.items = q.items[:len(q.items)-1]
+	q.items = append(q.items, Item{})
+	copy(q.items[to+1:], q.items[to:len(q.items)-1])
+	q.items[to] = item
+
+	switch {
+	case from == q.index:
+		q.index = to
+	case from < q.index && to >= q.index:
+		q.index--
+	case from > q.index && to <= q.index:
+		q.index++
+	}
+	return true
+}
+
+// ShuffleUpcoming randomizes only items after the current item.
+func (q *Queue) ShuffleUpcoming(rng *rand.Rand) bool {
+	if rng == nil || len(q.items)-q.index < 3 {
+		return false
+	}
+	start := q.index + 1
+	rng.Shuffle(len(q.items)-start, func(i, j int) {
+		q.items[start+i], q.items[start+j] = q.items[start+j], q.items[start+i]
+	})
+	return true
+}
+
+// Clear removes every item and resets the current index.
+func (q *Queue) Clear() {
+	q.items = nil
+	q.index = 0
+}
+
+// KeepCurrent removes pending items while retaining the current queue item.
+// It returns the number of removed pending items.
+func (q *Queue) KeepCurrent() int {
+	if len(q.items) == 0 {
+		return 0
+	}
+	current := q.items[q.index]
+	removed := len(q.items) - 1
+	q.items = []Item{current}
+	q.index = 0
+	return removed
 }
 
 // Set replaces the item at i.

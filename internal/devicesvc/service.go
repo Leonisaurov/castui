@@ -36,12 +36,13 @@ import (
 // RemoteConnector opens a remote session for one capability endpoint.
 type RemoteConnector func(ctx context.Context, deviceID string, ep device.Endpoint) (remote.Session, error)
 
-// CredentialProviderForDevice is invoked when a device record is removed
-// (Remove / ExpireOlderThan) so per-device pairing material never
-// outlives the identity it belongs to. Optional (nil = no-op). It must
-// be safe to call without holding the service lock and must never log
-// material.
-type CredentialProviderForDevice func(deviceID string)
+// CredentialProviderForDevice is invoked when a device record is removed or
+// explicitly forgotten (Remove / ForgetDevice / ExpireOlderThan) so
+// per-device pairing material never outlives the identity it belongs to.
+// Optional (nil = no-op). It must
+// be safe to call without holding the service lock, must never log material,
+// and should return a generic error if credentials may remain.
+type CredentialProviderForDevice func(deviceID string) error
 
 // connectorFunc adapts a plain RemoteConnector func to remote.Connector
 // so any connector can be registered as an object (and, when the object
@@ -62,21 +63,161 @@ type remoteKey struct {
 	protocol string
 }
 
+type removalState uint8
+
+const (
+	removalInProgress removalState = iota + 1
+	removalNeedsRetry
+)
+
+type pairingOperation struct {
+	service    *Service
+	id         uint64
+	deviceID   string
+	protocol   string
+	ctx        context.Context
+	cancel     context.CancelFunc
+	done       chan struct{}
+	mu         sync.Mutex
+	session    remote.PairSession
+	starting   bool
+	finish     bool
+	closing    bool
+	finished   bool
+	closeOnce  sync.Once
+	closeErr   error
+	finishOnce sync.Once
+}
+
+func (op *pairingOperation) callContext(ctx context.Context) (context.Context, context.CancelFunc, func() bool) {
+	callCtx, cancel := context.WithCancel(ctx)
+	stop := context.AfterFunc(op.ctx, cancel)
+	if op.ctx.Err() != nil {
+		cancel()
+	}
+	return callCtx, cancel, stop
+}
+
+func (op *pairingOperation) attachSession(session remote.PairSession) error {
+	op.mu.Lock()
+	op.starting = false
+	if op.closing || op.finished {
+		op.mu.Unlock()
+		closeErr := session.Close()
+		op.finishOperation()
+		if closeErr != nil {
+			return errors.Join(context.Canceled, closeErr)
+		}
+		return context.Canceled
+	}
+	op.session = session
+	op.mu.Unlock()
+	return nil
+}
+
+func (op *pairingOperation) closeSession() error {
+	op.mu.Lock()
+	session := op.session
+	op.mu.Unlock()
+	if session == nil {
+		return nil
+	}
+	op.closeOnce.Do(func() { op.closeErr = session.Close() })
+	return op.closeErr
+}
+
+func (op *pairingOperation) finishOperation() {
+	op.finishOnce.Do(func() {
+		op.mu.Lock()
+		op.finished = true
+		op.mu.Unlock()
+		op.service.unregisterPairingOperation(op)
+		close(op.done)
+	})
+}
+
+func (op *pairingOperation) cancelAndWait() error {
+	op.mu.Lock()
+	if op.finished {
+		op.mu.Unlock()
+		<-op.done
+		return op.closeErr
+	}
+	op.closing = true
+	active := op.starting || op.finish
+	op.mu.Unlock()
+	op.cancel()
+	if active {
+		<-op.done
+		return op.closeErr
+	}
+	closeErr := op.closeSession()
+	op.finishOperation()
+	<-op.done
+	return closeErr
+}
+
+type trackedPairSession struct{ op *pairingOperation }
+
+func (p *trackedPairSession) Finish(ctx context.Context, input map[string]string) error {
+	op := p.op
+	op.mu.Lock()
+	if op.closing || op.finished || op.starting || op.finish {
+		op.mu.Unlock()
+		return remote.ErrNotConnected
+	}
+	op.finish = true
+	session := op.session
+	op.mu.Unlock()
+	if session == nil {
+		op.mu.Lock()
+		op.finish = false
+		op.mu.Unlock()
+		op.finishOperation()
+		return remote.ErrNotConnected
+	}
+	callCtx, cancel, stop := op.callContext(ctx)
+	err := session.Finish(callCtx, input)
+	stop()
+	cancel()
+	if closeErr := op.closeSession(); closeErr != nil {
+		if err == nil {
+			err = closeErr
+		} else {
+			err = errors.Join(err, closeErr)
+		}
+	}
+	op.cancel()
+	op.mu.Lock()
+	op.finish = false
+	op.mu.Unlock()
+	op.finishOperation()
+	return err
+}
+
+func (p *trackedPairSession) Close() error { return p.op.cancelAndWait() }
+
 // Service is the process-wide (injected, not global-variable) registry of
 // physical devices and their autonomous remote sessions. One physical
 // device may have several independent remote sessions (one per transport
 // protocol); selected records which transport the default API targets.
 type Service struct {
-	mu           sync.Mutex
-	debugf       func(format string, args ...any)  // optional; internal close failures are logged here, never discarded
-	devices      map[string]*device.PhysicalDevice // by stable ID
-	remotes      map[remoteKey]remote.Session      // by (stable ID, protocol), remote-only
-	remoteEp     map[remoteKey]device.Endpoint     // endpoint each open remote session targets
-	selected     map[string]string                 // deviceID -> selected protocol for default API
-	connectors   map[string]remote.Connector       // by remote endpoint protocol
-	creds        CredentialProviderForDevice       // optional; nil = no credential store wired
-	closed       bool
-	lastCloseErr error
+	mu                        sync.Mutex
+	debugf                    func(format string, args ...any)  // optional; internal close failures are logged here, never discarded
+	devices                   map[string]*device.PhysicalDevice // by stable ID
+	remotes                   map[remoteKey]remote.Session      // by (stable ID, protocol), remote-only
+	remoteEp                  map[remoteKey]device.Endpoint     // endpoint each open remote session targets
+	selected                  map[string]string                 // deviceID -> selected protocol for default API
+	connectors                map[string]remote.Connector       // by remote endpoint protocol
+	creds                     CredentialProviderForDevice       // optional; nil = no credential store wired
+	cleanupJournal            CredentialCleanupJournal
+	cleanupJournalReady       bool
+	cleanupJournalUnavailable bool
+	pairingOps                map[uint64]*pairingOperation // active sync and interactive pair operations
+	nextPairing               uint64
+	removing                  map[string]removalState
+	closed                    bool
+	lastCloseErr              error
 }
 
 // New returns a Service using conn for remote sessions, keyed by endpoint
@@ -96,7 +237,63 @@ func New(connectors map[string]RemoteConnector) *Service {
 		remoteEp:   map[remoteKey]device.Endpoint{},
 		selected:   map[string]string{},
 		connectors: cp,
+		pairingOps: map[uint64]*pairingOperation{},
+		removing:   map[string]removalState{},
 	}
+}
+
+func (s *Service) beginPairingOperation(ctx context.Context, deviceID, protocol string) (*pairingOperation, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return nil, remote.ErrNotConnected
+	}
+	if s.removing[deviceID] != 0 {
+		return nil, fmt.Errorf("%w: dispositivo en proceso de eliminación", remote.ErrInvalid)
+	}
+	if _, ok := s.devices[deviceID]; !ok {
+		return nil, fmt.Errorf("%w: dispositivo no registrado", remote.ErrInvalid)
+	}
+	if s.pairingOps == nil {
+		s.pairingOps = make(map[uint64]*pairingOperation)
+	}
+	s.nextPairing++
+	opCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	op := &pairingOperation{
+		service: s, id: s.nextPairing, deviceID: deviceID, protocol: protocol,
+		ctx: opCtx, cancel: cancel, done: make(chan struct{}), starting: true,
+	}
+	s.pairingOps[op.id] = op
+	return op, nil
+}
+
+func (s *Service) unregisterPairingOperation(op *pairingOperation) {
+	s.mu.Lock()
+	if s.pairingOps[op.id] == op {
+		delete(s.pairingOps, op.id)
+	}
+	s.mu.Unlock()
+}
+
+func (s *Service) pairingOperationsLocked(deviceID string) []*pairingOperation {
+	var operations []*pairingOperation
+	for _, op := range s.pairingOps {
+		if deviceID == "" || op.deviceID == deviceID {
+			operations = append(operations, op)
+		}
+	}
+	sort.Slice(operations, func(i, j int) bool { return operations[i].id < operations[j].id })
+	return operations
+}
+
+func (s *Service) finishRemoval(deviceID string, cleanupFailed bool) {
+	s.mu.Lock()
+	if cleanupFailed {
+		s.removing[deviceID] = removalNeedsRetry
+	} else {
+		delete(s.removing, deviceID)
+	}
+	s.mu.Unlock()
 }
 
 // cloneDevice deep-copies via the model's single Clone rule.
@@ -150,6 +347,10 @@ func (s *Service) Register(dev device.PhysicalDevice) (*device.PhysicalDevice, e
 	}
 
 	s.mu.Lock()
+	if s.cleanupJournalUnavailable || (s.cleanupJournal != nil && !s.cleanupJournalReady) || s.removing[obs.ID] != 0 {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("%w: dispositivo en proceso de eliminación", remote.ErrInvalid)
+	}
 	if s.devices == nil {
 		s.devices = map[string]*device.PhysicalDevice{}
 	}
@@ -184,6 +385,13 @@ func (s *Service) Register(dev device.PhysicalDevice) (*device.PhysicalDevice, e
 			candidates = append(candidates, id)
 		}
 		sort.Strings(candidates)
+		for _, id := range candidates {
+			cur := s.devices[id]
+			if cur != nil && hardwareIDOf(*cur) == hw && s.removing[id] != 0 {
+				s.mu.Unlock()
+				return nil, fmt.Errorf("%w: identidad coincidente en proceso de eliminación", remote.ErrInvalid)
+			}
+		}
 		for _, id := range candidates {
 			cur := s.devices[id]
 			if hardwareIDOf(*cur) == hw {
@@ -430,11 +638,117 @@ func (s *Service) closeSession(sess remote.Session, why string) {
 
 // SetCredentialCleanup installs the credential-provider cleanup hook
 // invoked on device removal (nil clears it). The hook receives only the
-// device ID — never material — and runs outside the service lock.
+// device ID — never material — and runs outside the service lock. A failure
+// is reported through the optional service logger without error details.
 func (s *Service) SetCredentialCleanup(fn CredentialProviderForDevice) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.creds = fn
+}
+
+// SetCredentialCleanupJournal installs the durable device-scoped retry store.
+// It must be configured before devices are registered and recovery is run.
+func (s *Service) SetCredentialCleanupJournal(journal CredentialCleanupJournal) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cleanupJournal = journal
+	s.cleanupJournalReady = journal == nil
+	s.cleanupJournalUnavailable = false
+}
+
+// RecoverCredentialCleanup retries committed cleanup markers. Call it after
+// installing the cleanup hook and before registering discovered devices.
+func (s *Service) RecoverCredentialCleanup() error {
+	s.mu.Lock()
+	journal := s.cleanupJournal
+	s.mu.Unlock()
+	if journal == nil {
+		s.mu.Lock()
+		s.cleanupJournalReady = true
+		s.cleanupJournalUnavailable = false
+		s.mu.Unlock()
+		return nil
+	}
+	pending, err := journal.Pending()
+	if err != nil {
+		s.mu.Lock()
+		s.cleanupJournalReady = false
+		s.cleanupJournalUnavailable = true
+		s.mu.Unlock()
+		s.logf("REMOTE credential cleanup journal unavailable; device registration blocked")
+		return ErrCredentialCleanupJournal
+	}
+	s.mu.Lock()
+	s.cleanupJournalReady = true
+	s.cleanupJournalUnavailable = false
+	for _, deviceID := range pending {
+		if s.removing[deviceID] == 0 {
+			s.removing[deviceID] = removalNeedsRetry
+		}
+	}
+	if len(pending) == 0 {
+		s.mu.Unlock()
+		return nil
+	}
+	if s.creds == nil {
+		s.mu.Unlock()
+		s.logf("REMOTE credential cleanup backend unavailable; credentials may remain")
+		return ErrCredentialCleanupPending
+	}
+	s.mu.Unlock()
+
+	failed := false
+	for _, deviceID := range pending {
+		s.mu.Lock()
+		if s.removing[deviceID] != removalNeedsRetry {
+			s.mu.Unlock()
+			continue
+		}
+		s.removing[deviceID] = removalInProgress
+		s.mu.Unlock()
+		cleanupFailed := s.runCredentialCleanup(deviceID, true)
+		s.finishRemoval(deviceID, cleanupFailed)
+		failed = failed || cleanupFailed
+	}
+	if failed {
+		return ErrCredentialCleanupPending
+	}
+	return nil
+}
+
+func (s *Service) runCredentialCleanup(deviceID string, retry bool) bool {
+	s.mu.Lock()
+	hook, journal := s.creds, s.cleanupJournal
+	s.mu.Unlock()
+	if hook == nil {
+		if retry {
+			s.logf("REMOTE credential cleanup backend unavailable for dev=%q; credentials may remain", deviceID)
+		}
+		return retry
+	}
+	if !s.markCredentialCleanupPending(deviceID, hook, journal) {
+		return true
+	}
+	if hook(deviceID) != nil {
+		s.logf("REMOTE credential cleanup failed for dev=%q; credentials may remain", deviceID)
+		return true
+	}
+	if journal != nil && journal.Complete(deviceID) != nil {
+		s.logf("REMOTE credential cleanup journal completion failed for dev=%q; credentials may remain", deviceID)
+		return true
+	}
+	return false
+}
+
+func (s *Service) markCredentialCleanupPending(deviceID string, hook CredentialProviderForDevice, journal CredentialCleanupJournal) bool {
+	if hook == nil || journal == nil {
+		return true
+	}
+	if journal.MarkPending(deviceID) != nil {
+		s.logf("REMOTE credential cleanup journal write failed for dev=%q; credentials may remain", deviceID)
+		return false
+	}
+	return true
 }
 
 // protocolRank defines the deterministic automatic transport preference.
@@ -704,20 +1018,63 @@ func (s *Service) StartPairSessionFor(ctx context.Context, deviceID string, prot
 	if !ok {
 		return nil, nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
 	}
-	ps, fields, err := starter.StartPair(ctx, remote.PairRequest{
+	op, err := s.beginPairingOperation(ctx, deviceID, capEp.Protocol)
+	if err != nil {
+		return nil, nil, err
+	}
+	callCtx, cancel, stop := op.callContext(ctx)
+	ps, fields, err := starter.StartPair(callCtx, remote.PairRequest{
 		DeviceID: deviceID,
 		Host:     capEp.Endpoint.Host,
 		Port:     capEp.Endpoint.Port,
 	})
+	callErr := callCtx.Err()
+	stop()
+	cancel()
 	if err != nil {
+		if ps != nil {
+			if closeErr := ps.Close(); closeErr != nil {
+				s.logf("REMOTE pairing start cleanup failed for dev=%q protocol=%q", deviceID, capEp.Protocol)
+			}
+		}
+		op.finishOperation()
 		return nil, nil, err
 	}
+	if callErr != nil {
+		var closeErr error
+		if ps != nil {
+			closeErr = ps.Close()
+		}
+		op.finishOperation()
+		if closeErr != nil {
+			return nil, nil, errors.Join(callErr, closeErr)
+		}
+		return nil, nil, callErr
+	}
 	if ps == nil {
+		op.finishOperation()
 		return nil, nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	if err := op.attachSession(ps); err != nil {
+		return nil, nil, err
 	}
 	out := make([]remote.PairField, len(fields))
 	copy(out, fields)
-	return ps, out, nil
+	return &trackedPairSession{op: op}, out, nil
+}
+
+func (s *Service) runPairingOperation(ctx context.Context, deviceID, protocol string, fn func(context.Context) error) error {
+	op, err := s.beginPairingOperation(ctx, deviceID, protocol)
+	if err != nil {
+		return err
+	}
+	callCtx, cancel, stop := op.callContext(ctx)
+	err = fn(callCtx)
+	stop()
+	cancel()
+	op.cancel()
+	op.finishOperation()
+	return err
 }
 
 // PairRemote runs the protocol's pairing step for one registered device.
@@ -741,11 +1098,13 @@ func (s *Service) PairRemoteWithInputFor(ctx context.Context, deviceID string, p
 		for k, v := range input {
 			values[k] = v
 		}
-		if err := ip.PairWithInput(ctx, remote.PairRequest{
-			DeviceID: deviceID,
-			Host:     capEp.Endpoint.Host,
-			Port:     capEp.Endpoint.Port,
-			Input:    values,
+		if err := s.runPairingOperation(ctx, deviceID, capEp.Protocol, func(pairCtx context.Context) error {
+			return ip.PairWithInput(pairCtx, remote.PairRequest{
+				DeviceID: deviceID,
+				Host:     capEp.Endpoint.Host,
+				Port:     capEp.Endpoint.Port,
+				Input:    values,
+			})
 		}); err != nil {
 			return err
 		}
@@ -760,7 +1119,9 @@ func (s *Service) PairRemoteWithInputFor(ctx context.Context, deviceID string, p
 		return fmt.Errorf("%w: el protocolo %s no acepta entradas de emparejamiento",
 			remote.ErrInvalid, capEp.Protocol)
 	}
-	if err := pairer.Pair(ctx, deviceID, capEp.Endpoint.Host, capEp.Endpoint.Port); err != nil {
+	if err := s.runPairingOperation(ctx, deviceID, capEp.Protocol, func(pairCtx context.Context) error {
+		return pairer.Pair(pairCtx, deviceID, capEp.Endpoint.Host, capEp.Endpoint.Port)
+	}); err != nil {
 		return err
 	}
 	s.evictRemoteIfUnusable(deviceID)
@@ -855,13 +1216,15 @@ func (s *Service) Device(id string) (*device.PhysicalDevice, bool) {
 // RemoteTransport describes one transport of a logical device for UI
 // transport selection and an advanced capabilities view.
 type RemoteTransport struct {
-	Protocol  string
-	Endpoint  device.Endpoint
-	Verified  bool
-	Selected  bool
-	Connected bool
-	State     remote.SessionState
-	Caps      remote.Caps
+	Protocol   string
+	Endpoint   device.Endpoint
+	Verified   bool
+	Openable   bool   // A connector exists and can open or verify this endpoint.
+	OpenReason string // Why the endpoint cannot be opened, when applicable.
+	Selected   bool
+	Connected  bool
+	State      remote.SessionState
+	Caps       remote.Caps
 }
 
 // RemoteTransports lists the device's remote transports with live session
@@ -881,6 +1244,19 @@ func (s *Service) RemoteTransports(deviceID string) ([]RemoteTransport, error) {
 			Endpoint: ep.Endpoint,
 			Verified: ep.Verified,
 			Selected: s.selected[deviceID] == ep.Protocol,
+		}
+		connector := s.connectors[ep.Protocol]
+		switch {
+		case connector == nil:
+			rt.OpenReason = "adaptador no disponible"
+		case ep.Verified:
+			rt.Openable = true
+		default:
+			if _, ok := connector.(remote.EndpointVerifier); ok {
+				rt.Openable = true
+			} else {
+				rt.OpenReason = "endpoint sin verificar"
+			}
 		}
 		if sess, ok2 := s.remotes[remoteKey{deviceID: deviceID, protocol: ep.Protocol}]; ok2 && sess != nil {
 			rt.Connected = sess.State().Usable()
@@ -1233,6 +1609,7 @@ func (s *Service) CloseRemoteTransport(deviceID string, protocol string) error {
 func (s *Service) CloseAll() error {
 	s.mu.Lock()
 	s.closed = true
+	pairings := s.pairingOperationsLocked("")
 	keys := make([]remoteKey, 0, len(s.remotes))
 	for key := range s.remotes {
 		keys = append(keys, key)
@@ -1252,6 +1629,11 @@ func (s *Service) CloseAll() error {
 	s.selected = map[string]string{}
 	s.mu.Unlock()
 	var firstErr error
+	for _, op := range pairings {
+		if err := op.cancelAndWait(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
 	for _, sess := range all {
 		if err := sess.Close(); err != nil && firstErr == nil {
 			firstErr = err
@@ -1319,35 +1701,103 @@ func (s *Service) List() []*device.PhysicalDevice {
 	return out
 }
 
-func (s *Service) credentialHook() CredentialProviderForDevice {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.creds
+// Remove deletes a registered device and closes all its remote sessions.
+func (s *Service) Remove(deviceID string) bool {
+	existed, _ := s.removeDevice(deviceID, false, false)
+	return existed
 }
 
-// Remove deletes a device record and closes all its remote sessions.
-func (s *Service) Remove(deviceID string) bool {
+// ForgetDevice performs an explicit user-requested credential cleanup even
+// when the saved device is not currently present in discovery. If a secure
+// provider is configured, its retry marker must be durable before the device
+// can be forgotten from user configuration.
+func (s *Service) ForgetDevice(deviceID string) error {
+	_, err := s.removeDevice(deviceID, true, true)
+	return err
+}
+
+func (s *Service) removeDevice(deviceID string, allowMissing, requireDurable bool) (bool, error) {
 	s.mu.Lock()
 	_, existed := s.devices[deviceID]
-	if existed {
-		delete(s.devices, deviceID)
+	previousState := s.removing[deviceID]
+	retryCleanup := !existed && previousState == removalNeedsRetry
+	if previousState == removalInProgress {
+		s.mu.Unlock()
+		if requireDurable {
+			return false, ErrCredentialCleanupInProgress
+		}
+		return false, nil
 	}
+	if !existed && !retryCleanup && !allowMissing {
+		s.mu.Unlock()
+		return false, nil
+	}
+	if s.cleanupJournalUnavailable || (s.cleanupJournal != nil && !s.cleanupJournalReady) {
+		s.mu.Unlock()
+		if requireDurable {
+			return false, ErrCredentialCleanupJournal
+		}
+		return false, nil
+	}
+	hook, journal := s.creds, s.cleanupJournal
+	if requireDurable && hook != nil && journal == nil {
+		s.mu.Unlock()
+		return false, ErrCredentialCleanupJournal
+	}
+	s.removing[deviceID] = removalInProgress
 	s.mu.Unlock()
+
+	if !s.markCredentialCleanupPending(deviceID, hook, journal) {
+		s.restoreRemovalState(deviceID, previousState)
+		if requireDurable {
+			return false, ErrCredentialCleanupJournal
+		}
+		return false, nil
+	}
+
+	var pairings []*pairingOperation
 	if existed {
+		s.mu.Lock()
+		delete(s.devices, deviceID)
+		pairings = s.pairingOperationsLocked(deviceID)
+		s.mu.Unlock()
+		for _, op := range pairings {
+			if err := op.cancelAndWait(); err != nil {
+				s.logf("REMOTE remove pairing close dev=%s: %v", deviceID, err)
+			}
+		}
 		if err := s.CloseRemote(deviceID); err != nil {
 			s.logf("REMOTE remove close dev=%s: %v", deviceID, err)
 		}
-		if hook := s.credentialHook(); hook != nil {
-			hook(deviceID)
-		}
 	}
-	return existed
+	cleanupFailed := s.runCredentialCleanup(deviceID, retryCleanup)
+	s.finishRemoval(deviceID, cleanupFailed)
+	if requireDurable && cleanupFailed {
+		return existed, ErrCredentialCleanupPending
+	}
+	return existed, nil
+}
+
+func (s *Service) restoreRemovalState(deviceID string, state removalState) {
+	s.mu.Lock()
+	if state == 0 {
+		delete(s.removing, deviceID)
+	} else {
+		s.removing[deviceID] = state
+	}
+	s.mu.Unlock()
 }
 
 // ExpireOlderThan removes devices not seen since cutoff and closes their
 // remote sessions. Devices with any open remote session are never expired.
 func (s *Service) ExpireOlderThan(cutoff time.Time) int {
 	s.mu.Lock()
+	journal := s.cleanupJournal
+	if s.cleanupJournalUnavailable || (journal != nil && !s.cleanupJournalReady) {
+		s.mu.Unlock()
+		return 0
+	}
+	hook := s.creds
 	open := map[string]bool{}
 	for key := range s.remotes {
 		open[key.deviceID] = true
@@ -1360,22 +1810,59 @@ func (s *Service) ExpireOlderThan(cutoff time.Time) int {
 		if open[id] {
 			continue
 		}
+		if s.removing[id] != 0 {
+			continue
+		}
 		expired = append(expired, id)
+		s.removing[id] = removalInProgress
 	}
-	for _, id := range expired {
-		delete(s.devices, id)
+	var retryIDs []string
+	for id, state := range s.removing {
+		if state == removalNeedsRetry {
+			s.removing[id] = removalInProgress
+			retryIDs = append(retryIDs, id)
+		}
 	}
+	sort.Strings(expired)
+	sort.Strings(retryIDs)
 	s.mu.Unlock()
-	hook := s.credentialHook()
+
+	var removed int
 	for _, id := range expired {
+		if !s.markCredentialCleanupPending(id, hook, journal) {
+			s.finishRemoval(id, false)
+			continue
+		}
+		s.mu.Lock()
+		if s.removing[id] != removalInProgress {
+			s.mu.Unlock()
+			continue
+		}
+		if _, ok := s.devices[id]; !ok {
+			s.mu.Unlock()
+			s.finishRemoval(id, false)
+			continue
+		}
+		delete(s.devices, id)
+		pairings := s.pairingOperationsLocked(id)
+		s.mu.Unlock()
+		for _, op := range pairings {
+			if err := op.cancelAndWait(); err != nil {
+				s.logf("REMOTE expire pairing close dev=%s: %v", id, err)
+			}
+		}
 		if err := s.CloseRemote(id); err != nil {
 			s.logf("REMOTE expire close dev=%s: %v", id, err)
 		}
-		if hook != nil {
-			hook(id)
-		}
+		cleanupFailed := s.runCredentialCleanup(id, false)
+		s.finishRemoval(id, cleanupFailed)
+		removed++
 	}
-	return len(expired)
+	for _, id := range retryIDs {
+		cleanupFailed := s.runCredentialCleanup(id, true)
+		s.finishRemoval(id, cleanupFailed)
+	}
+	return removed
 }
 
 // LastCloseErr returns the first error reported by CloseAll, if any.

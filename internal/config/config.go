@@ -97,14 +97,18 @@ type State struct {
 	// are rediscovered at runtime; this only pins identity and labels.
 	Devices []RegisteredDevice `json:"devices,omitempty"`
 
+	// LibraryFolders are references to existing directories; removing a
+	// registration never removes or changes the referenced files.
+	LibraryFolders []LibraryFolder `json:"library_folders,omitempty"`
+
 	// Keybindings override defaults by action name (see Keybindings).
 	Keybindings map[string]string `json:"keybindings,omitempty"`
 
 	// Appearance holds layout/terminal preferences.
 	Appearance Appearance `json:"appearance,omitempty"`
 
-	// RemoteLayouts holds per-protocol or per-device extra buttons
-	// (button id -> label). Empty entries mean "use built-in layout".
+	// RemoteLayouts holds per-protocol or per-device label overrides for
+	// built-in remote button IDs. It never adds commands or bypasses caps.
 	RemoteLayouts map[string]map[string]string `json:"remote_layouts,omitempty"`
 
 	// AdapterSettings holds opaque per-protocol NON-SECRET settings
@@ -141,32 +145,52 @@ type DeviceEndpoint struct {
 // Keybinding action names. The settings screen (key C) edits these; the
 // TUI resolves keys through them with built-in defaults.
 const (
-	KeyOpenSettings = "open_settings" // default "C"
-	KeyOpenRemote   = "open_remote"   // default "k"
-	KeyToggleRemote = "toggle_remote" // default "g"
-	KeyQueue        = "queue"         // default "c"
-	KeyBrowser      = "browser"       // default "l"
-	KeyURL          = "url"           // default "u"
-	KeyDevicePicker = "device_picker" // default "t"
-	KeyHelp         = "help"          // default "?"
-	KeyQuit         = "quit"          // default "q"
-	KeyAlignment    = "alignment"     // default "o" (legacy overlay)
+	KeyOpenSettings  = "open_settings"       // default "C"
+	KeyOpenRemote    = "open_remote"         // default "k"
+	KeyToggleRemote  = "toggle_remote"       // default "g"
+	KeyRemoteHome    = "remote_home"         // default "h"
+	KeyRemotePlay    = "remote_play"         // default "p"
+	KeyRemoteFF      = "remote_fast_forward" // default "f"
+	KeyRemoteRewind  = "remote_rewind"       // default "r"
+	KeyRemoteVolUp   = "remote_volume_up"    // default "+"
+	KeyRemoteVolDown = "remote_volume_down"  // default "-"
+	KeyRemoteMute    = "remote_mute"         // default "m"
+	KeyRemoteInfo    = "remote_info"         // default "i"
+	KeyRemoteNext    = "remote_next"         // default "n"
+	KeyRemoteStop    = "remote_stop"         // default "s"
+	KeyQueue         = "queue"               // default "c"
+	KeyBrowser       = "browser"             // default "l"
+	KeyURL           = "url"                 // default "u"
+	KeyDevicePicker  = "device_picker"       // default "t"
+	KeyHelp          = "help"                // default "?"
+	KeyQuit          = "quit"                // default "q"
+	KeyAlignment     = "alignment"           // default "o" (legacy overlay)
 )
 
 // Defaults maps every action to its current built-in key. The table is the
-// single source the future keybindings screen edits against.
+// single source the settings screen edits against.
 func DefaultKeybindings() map[string]string {
 	return map[string]string{
-		KeyOpenSettings: "C",
-		KeyOpenRemote:   "k",
-		KeyToggleRemote: "g",
-		KeyQueue:        "c",
-		KeyBrowser:      "l",
-		KeyURL:          "u",
-		KeyDevicePicker: "t",
-		KeyHelp:         "?",
-		KeyQuit:         "q",
-		KeyAlignment:    "o",
+		KeyOpenSettings:  "C",
+		KeyOpenRemote:    "k",
+		KeyToggleRemote:  "g",
+		KeyRemoteHome:    "h",
+		KeyRemotePlay:    "p",
+		KeyRemoteFF:      "f",
+		KeyRemoteRewind:  "r",
+		KeyRemoteVolUp:   "+",
+		KeyRemoteVolDown: "-",
+		KeyRemoteMute:    "m",
+		KeyRemoteInfo:    "i",
+		KeyRemoteNext:    "n",
+		KeyRemoteStop:    "s",
+		KeyQueue:         "c",
+		KeyBrowser:       "l",
+		KeyURL:           "u",
+		KeyDevicePicker:  "t",
+		KeyHelp:          "?",
+		KeyQuit:          "q",
+		KeyAlignment:     "o",
 	}
 }
 
@@ -176,6 +200,20 @@ type Appearance struct {
 	ImageBackend string `json:"image_backend,omitempty"`
 	// Theme names a future palette; empty is the built-in theme.
 	Theme string `json:"theme,omitempty"`
+}
+
+// NormalizeImageBackend keeps unknown or malformed preferences on the safe,
+// non-probing automatic path while preserving the existing config schema.
+func NormalizeImageBackend(backend string) string {
+	switch backend {
+	case "", "auto", "none", "unicode", "sixel", "kitty":
+		if backend == "" {
+			return "auto"
+		}
+		return backend
+	default:
+		return "auto"
+	}
 }
 
 // Dir is $XDG_CONFIG_HOME/castui (default ~/.config/castui).
@@ -243,9 +281,7 @@ func Migrate(st State) State {
 	if st.Keybindings == nil {
 		st.Keybindings = DefaultKeybindings()
 	}
-	if st.Appearance.ImageBackend == "" {
-		st.Appearance.ImageBackend = "auto"
-	}
+	st.Appearance.ImageBackend = NormalizeImageBackend(st.Appearance.ImageBackend)
 	st.Alignment = NormalizeAlignment(st.Alignment)
 	if len(st.PerScreenAlignment) > 0 {
 		clean := make(map[string]Alignment, len(st.PerScreenAlignment))
@@ -265,6 +301,7 @@ func Migrate(st State) State {
 	// migrates first), so a hand-edited or obsolete file cannot re-enter
 	// the document unchanged. Idempotent: re-migrating is a no-op.
 	st.Devices = SanitizeDevices(st.Devices)
+	st.LibraryFolders = SanitizeLibraryFolders(st.LibraryFolders)
 	// A LastDeviceID with no registered record is not an error: it is a
 	// pin to a device merely not yet rediscovered this run. It is kept
 	// (recall matches only on rediscovery); the in-memory model drops
@@ -373,6 +410,121 @@ func (st State) DeviceByID(id string) (RegisteredDevice, bool) {
 		}
 	}
 	return RegisteredDevice{}, false
+}
+
+// LibraryFolder is a named reference to an existing directory.
+type LibraryFolder struct {
+	Path string `json:"path"`
+	Name string `json:"name"`
+}
+
+// SanitizeLibraryFolders normalizes paths, fills empty names from the path,
+// drops empty entries and duplicates, and preserves the user's order.
+func SanitizeLibraryFolders(folders []LibraryFolder) []LibraryFolder {
+	if len(folders) == 0 {
+		return nil
+	}
+	out := make([]LibraryFolder, 0, len(folders))
+	seen := make(map[string]bool, len(folders))
+	for _, folder := range folders {
+		folder.Path = strings.TrimSpace(folder.Path)
+		if folder.Path == "" {
+			continue
+		}
+		if absolute, err := filepath.Abs(folder.Path); err == nil {
+			folder.Path = absolute
+		}
+		folder.Path = filepath.Clean(folder.Path)
+		if seen[folder.Path] {
+			continue
+		}
+		folder.Name = strings.TrimSpace(folder.Name)
+		if folder.Name == "" {
+			folder.Name = filepath.Base(folder.Path)
+			if folder.Name == "." || folder.Name == string(filepath.Separator) {
+				folder.Name = folder.Path
+			}
+		}
+		seen[folder.Path] = true
+		out = append(out, folder)
+	}
+	return out
+}
+
+// AddLibraryFolder registers a directory reference unless its normalized path
+// is already present. It does not inspect or modify the filesystem.
+func (st *State) AddLibraryFolder(path, name string) bool {
+	clean := SanitizeLibraryFolders([]LibraryFolder{{Path: path, Name: name}})
+	if len(clean) != 1 {
+		return false
+	}
+	st.LibraryFolders = SanitizeLibraryFolders(st.LibraryFolders)
+	for _, folder := range st.LibraryFolders {
+		if folder.Path == clean[0].Path {
+			return false
+		}
+	}
+	st.LibraryFolders = append(SanitizeLibraryFolders(st.LibraryFolders), clean[0])
+	return true
+}
+
+// RemoveLibraryFolder removes only the directory registration.
+func (st *State) RemoveLibraryFolder(path string) bool {
+	clean := SanitizeLibraryFolders([]LibraryFolder{{Path: path}})
+	if len(clean) != 1 {
+		return false
+	}
+	st.LibraryFolders = SanitizeLibraryFolders(st.LibraryFolders)
+	for i, folder := range st.LibraryFolders {
+		if folder.Path == clean[0].Path {
+			st.LibraryFolders = append(st.LibraryFolders[:i], st.LibraryFolders[i+1:]...)
+			return true
+		}
+	}
+	return false
+}
+
+// RenameLibraryFolder changes the display name but retains the path.
+func (st *State) RenameLibraryFolder(path, name string) bool {
+	clean := SanitizeLibraryFolders([]LibraryFolder{{Path: path, Name: name}})
+	if len(clean) != 1 || strings.TrimSpace(name) == "" {
+		return false
+	}
+	st.LibraryFolders = SanitizeLibraryFolders(st.LibraryFolders)
+	for i := range st.LibraryFolders {
+		if st.LibraryFolders[i].Path == clean[0].Path {
+			st.LibraryFolders[i].Name = clean[0].Name
+			return true
+		}
+	}
+	return false
+}
+
+// MoveLibraryFolder reorders a registration without changing its path.
+func (st *State) MoveLibraryFolder(path string, delta int) bool {
+	clean := SanitizeLibraryFolders([]LibraryFolder{{Path: path}})
+	if len(clean) != 1 || delta == 0 {
+		return false
+	}
+	st.LibraryFolders = SanitizeLibraryFolders(st.LibraryFolders)
+	for i := range st.LibraryFolders {
+		if st.LibraryFolders[i].Path != clean[0].Path {
+			continue
+		}
+		to := i + delta
+		if to < 0 || to >= len(st.LibraryFolders) {
+			return false
+		}
+		folder := st.LibraryFolders[i]
+		if delta < 0 {
+			copy(st.LibraryFolders[to+1:i+1], st.LibraryFolders[to:i])
+		} else {
+			copy(st.LibraryFolders[i:to], st.LibraryFolders[i+1:to+1])
+		}
+		st.LibraryFolders[to] = folder
+		return true
+	}
+	return false
 }
 
 // ErrVersionDowngrade is returned by Save when asked to write a state

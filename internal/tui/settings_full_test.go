@@ -2,11 +2,13 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/devicesvc"
 )
 
 func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
@@ -35,6 +37,25 @@ func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
 		t.Fatalf("alignment overlay view changed unexpectedly:\n%s", m.View())
 	}
 	update(t, m, key("esc"))
+}
+
+func TestRegisteredDeviceStatusKeepsUnavailableStateUnknown(t *testing.T) {
+	m, _ := newTestModel(t)
+	m.fullSettingsTab = fullTabDevices
+	m.cfgDevices = []config.RegisteredDevice{{ID: "cast:saved", DisplayName: "Saved TV"}}
+	if got := strings.Join(m.fullSettingsRows(80), "\n"); !strings.Contains(got, "no visto; disponibilidad desconocida") {
+		t.Fatalf("unseen saved device was not shown as unknown:\n%s", got)
+	}
+	m.scanning = true
+	if got := strings.Join(m.fullSettingsRows(80), "\n"); !strings.Contains(got, "comprobando") {
+		t.Fatalf("saved device status did not indicate an active discovery:\n%s", got)
+	}
+	m.scanning = false
+	physical := device.PhysicalDevice{ID: "cast:saved"}
+	m.lastScanResults = []device.Device{{PhysicalDevice: &physical}}
+	if got := strings.Join(m.fullSettingsRows(80), "\n"); !strings.Contains(got, "visto en esta sesión") {
+		t.Fatalf("discovered saved device was not shown as seen:\n%s", got)
+	}
 }
 
 func TestFullSettingsAppearancePersists(t *testing.T) {
@@ -103,15 +124,58 @@ func TestFullSettingsKeybindingCaptureConflictAndReset(t *testing.T) {
 	}
 }
 
+func TestFullSettingsRemoteShortcutBindingAndReservedKey(t *testing.T) {
+	m, _ := newTestModel(t)
+	found := false
+	for _, action := range keybindingActions {
+		if action == config.KeyRemoteHome {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatal("remote home shortcut is not exposed in keybinding settings")
+	}
+
+	m.applyKeybinding(config.KeyRemoteHome, "d")
+	if got := m.effectiveKey(config.KeyRemoteHome); got != "h" || !strings.Contains(m.fullSettingsErr, "reservada") {
+		t.Fatalf("reserved remote-navigation key changed the binding: key=%q error=%q", got, m.fullSettingsErr)
+	}
+	m.applyKeybinding(config.KeyRemoteHome, "H")
+	if got := m.effectiveKey(config.KeyRemoteHome); got != "H" {
+		t.Fatalf("remote home shortcut = %q, want H", got)
+	}
+	st, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Keybindings[config.KeyRemoteHome] != "H" {
+		t.Fatalf("persisted remote home shortcut = %q, want H", st.Keybindings[config.KeyRemoteHome])
+	}
+}
+
 func TestFullSettingsDevicesRemovalPersists(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	journal := devicesvc.NewFileCredentialCleanupJournal(t.TempDir())
+	svc := devicesvc.New(nil)
+	svc.SetCredentialCleanupJournal(journal)
+	if err := svc.RecoverCredentialCleanup(); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCalls := 0
+	svc.SetCredentialCleanup(func(string) error {
+		cleanupCalls++
+		return nil
+	})
 	m := New(context.Background(), Options{
 		State: &config.State{Devices: []config.RegisteredDevice{
 			{ID: "dev-1", DisplayName: "CastTestReceiver", Model: "Test Cast Model"},
 		}},
-		Debugf: func(string, ...any) {},
+		Debugf:     func(string, ...any) {},
+		DevicesSvc: svc,
 	})
 	t.Cleanup(func() { m.Shutdown() })
+	m.saveConfig()
 
 	update(t, m, key("C"))
 	update(t, m, key("3")) // devices tab
@@ -131,6 +195,85 @@ func TestFullSettingsDevicesRemovalPersists(t *testing.T) {
 	}
 	if len(st.Devices) != 0 {
 		t.Fatalf("persisted devices = %v, want none", st.Devices)
+	}
+	if cleanupCalls != 1 {
+		t.Fatalf("credential cleanup calls = %d, want 1", cleanupCalls)
+	}
+	if got, err := journal.Pending(); err != nil || len(got) != 0 {
+		t.Fatalf("pending cleanup after forget = %v, %v", got, err)
+	}
+}
+
+type settingsFailureJournal struct{}
+
+func (settingsFailureJournal) MarkPending(string) error   { return devicesvc.ErrCredentialCleanupJournal }
+func (settingsFailureJournal) Pending() ([]string, error) { return nil, nil }
+func (settingsFailureJournal) Complete(string) error      { return nil }
+
+func TestFullSettingsRemovalPreservesConfigWhenMarkerCannotBeWritten(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	svc := devicesvc.New(nil)
+	svc.SetCredentialCleanupJournal(settingsFailureJournal{})
+	if err := svc.RecoverCredentialCleanup(); err != nil {
+		t.Fatal(err)
+	}
+	cleanupCalls := 0
+	svc.SetCredentialCleanup(func(string) error {
+		cleanupCalls++
+		return nil
+	})
+	m := New(context.Background(), Options{
+		State:      &config.State{Devices: []config.RegisteredDevice{{ID: "saved-device", DisplayName: "Fixture"}}},
+		Debugf:     func(string, ...any) {},
+		DevicesSvc: svc,
+	})
+	t.Cleanup(func() { m.Shutdown() })
+	m.saveConfig()
+	update(t, m, key("C"))
+	update(t, m, key("3"))
+	update(t, m, key("x"))
+	if len(m.cfgDevices) != 1 || !strings.Contains(m.fullSettingsErr, "no se pudo borrar") {
+		t.Fatalf("failed durable deletion changed settings: devices=%v error=%q", m.cfgDevices, m.fullSettingsErr)
+	}
+	if cleanupCalls != 0 {
+		t.Fatalf("credential cleanup called %d times without marker", cleanupCalls)
+	}
+	st, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Devices) != 1 {
+		t.Fatalf("persisted devices after marker failure = %v", st.Devices)
+	}
+}
+
+func TestFullSettingsRemovalLeavesDurableWarningForPendingCleanup(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	journal := devicesvc.NewFileCredentialCleanupJournal(t.TempDir())
+	svc := devicesvc.New(nil)
+	svc.SetCredentialCleanupJournal(journal)
+	if err := svc.RecoverCredentialCleanup(); err != nil {
+		t.Fatal(err)
+	}
+	svc.SetCredentialCleanup(func(string) error { return errors.New("private credential backend detail") })
+	m := New(context.Background(), Options{
+		State:      &config.State{Devices: []config.RegisteredDevice{{ID: "saved-device", DisplayName: "Fixture"}}},
+		Debugf:     func(string, ...any) {},
+		DevicesSvc: svc,
+	})
+	t.Cleanup(func() { m.Shutdown() })
+	m.saveConfig()
+	update(t, m, key("C"))
+	update(t, m, key("3"))
+	update(t, m, key("x"))
+	if len(m.cfgDevices) != 0 || !strings.Contains(m.fullSettingsMsg, "credenciales pendiente") {
+		t.Fatalf("pending cleanup was not surfaced: devices=%v message=%q", m.cfgDevices, m.fullSettingsMsg)
+	}
+	if strings.Contains(m.fullSettingsMsg, "private credential") {
+		t.Fatalf("credential backend detail leaked: %q", m.fullSettingsMsg)
+	}
+	if got, err := journal.Pending(); err != nil || len(got) != 1 || got[0] != "saved-device" {
+		t.Fatalf("durable pending cleanup = %v, %v", got, err)
 	}
 }
 

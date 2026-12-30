@@ -171,7 +171,7 @@ type glyphs struct {
 	fwd, rew, next, prev              string
 	up, down, leftA, rightA           string
 	ok                                string
-	back, home, replay                string
+	back, home, unmute                string
 	ledOn, ledOff, ledPause           string
 	ir                                string
 	seekHead, seekFull, seekEmpty     string
@@ -187,7 +187,7 @@ func glyphSet(ascii bool) glyphs {
 			play: ">", pause: "||", stop: "#", ellipsis: "...",
 			fwd: ">>", rew: "<<", next: ">>|", prev: "|<<",
 			up: "^", down: "v", leftA: "<", rightA: ">",
-			ok: "OK", back: "<-", home: "H", replay: "R",
+			ok: "OK", back: "<-", home: "H", unmute: "U",
 			ledOn: "*", ledOff: "o", ledPause: "!",
 			ir: "###", seekHead: "@", seekFull: "=", seekEmpty: "-",
 			volFull: "#", volEmpty: ".", bullet: "*", dash: "-", dot: ".",
@@ -199,7 +199,7 @@ func glyphSet(ascii bool) glyphs {
 		play: "▶", pause: "❚❚", stop: "■", ellipsis: "…",
 		fwd: "▶▶", rew: "◀◀", next: "▶▶|", prev: "|◀◀",
 		up: "▲", down: "▼", leftA: "◀", rightA: "▶",
-		ok: "OK", back: "↩", home: "⌂", replay: "↺",
+		ok: "OK", back: "↩", home: "⌂", unmute: "✓",
 		ledOn: "●", ledOff: "○", ledPause: "◐",
 		ir: "▣▣▣", seekHead: "●", seekFull: "━", seekEmpty: "·",
 		volFull: "█", volEmpty: "░", bullet: "●", dash: "-", dot: "·",
@@ -264,7 +264,7 @@ func computeRemoteLayoutForWidth(leftTime, rightTime string, w int) *remoteLayou
 	row(bodyYDpadDown, []string{"", "down", ""}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
 	// transport + stop rows: 5 slots of w/5=7
 	row(bodyYTransport, []string{"prev", "rew", "playpause", "ff", "next"}, w/5, 0)
-	row(bodyYStopVol, []string{"stop", "volminus", "mute", "volplus", "replay"}, w/5, 0)
+	row(bodyYStopVol, []string{"stop", "volminus", "mute", "volplus", "unmute"}, w/5, 0)
 	// seek line: "<left> <bar> <right>" — widths are terminal cells.
 	leftW := lipgloss.Width(leftTime)
 	rightW := lipgloss.Width(rightTime)

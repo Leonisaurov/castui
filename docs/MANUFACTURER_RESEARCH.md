@@ -1,8 +1,9 @@
 # Manufacturer remote-control API research (preparation for future adapter phases)
 
-Evidence-based summary gathered for this architecture phase. Nothing here
-was implemented or verified against hardware. "Official" = manufacturer
-developer documentation; "community" = third-party libraries/projects.
+Evidence-based summary gathered for this architecture phase. Hardware
+qualification is reported separately in the engineering checkpoint.
+"Official" = manufacturer developer documentation; "community" =
+third-party libraries/projects.
 
 ## 1. Roku — ECP (official, implemented today)
 
@@ -71,8 +72,9 @@ developer documentation; "community" = third-party libraries/projects.
   https://webostv.developer.lge.com/ ; the external-control surface is
   the **SSAP (Second Screen) WebSocket**: plain `ws://<tv>:3000`,
   TLS `wss://<tv>:3001` (community-documented; LG's own remote apps use
-  it), plus SSDP discovery (`urn:lge-com:service:webos:1` /
-  `device.xml`).
+  it), plus targeted SSDP discovery for
+  `urn:lge-com:service:webos-second-screen:1`; the device description is a
+  separate metadata source and does not by itself establish an SSAP endpoint.
 - **Pairing:** first registration shows an on-screen approval prompt;
   the TV returns a `client-key` to persist and resend. Navigation keys
   go over a separate **pointer input socket**
@@ -93,9 +95,11 @@ developer documentation; "community" = third-party libraries/projects.
   `internal/remote/lgadapter` (Pair writes client-key to credential provider,
   Connect reads stored key only and invalidates rejected/mismatched keys,
   id-correlated requests, events, volume/mute/power-off/app launch/list apps;
-  pointer socket isolated in `pointer.go`, not advertised). Persistent
-  credential backend (boundary ready) and hardware validation remain open.
-  Keep marked unverified.
+  pointer socket isolated in `pointer.go`, not advertised), with bounded
+  SSAP-specific SSDP discovery in `internal/device/discover_lg.go`. Discovery
+  creates an unverified remote-only capability and does not infer a model or
+  prove connectivity. Persistent credential backend and hardware validation
+  remain open. Keep marked unverified.
 
 ## 4. Samsung Tizen — no official external remote API documented
 

@@ -353,7 +353,7 @@ func TestRemoteFullControlUnlocksButtons(t *testing.T) {
 	// dimmed in both modes (never invented).
 	m2, _ := newRokuModel(t)
 	m2.remoteFull = true
-	for _, id := range []string{"stop", "prev", "next", "replay"} {
+	for _, id := range []string{"stop", "prev", "next", "unmute"} {
 		b, _ := buttonByID(id)
 		if m2.buttonEnabled(m2.tab(), b) {
 			t.Fatalf("%s must stay dimmed: Roku caps do not include it", id)

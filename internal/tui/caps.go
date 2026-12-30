@@ -1,6 +1,9 @@
 package tui
 
-import "github.com/leonisauro/castui/internal/cast"
+import (
+	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/streaming"
+)
 
 // Capabilities is the streaming-tab view used by the main screen (volume,
 // seek, queue). Remote-control capabilities no longer come from here:
@@ -18,9 +21,25 @@ type Capabilities struct {
 	QueueNext     bool // a later queue item exists
 	HasQueue      bool
 	Hint          string
+	Play          bool
+	Pause         bool
+	Stop          bool
 	Paused        bool
 	Playing       bool
 	Snapshot      cast.State
+}
+
+func playbackCapabilities(tb *tab) streaming.Capabilities {
+	if tb == nil || tb.session == nil {
+		return streaming.Capabilities{}
+	}
+	if reporter, ok := tb.session.(CapabilityReporter); ok {
+		return reporter.Capabilities()
+	}
+	// Legacy injected sessions predate the optional report; their Session
+	// contract includes these operations. Production transports report their
+	// concrete protocol capabilities.
+	return streaming.Capabilities{Play: true, Pause: true, Stop: true, Seek: true}
 }
 
 // volumeCap reports whether this tab can change/receive volume at all.
@@ -52,10 +71,12 @@ func capabilitiesFor(tb *tab) Capabilities {
 	vc := volumeCapability(tb)
 	c.AbsoluteVol, c.RelativeVol = vc.abs, vc.rel
 	c.AnyVolume = vc.abs || vc.rel
+	playback := playbackCapabilities(tb)
+	c.Play, c.Pause, c.Stop = playback.Play, playback.Pause, playback.Stop
 	// DPad is no longer inferred from the streaming session type: the
 	// autonomous remote session's Caps (via devicesvc) is authoritative.
 	// The field is left false here; remote rendering reads remoteCaps.
-	c.Seek = tb.session != nil
+	c.Seek = playback.Seek
 	c.StopOwnedOnly = true
 	if tb.q != nil {
 		c.HasQueue = tb.q.Len() > 0

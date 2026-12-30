@@ -2,6 +2,8 @@ package tui
 
 import (
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/leonisauro/castui/internal/cast"
@@ -63,6 +65,26 @@ func TestNoAutoAdvanceForExternalMedia(t *testing.T) {
 	}
 	if m.notice != "fin de reproducción externa" {
 		t.Fatalf("notice = %q", m.notice)
+	}
+}
+
+func TestNoAutoAdvanceAfterOwnedCastMediaIsReplacedExternally(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.session = &ownershipTestSession{fakeSession: sess, owned: false}
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
+	tb.state = cast.State{PlayerState: "PLAYING", MediaSessionID: 2, MediaTitle: "External replacement"}
+	tb.mediaURL = "http://x/media.mp4?t=1"
+	tb.mediaTitle = "CastUI item"
+
+	if cmd := m.handleCastEvent(tb, finishedEvent(2)); cmd != nil {
+		t.Fatal("externally replaced playback triggered queue advancement")
+	}
+	if tb.q.Index() != 0 || sess.has("Load") {
+		t.Fatalf("external finish changed the queue or loaded media: index=%d calls=%v", tb.q.Index(), sess.calls)
+	}
+	if tb.mediaURL != "" || tb.mediaTitle != "" {
+		t.Fatalf("stale CastUI ownership/title survived external finish: URL=%q title=%q", tb.mediaURL, tb.mediaTitle)
 	}
 }
 
@@ -157,6 +179,81 @@ func TestEndOfQueueStaysFinished(t *testing.T) {
 	}
 }
 
+func TestRepeatOneReplaysCurrentAfterCleanFinish(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
+	tb.q.SetIndex(1)
+	tb.repeat = repeatOne
+	tb.state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
+	tb.mediaURL = "http://x/media.mp4?t=1"
+
+	cmd := m.handleCastEvent(tb, finishedEvent(1))
+	if cmd == nil {
+		t.Fatal("repeat-one did not schedule the current item")
+	}
+	runCmd(t, cmd)
+	if !sess.has("Load:B") || tb.q.Index() != 1 {
+		t.Fatalf("repeat-one calls=%v index=%d", sess.calls, tb.q.Index())
+	}
+}
+
+func TestRepeatAllWrapsButAmbiguousStopDoesNotAdvance(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
+	tb.q.SetIndex(1)
+	tb.repeat = repeatAll
+	tb.state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
+	tb.mediaURL = "http://x/media.mp4?t=1"
+
+	cmd := m.handleCastEvent(tb, finishedEvent(1))
+	if cmd == nil {
+		t.Fatal("repeat-all did not wrap at the end")
+	}
+	runCmd(t, cmd)
+	if !sess.has("Load:A") || tb.q.Index() != 0 {
+		t.Fatalf("repeat-all calls=%v index=%d", sess.calls, tb.q.Index())
+	}
+
+	other, otherSession := newTestModel(t)
+	otherTab := other.tab()
+	otherTab.q.Replace(qitem("a", "A"), qitem("b", "B"))
+	otherTab.q.SetIndex(1)
+	otherTab.repeat = repeatAll
+	otherTab.state = cast.State{PlayerState: "IDLE", IdleReason: "STOPPED", MediaSessionID: 2}
+	otherTab.mediaURL = "http://x/media.mp4?t=2"
+	if cmd := other.handleCastEvent(otherTab, cast.Event{Type: cast.EventFinished, State: otherTab.state}); cmd != nil {
+		t.Fatal("ambiguous STOPPED state triggered repeat")
+	}
+	if otherTab.q.Index() != 1 || len(otherSession.calls) != 0 {
+		t.Fatalf("ambiguous STOPPED changed queue or playback: index=%d calls=%v", otherTab.q.Index(), otherSession.calls)
+	}
+}
+
+func TestQueuePanelRepeatAndShuffleControlsAreSessionLocal(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"), qitem("c", "C"), qitem("d", "D"))
+	m.openQueue(tb)
+	for i, want := range []repeatMode{repeatAll, repeatOne, repeatOff} {
+		update(t, m, key("r"))
+		if tb.repeat != want {
+			t.Fatalf("cycle %d repeat=%s want %s", i, tb.repeat, want)
+		}
+	}
+	if !strings.Contains(m.queueView(), "repetir: off") {
+		t.Fatalf("queue view did not expose repeat state: %q", m.queueView())
+	}
+	if m.queueIdx != 0 || tb.q.Index() != 0 {
+		t.Fatalf("repeat controls changed selection/current item: selected=%d current=%d", m.queueIdx, tb.q.Index())
+	}
+	update(t, m, key("s"))
+	if tb.q.Index() != 0 || mustQueueID(t, tb.q, 0) != "a" || len(sess.calls) != 0 {
+		t.Fatalf("shuffle changed current playback: items=%v index=%d calls=%v", tb.q.Items(), tb.q.Index(), sess.calls)
+	}
+}
+
 func TestManualNextPrevKeys(t *testing.T) {
 	m, sess := newTestModel(t)
 	m.tab().q.Replace(qitem("a", "A"), qitem("b", "B"))
@@ -201,4 +298,76 @@ func TestQueuePanelPlayAndRemove(t *testing.T) {
 	if m.tab().q.Len() != 2 || m.tab().mediaURL != "" || m.tab().mediaTitle != "" {
 		t.Fatalf("len=%d title=%q url=%q", m.tab().q.Len(), m.tab().mediaTitle, m.tab().mediaURL)
 	}
+}
+
+func TestQueuePanelReordersWithoutChangingPlayback(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"), qitem("c", "C"))
+	tb.q.SetIndex(1)
+	tb.mediaTitle = "B"
+	tb.mediaURL = "http://x/media.mp4?t=1"
+	tb.state = cast.State{PlayerState: "PLAYING"}
+	m.openQueue(tb)
+	m.queueIdx = 2 // move C before B
+
+	update(t, m, key("["))
+	if got := []string{mustQueueID(t, tb.q, 0), mustQueueID(t, tb.q, 1), mustQueueID(t, tb.q, 2)}; fmt.Sprint(got) != "[a c b]" {
+		t.Fatalf("queue after move up = %v", got)
+	}
+	if tb.q.Index() != 2 || tb.mediaTitle != "B" || tb.mediaURL == "" {
+		t.Fatalf("playing item changed during reorder: index=%d title=%q url=%q", tb.q.Index(), tb.mediaTitle, tb.mediaURL)
+	}
+	if m.queueIdx != 1 || !m.queueOpen || len(sess.calls) != 0 {
+		t.Fatalf("selection=%d open=%v transport calls=%v", m.queueIdx, m.queueOpen, sess.calls)
+	}
+
+	update(t, m, key("]"))
+	if mustQueueID(t, tb.q, 2) != "c" || tb.q.Index() != 1 || len(sess.calls) != 0 {
+		t.Fatalf("move down changed playback: items=%v index=%d calls=%v", tb.q.Items(), tb.q.Index(), sess.calls)
+	}
+}
+
+func TestQueuePlayNextAndClearPendingPreserveOwnedPlayback(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"), qitem("c", "C"))
+	tb.mediaURL = "http://x/current.mp4?t=1"
+	tb.state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
+	m.openQueue(tb)
+	m.queueIdx = 2
+	update(t, m, key("n"))
+	if got := []string{mustQueueID(t, tb.q, 0), mustQueueID(t, tb.q, 1), mustQueueID(t, tb.q, 2)}; fmt.Sprint(got) != "[a c b]" {
+		t.Fatalf("play-next order = %v", got)
+	}
+	if tb.q.Index() != 0 || m.queueIdx != 1 || len(sess.calls) != 0 {
+		t.Fatalf("play-next changed active playback: current=%d selected=%d calls=%v", tb.q.Index(), m.queueIdx, sess.calls)
+	}
+	update(t, m, keyMsgCtrl('x'))
+	if tb.q.Len() != 1 || mustQueueID(t, tb.q, 0) != "a" || tb.q.Index() != 0 {
+		t.Fatalf("clear-pending queue = %v index=%d", tb.q.Items(), tb.q.Index())
+	}
+	if tb.mediaURL != "http://x/current.mp4?t=1" || tb.state.PlayerState != "PLAYING" || len(sess.calls) != 0 {
+		t.Fatalf("clear-pending interrupted playback: URL=%q state=%q calls=%v", tb.mediaURL, tb.state.PlayerState, sess.calls)
+	}
+}
+
+func TestClearQueueWhenIdleDoesNotSendTransportCommands(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
+	m.openQueue(tb)
+	update(t, m, keyMsgCtrl('x'))
+	if tb.q.Len() != 0 || tb.q.Index() != 0 || len(sess.calls) != 0 {
+		t.Fatalf("idle clear left queue or sent commands: len=%d index=%d calls=%v", tb.q.Len(), tb.q.Index(), sess.calls)
+	}
+}
+
+func mustQueueID(t *testing.T, q *queue.Queue, index int) string {
+	t.Helper()
+	it, ok := q.At(index)
+	if !ok {
+		t.Fatalf("queue has no item at %d", index)
+	}
+	return it.ID
 }

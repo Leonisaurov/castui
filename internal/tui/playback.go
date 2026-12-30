@@ -3,6 +3,7 @@ package tui
 import (
 	"errors"
 	"fmt"
+	"math/rand"
 	"os"
 	"time"
 
@@ -14,11 +15,39 @@ import (
 	"github.com/leonisauro/castui/internal/streaming"
 )
 
+type repeatMode uint8
+
+const (
+	repeatOff repeatMode = iota
+	repeatAll
+	repeatOne
+)
+
+func (r repeatMode) String() string {
+	switch r {
+	case repeatAll:
+		return "all"
+	case repeatOne:
+		return "one"
+	default:
+		return "off"
+	}
+}
+
 // playItemCmd loads one queue item on tb: local files go through tb's media
 // server (fresh URL token), URLs are handed to the receiver directly.
 func (m *Model) playItemCmd(tb *tab, it queue.Item) tea.Cmd {
 	if tb == nil {
 		return nil
+	}
+	if tb.session == nil {
+		tb.autoplay = true
+		tb.advanceBlocked = false
+		if tb.connecting {
+			return nil
+		}
+		tb.connecting = true
+		return m.connectCmd(tb)
 	}
 	id := tb.id
 	sess, msrv := tb.session, tb.media
@@ -75,7 +104,7 @@ func (m *Model) playCurrentCmd(tb *tab) tea.Cmd {
 	return m.playItemCmd(tb, it)
 }
 
-// nextCmd plays the next queue item of tb (no wrap).
+// nextCmd plays the next item, wrapping only when repeat-all is active.
 func (m *Model) nextCmd(tb *tab) tea.Cmd {
 	if tb == nil || tb.q.Len() == 0 {
 		m.setNotice("cola vacía", noticeInfo)
@@ -86,6 +115,10 @@ func (m *Model) nextCmd(tb *tab) tea.Cmd {
 		return nil
 	}
 	it, ok := tb.q.Next()
+	if !ok && tb.repeat == repeatAll && tb.q.Len() > 0 {
+		tb.q.SetIndex(0)
+		it, ok = tb.q.Current()
+	}
 	if !ok {
 		m.setNotice("no hay siguiente", noticeInfo)
 		return nil
@@ -135,12 +168,27 @@ func (m *Model) maybeAutoAdvance(tb *tab, ev cast.Event) tea.Cmd {
 		m.setNotice("fin de reproducción externa", noticeInfo)
 		return nil
 	}
+	if reporter, ok := tb.session.(OwnershipReporter); ok && !reporter.OwnsPlayback() {
+		m.syncOwnership(tb)
+		m.setNotice("fin de reproducción externa", noticeInfo)
+		return nil
+	}
 	if ev.State.MediaSessionID != 0 && ev.State.MediaSessionID == tb.lastFinishedMedia {
 		return nil // duplicate event or GET_STATUS echo
 	}
 	tb.lastFinishedMedia = ev.State.MediaSessionID
 
-	next, ok := tb.q.Next()
+	var next queue.Item
+	var ok bool
+	if tb.repeat == repeatOne {
+		next, ok = tb.q.Current()
+	} else {
+		next, ok = tb.q.Next()
+		if !ok && tb.repeat == repeatAll && tb.q.Len() > 0 {
+			tb.q.SetIndex(0)
+			next, ok = tb.q.Current()
+		}
+	}
 	if !ok {
 		m.setNotice("fin de la cola", noticeInfo)
 		return nil
@@ -174,6 +222,27 @@ func (m *Model) openQueue(tb *tab) {
 	m.queueIdx = tb.q.Index()
 }
 
+func (m *Model) queuePlayNext(tb *tab) {
+	if tb == nil || tb.q.Len() < 2 || m.queueIdx < 0 || m.queueIdx >= tb.q.Len() {
+		m.setNotice("selecciona una pista pendiente", noticeInfo)
+		return
+	}
+	current := tb.q.Index()
+	if m.queueIdx == current {
+		m.setNotice("la pista actual ya está seleccionada", noticeInfo)
+		return
+	}
+	target := current + 1
+	if m.queueIdx < current {
+		target = current
+	}
+	if !tb.q.Move(m.queueIdx, target) {
+		return
+	}
+	m.queueIdx = target
+	m.setNotice("pista pendiente seleccionada como siguiente", noticeInfo)
+}
+
 func (m *Model) queueKey(key string) (tea.Model, tea.Cmd) {
 	tb := m.tab()
 	if tb == nil {
@@ -183,6 +252,38 @@ func (m *Model) queueKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "esc", "c", "?":
 		m.queueOpen = false
+	case "r":
+		tb.repeat = (tb.repeat + 1) % 3
+		m.setNotice("repetición: "+tb.repeat.String(), noticeInfo)
+	case "s":
+		if tb.q.ShuffleUpcoming(rand.New(rand.NewSource(time.Now().UnixNano()))) {
+			m.setNotice("orden aleatorio aplicado a las siguientes pistas", noticeInfo)
+		} else {
+			m.setNotice("se necesitan al menos dos pistas siguientes para mezclar", noticeInfo)
+		}
+	case "[":
+		if m.queueIdx > 0 && tb.q.Move(m.queueIdx, m.queueIdx-1) {
+			m.queueIdx--
+			m.setNotice(fmt.Sprintf("movido a posición %d", m.queueIdx+1), noticeInfo)
+		}
+	case "]":
+		if m.queueIdx < tb.q.Len()-1 && tb.q.Move(m.queueIdx, m.queueIdx+1) {
+			m.queueIdx++
+			m.setNotice(fmt.Sprintf("movido a posición %d", m.queueIdx+1), noticeInfo)
+		}
+	case "n":
+		m.queuePlayNext(tb)
+	case "ctrl+x":
+		if tb.mediaURL != "" && isActiveState(tb.state.PlayerState) {
+			removed := tb.q.KeepCurrent()
+			m.queueIdx = tb.q.Index()
+			m.setNotice(fmt.Sprintf("%d pistas pendientes quitadas; la reproducción continúa", removed), noticeInfo)
+		} else {
+			removed := tb.q.Len()
+			tb.q.Clear()
+			m.queueIdx = 0
+			m.setNotice(fmt.Sprintf("%d pistas quitadas de la cola", removed), noticeInfo)
+		}
 	case "up", "k":
 		if m.queueIdx > 0 {
 			m.queueIdx--
@@ -219,6 +320,8 @@ func (m *Model) queueKey(key string) (tea.Model, tea.Cmd) {
 		if isCurrent {
 			tb.mediaURL = ""
 			tb.mediaTitle = ""
+			tb.filePath = ""
+			m.clearArtwork(tb)
 			tb.probeInfo = probe.Info{}
 			tb.probePath = ""
 			tb.state = cast.State{PlayerState: "IDLE"}

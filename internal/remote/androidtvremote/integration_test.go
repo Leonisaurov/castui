@@ -3,6 +3,7 @@ package androidtvremote
 import (
 	"bufio"
 	"context"
+	"crypto"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/tls"
@@ -10,6 +11,7 @@ import (
 	"crypto/x509/pkix"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"strings"
@@ -105,22 +107,34 @@ func keyNumbers(pub *rsa.PublicKey) (*big.Int, *big.Int) {
 }
 
 type pairServer struct {
-	t      *testing.T
-	ln     net.Listener
-	cert   tls.Certificate
-	key    *rsa.PrivateKey
-	codeCh chan string
-	wg     sync.WaitGroup
+	t                *testing.T
+	ln               net.Listener
+	cert             tls.Certificate
+	key              *rsa.PrivateKey
+	codeCh           chan string
+	badSecretAck     bool
+	holdSecretAck    bool
+	secretReceived   chan struct{}
+	releaseSecretAck chan struct{}
+	wg               sync.WaitGroup
 }
 
 func startPairServer(t *testing.T) *pairServer {
+	return startPairServerWithOptions(t, false, false)
+}
+
+func startPairServerWithOptions(t *testing.T, holdSecretAck, badSecretAck bool) *pairServer {
 	t.Helper()
 	cert, key := newServerCert(t, testTVSubject)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ps := &pairServer{t: t, ln: ln, cert: cert, key: key, codeCh: make(chan string, 8)}
+	ps := &pairServer{
+		t: t, ln: ln, cert: cert, key: key, codeCh: make(chan string, 8),
+		badSecretAck: badSecretAck, holdSecretAck: holdSecretAck,
+		secretReceived: make(chan struct{}), releaseSecretAck: make(chan struct{}),
+	}
 	ps.wg.Add(1)
 	go func() {
 		defer ps.wg.Done()
@@ -215,7 +229,20 @@ func (ps *pairServer) serve(raw net.Conn) {
 		_ = writeFrame(conn, (poloMessage{status: 402, hasSecretAck: true}).encode())
 		return
 	}
-	_ = writeFrame(conn, (poloMessage{hasSecretAck: true, secretAck: sec.secret}).encode())
+	if ps.holdSecretAck {
+		close(ps.secretReceived)
+		select {
+		case <-ps.releaseSecretAck:
+		case <-time.After(4 * time.Second):
+			return
+		}
+	}
+	secretAck := sec.secret
+	if ps.badSecretAck {
+		secretAck = append([]byte(nil), secretAck...)
+		secretAck[0] ^= 0xff
+	}
+	_ = writeFrame(conn, (poloMessage{hasSecretAck: true, secretAck: secretAck}).encode())
 }
 
 func bytesEqual(a, b []byte) bool {
@@ -404,6 +431,327 @@ func testConnector(ps *pairServer, rs *remoteServer, creds remote.CredentialProv
 	})
 }
 
+type stagedIdentityProvider struct {
+	mu          sync.Mutex
+	identity    credential.ClientIdentity
+	committed   bool
+	beginCalls  int
+	commitCalls int
+	abortCalls  int
+	loadErr     error
+}
+
+func (p *stagedIdentityProvider) Load(context.Context, string, string) (credential.ClientIdentity, bool, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.identity, p.committed, p.loadErr
+}
+
+func (p *stagedIdentityProvider) BeginPairing(context.Context, string, string) (credential.PendingClientIdentity, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.beginCalls++
+	return &stagedIdentity{provider: p, identity: p.identity}, nil
+}
+
+func (p *stagedIdentityProvider) Delete(context.Context, string, string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.committed = false
+	return nil
+}
+
+func (p *stagedIdentityProvider) DeleteAllForDevice(context.Context, string) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.committed = false
+	return nil
+}
+
+type stagedIdentity struct {
+	provider *stagedIdentityProvider
+	identity credential.ClientIdentity
+}
+
+func (p *stagedIdentity) Identity() credential.ClientIdentity { return p.identity }
+func (p *stagedIdentity) Commit(context.Context) error {
+	p.provider.mu.Lock()
+	defer p.provider.mu.Unlock()
+	p.provider.committed = true
+	p.provider.commitCalls++
+	return nil
+}
+func (p *stagedIdentity) Abort(context.Context) error {
+	p.provider.mu.Lock()
+	defer p.provider.mu.Unlock()
+	p.provider.abortCalls++
+	return nil
+}
+
+type allowPairing struct{}
+
+func (allowPairing) AuthorizePairing(context.Context, string, string) error { return nil }
+
+type cancelOnErrContext struct {
+	context.Context
+	mu       sync.Mutex
+	done     chan struct{}
+	cancelAt int
+	errCalls int
+	canceled bool
+}
+
+func (c *cancelOnErrContext) Deadline() (time.Time, bool) { return time.Time{}, false }
+func (c *cancelOnErrContext) Done() <-chan struct{}       { return c.done }
+func (c *cancelOnErrContext) Value(key any) any           { return c.Context.Value(key) }
+func (c *cancelOnErrContext) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.errCalls++
+	if c.errCalls >= c.cancelAt {
+		if !c.canceled {
+			c.canceled = true
+			close(c.done)
+		}
+		return context.Canceled
+	}
+	return nil
+}
+
+type signerAdapter struct{ key *rsa.PrivateKey }
+
+func (s signerAdapter) Public() crypto.PublicKey { return &s.key.PublicKey }
+func (s signerAdapter) Sign(random io.Reader, digest []byte, opts crypto.SignerOpts) ([]byte, error) {
+	return s.key.Sign(random, digest, opts)
+}
+
+func TestSignerIdentityPairingCommitsOnlyAfterSecretAck(t *testing.T) {
+	ps := startPairServer(t)
+	rs := startRemoteServer(t, int32(clientFeaturesDefault))
+	clientCert, clientKey := newServerCert(t, "castui-signer-fixture")
+	provider := &stagedIdentityProvider{identity: credential.ClientIdentity{
+		SignerID:         "fixture:androidtvremote:test-device",
+		CertificateChain: clientCert.Certificate,
+		Signer:           signerAdapter{key: clientKey},
+		SignatureSchemes: []tls.SignatureScheme{tls.PSSWithSHA256, tls.PKCS1WithSHA256},
+	}}
+	c := NewConnector(Options{
+		ClientIdentities:  provider,
+		PairingAuthorizer: allowPairing{},
+		ClientName:        "castui-test",
+		RemotePort:        rs.port(),
+		PairPort:          ps.port(),
+		Timeout:           3 * time.Second,
+	})
+	ctx := context.Background()
+	deviceID := "androidtv-remote-v2:signer-test"
+
+	if _, err := c.Connect(ctx, deviceID, "127.0.0.1", rs.port()); !errors.Is(err, remote.ErrAuthRequired) {
+		t.Fatalf("connect before pairing err = %v", err)
+	}
+	if provider.beginCalls != 0 {
+		t.Fatalf("Connect initiated pairing: begin calls = %d", provider.beginCalls)
+	}
+
+	psess, _, err := c.StartPair(ctx, remote.PairRequest{DeviceID: deviceID, Host: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	select {
+	case code = <-ps.codeCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no pairing code from mock TV")
+	}
+	wrong := "000000"
+	if strings.HasPrefix(code, "00") {
+		wrong = "010000"
+	}
+	if err := psess.Finish(ctx, map[string]string{pairFieldCode: wrong}); !errors.Is(err, remote.ErrAuthRequired) {
+		t.Fatalf("wrong signer pairing code err = %v", err)
+	}
+	if provider.committed || provider.abortCalls != 1 {
+		t.Fatalf("rejected pairing lifecycle: committed=%v aborts=%d", provider.committed, provider.abortCalls)
+	}
+
+	psess, _, err = c.StartPair(ctx, remote.PairRequest{DeviceID: deviceID, Host: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case code = <-ps.codeCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no pairing code from mock TV")
+	}
+	if err := psess.Finish(ctx, map[string]string{pairFieldCode: code}); err != nil {
+		t.Fatal(err)
+	}
+	if !provider.committed || provider.commitCalls != 1 {
+		t.Fatalf("accepted pairing was not committed: committed=%v commits=%d", provider.committed, provider.commitCalls)
+	}
+
+	sess, err := c.Connect(ctx, deviceID, "127.0.0.1", rs.port())
+	if err != nil {
+		t.Fatalf("connect with committed signer identity: %v", err)
+	}
+	_ = sess.Close()
+}
+
+func TestSignerIdentityPairingRejectsMismatchedSecretAck(t *testing.T) {
+	ps := startPairServerWithOptions(t, false, true)
+	clientCert, clientKey := newServerCert(t, "castui-bad-ack-fixture")
+	provider := &stagedIdentityProvider{identity: credential.ClientIdentity{
+		SignerID:         "fixture:androidtvremote:bad-ack-device",
+		CertificateChain: clientCert.Certificate,
+		Signer:           signerAdapter{key: clientKey},
+		SignatureSchemes: []tls.SignatureScheme{tls.PSSWithSHA256, tls.PKCS1WithSHA256},
+	}}
+	c := NewConnector(Options{
+		ClientIdentities:  provider,
+		PairingAuthorizer: allowPairing{},
+		ClientName:        "castui-test",
+		PairPort:          ps.port(),
+		Timeout:           3 * time.Second,
+	})
+	psess, _, err := c.StartPair(context.Background(), remote.PairRequest{DeviceID: "bad-ack-device", Host: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	select {
+	case code = <-ps.codeCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no pairing code from mock TV")
+	}
+	err = psess.Finish(context.Background(), map[string]string{pairFieldCode: code})
+	if !errors.Is(err, remote.ErrAuthRequired) {
+		t.Fatalf("mismatched SecretAck err = %v, want ErrAuthRequired", err)
+	}
+	if provider.committed || provider.abortCalls != 1 {
+		t.Fatalf("mismatched SecretAck identity lifecycle: committed=%v aborts=%d", provider.committed, provider.abortCalls)
+	}
+}
+
+func TestSignerIdentityPairingCancellationAbortsPromptly(t *testing.T) {
+	ps := startPairServerWithOptions(t, true, false)
+	defer close(ps.releaseSecretAck)
+	clientCert, clientKey := newServerCert(t, "castui-cancel-fixture")
+	provider := &stagedIdentityProvider{identity: credential.ClientIdentity{
+		SignerID:         "fixture:androidtvremote:cancel-device",
+		CertificateChain: clientCert.Certificate,
+		Signer:           signerAdapter{key: clientKey},
+		SignatureSchemes: []tls.SignatureScheme{tls.PSSWithSHA256, tls.PKCS1WithSHA256},
+	}}
+	c := NewConnector(Options{
+		ClientIdentities:  provider,
+		PairingAuthorizer: allowPairing{},
+		ClientName:        "castui-test",
+		PairPort:          ps.port(),
+		Timeout:           3 * time.Second,
+	})
+	psess, _, err := c.StartPair(context.Background(), remote.PairRequest{DeviceID: "cancel-device", Host: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	select {
+	case code = <-ps.codeCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no pairing code from mock TV")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	finished := make(chan error, 1)
+	go func() { finished <- psess.Finish(ctx, map[string]string{pairFieldCode: code}) }()
+	select {
+	case <-ps.secretReceived:
+	case <-time.After(2 * time.Second):
+		t.Fatal("mock TV did not receive pairing secret")
+	}
+	cancel()
+	select {
+	case err := <-finished:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("cancelled Finish err = %v, want context.Canceled", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Finish did not return promptly after cancellation")
+	}
+	if provider.committed || provider.abortCalls != 1 {
+		t.Fatalf("cancelled pairing lifecycle: committed=%v aborts=%d", provider.committed, provider.abortCalls)
+	}
+}
+
+func TestSignerIdentityPairingCancellationAfterSecretAckDoesNotCommit(t *testing.T) {
+	ps := startPairServer(t)
+	clientCert, clientKey := newServerCert(t, "castui-post-ack-cancel-fixture")
+	provider := &stagedIdentityProvider{identity: credential.ClientIdentity{
+		SignerID:         "fixture:androidtvremote:post-ack-cancel-device",
+		CertificateChain: clientCert.Certificate,
+		Signer:           signerAdapter{key: clientKey},
+		SignatureSchemes: []tls.SignatureScheme{tls.PSSWithSHA256, tls.PKCS1WithSHA256},
+	}}
+	c := NewConnector(Options{
+		ClientIdentities:  provider,
+		PairingAuthorizer: allowPairing{},
+		ClientName:        "castui-test",
+		PairPort:          ps.port(),
+		Timeout:           3 * time.Second,
+	})
+	psess, _, err := c.StartPair(context.Background(), remote.PairRequest{DeviceID: "post-ack-cancel", Host: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var code string
+	select {
+	case code = <-ps.codeCh:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no pairing code from mock TV")
+	}
+	ctx := &cancelOnErrContext{
+		Context: context.Background(), done: make(chan struct{}), cancelAt: 5,
+	}
+	err = psess.Finish(ctx, map[string]string{pairFieldCode: code})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("post-ack cancelled Finish err = %v, want context.Canceled", err)
+	}
+	if provider.committed || provider.commitCalls != 0 || provider.abortCalls != 1 {
+		t.Fatalf("post-ack cancellation lifecycle: committed=%v commits=%d aborts=%d", provider.committed, provider.commitCalls, provider.abortCalls)
+	}
+}
+
+func TestUnavailableSignerProviderDoesNotFallbackToLegacyPEM(t *testing.T) {
+	rs := startRemoteServer(t, int32(clientFeaturesDefault))
+	clientCert, clientKey := newServerCert(t, "castui-fallback-fixture")
+	keyDER, err := x509.MarshalPKCS8PrivateKey(clientKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	creds := credential.NewMemory()
+	legacyMaterial := string(append(pemCert(clientCert.Certificate[0]), pemKey(keyDER)...))
+	if err := creds.Put("dev", ProtocolName, legacyMaterial); err != nil {
+		t.Fatal(err)
+	}
+	provider := &stagedIdentityProvider{loadErr: errors.New("private backend detail")}
+	c := NewConnector(Options{
+		Credentials:      creds,
+		ClientIdentities: provider,
+		RemotePort:       rs.port(),
+		Timeout:          3 * time.Second,
+	})
+	if _, err := c.Connect(context.Background(), "dev", "127.0.0.1", rs.port()); !errors.Is(err, remote.ErrAuthRequired) {
+		t.Fatalf("unavailable signer provider connect err = %v", err)
+	}
+	if provider.beginCalls != 0 {
+		t.Fatalf("Connect initiated pairing: begin calls = %d", provider.beginCalls)
+	}
+	select {
+	case <-rs.gotCfg:
+		t.Fatal("connector fell back to the legacy PEM credential")
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestVerifyEndpointExtractsMACAndStoresNothing(t *testing.T) {
 	ps := startPairServer(t)
 	rs := startRemoteServer(t, 0)
@@ -460,6 +808,9 @@ func TestPairingThenRemoteSessionInputAndReconnect(t *testing.T) {
 		t.Fatalf("wrong code err = %v", err)
 	}
 	_ = psess.Close()
+	if _, present, err := creds.Get(deviceID, ProtocolName); err != nil || present {
+		t.Fatalf("rejected pairing left credentials: present=%v err=%v", present, err)
+	}
 
 	// Correct code via PairWithInput (start + finish).
 	psess2, _, err := c.StartPair(ctx, remote.PairRequest{DeviceID: deviceID, Host: "127.0.0.1"})

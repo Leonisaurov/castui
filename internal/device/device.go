@@ -85,17 +85,14 @@ func (d Device) Physical() PhysicalDevice {
 // manufacturer guess and were removed).
 func (d Device) PhysicalID() string { return d.Physical().ID }
 
-// ProtocolLabel is the display label for the endpoint's protocol,
-// derived from the physical capability actually exposed (never from
-// the legacy Kind guess): a Roku endpoint reports its ECP protocol, a
-// Cast endpoint "cast", and anything else its own protocol string.
-// Display only; routing never uses labels.
+// ProtocolLabel is the streaming protocol label, falling back to remote
+// control when no streaming endpoint exists. Routing never uses labels.
 func (d Device) ProtocolLabel() string {
 	p := d.Physical()
-	if c, ok := p.RemoteEndpoint(); ok && c.Protocol != "" {
+	if c, ok := p.StreamingEndpoint(); ok && c.Protocol != "" {
 		return c.Protocol
 	}
-	if c, ok := p.StreamingEndpoint(); ok && c.Protocol != "" {
+	if c, ok := p.RemoteEndpoint(); ok && c.Protocol != "" {
 		return c.Protocol
 	}
 	if d.IsRoku() {
@@ -169,6 +166,9 @@ func FromDLNA(d dlna.Device) Device {
 // identifyRoku is a seam for tests (the real one talks ECP).
 var identifyRoku = roku.Identify
 var discoverDLNA = dlna.Discover
+var discoverDLNAAt = func(ctx context.Context, host string) ([]dlna.Device, error) {
+	return dlna.DiscoverAt(ctx, host)
+}
 
 // legacySource adapts a protocol's legacy discovery function to the
 // universal DiscoverySource contract: it produces PhysicalDevice
@@ -243,6 +243,7 @@ func discoverySources() []DiscoverySource {
 		AndroidTVDiscovery{},
 		AndroidTVRemoteDiscovery{},
 		dlnaDiscoverySource{},
+		LGSSAPDiscovery{},
 	}
 }
 
@@ -265,63 +266,123 @@ func physicalToLegacy(p PhysicalDevice, source string) Device {
 }
 
 // Discover browses every registered discovery source in parallel (via
-// the CollectSources fan-in) and returns every device in the legacy
+// the CollectSourcesProgress fan-in) and returns every device in the legacy
 // shape. Individual failures are tolerated while at least one source
 // answered; a total failure reports each source's error. Duplicate
 // observations of the same physical device merge through the same
 // conversion the registry uses, so the legacy list and devicesvc agree.
 func Discover(ctx context.Context) ([]Device, error) {
-	results := CollectSources(ctx, discoverySources())
-
 	var out []Device
-	seen := map[string]int{} // physical ID -> index in out (first wins for shape)
-	var errs []string
-	for _, res := range results {
-		if res.Err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", res.Source, res.Err))
-			continue
-		}
-		for _, obs := range res.Observations {
-			p := obs.Device
-			if idx, dup := seen[p.ID]; dup {
-				// Same physical device seen again (e.g. same TV via two
-				// mechanisms): merge capabilities into the first row so
-				// the list never shows one TV twice under two protocols
-				// unless identity evidence is genuinely separate.
-				merged := out[idx].Physical()
-				for _, c := range p.Capabilities {
-					merged.MergeObserved(c)
-				}
-				source := out[idx].Source
-				if source == "" {
-					source = res.Source
-				}
-				out[idx] = physicalToLegacy(merged, source)
-				continue
-			}
-			seen[p.ID] = len(out)
-			out = append(out, physicalToLegacy(p, res.Source))
-		}
-	}
-	// Deterministic presentation order: protocol label, then name.
-	// (Previously Cast kinds sorted first by the legacy Kind, which
-	// silently reordered any future protocol.)
-	sort.Slice(out, func(i, j int) bool {
-		if a, b := out[i].ProtocolLabel(), out[j].ProtocolLabel(); a != b {
-			return a < b
-		}
-		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	err := DiscoverProgress(ctx, func(batch []Device) {
+		out = MergeDiscoveredDevices(out, batch)
 	})
-
-	if len(out) == 0 && len(errs) > 0 {
-		return nil, fmt.Errorf("descubrir dispositivos: %s", strings.Join(errs, "; "))
+	if err != nil {
+		return nil, err
 	}
 	return out, nil
 }
 
-// Resolve accepts a name, IP or host:port. For literal addresses it probes
-// Roku ECP, then matches a bounded DLNA discovery result before falling back
-// to Cast; names match the unified discovery results.
+// DiscoverProgress runs the normal discovery sources concurrently and calls
+// publish once for each source that returns devices. Results are source-local
+// batches, not cumulative snapshots; callers can update endpoint ownership
+// without refreshing timestamps for sources that have not completed again.
+func DiscoverProgress(ctx context.Context, publish func([]Device)) error {
+	var merged []Device
+	var errs []string
+	CollectSourcesProgress(ctx, discoverySources(), func(result SourceResult) {
+		if result.Err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v", result.Source, result.Err))
+			return
+		}
+		batch := make([]Device, 0, len(result.Observations))
+		for _, obs := range result.Observations {
+			batch = append(batch, physicalToLegacy(obs.Device, obs.Source))
+		}
+		if len(batch) == 0 {
+			return
+		}
+		merged = MergeDiscoveredDevices(merged, batch)
+		if publish != nil {
+			publish(batch)
+		}
+	})
+	if ctx.Err() != nil {
+		if len(merged) == 0 {
+			return ctx.Err()
+		}
+		return nil
+	}
+	if len(merged) == 0 && len(errs) > 0 {
+		return fmt.Errorf("descubrir dispositivos: %s", strings.Join(errs, "; "))
+	}
+	return nil
+}
+
+// MergeDiscoveredDevices combines discovery batches only when their physical
+// IDs or advertised hardware IDs provide shared identity evidence. A display
+// name or endpoint host alone is deliberately insufficient.
+func MergeDiscoveredDevices(existing, incoming []Device) []Device {
+	var out []Device
+	seen := make(map[string]int)
+	for _, d := range existing {
+		out = appendDiscoveredObservation(out, seen, Observation{Source: d.Source, Device: d.Physical()})
+	}
+	for _, d := range incoming {
+		out = appendDiscoveredObservation(out, seen, Observation{Source: d.Source, Device: d.Physical()})
+	}
+	sortDiscoveredDevices(out)
+	return out
+}
+
+func sortDiscoveredDevices(devices []Device) {
+	// Deterministic presentation order: protocol label, then name.
+	// (Previously Cast kinds sorted first by the legacy Kind, which
+	// silently reordered any future protocol.)
+	sort.Slice(devices, func(i, j int) bool {
+		if a, b := devices[i].ProtocolLabel(), devices[j].ProtocolLabel(); a != b {
+			return a < b
+		}
+		return strings.ToLower(devices[i].Name) < strings.ToLower(devices[j].Name)
+	})
+}
+
+func appendDiscoveredObservation(out []Device, seen map[string]int, obs Observation) []Device {
+	p := obs.Device
+	idx, duplicate := seen["id:"+p.ID]
+	if !duplicate && p.HardwareID != "" {
+		idx, duplicate = seen["hardware:"+p.HardwareID]
+	}
+	if duplicate {
+		merged := out[idx].Physical()
+		if merged.HardwareID == "" {
+			merged.HardwareID = p.HardwareID
+		}
+		for _, capability := range p.Capabilities {
+			merged.MergeObserved(capability)
+		}
+		source := out[idx].Source
+		if source == "" {
+			source = obs.Source
+		}
+		out[idx] = physicalToLegacy(merged, source)
+		seen["id:"+p.ID] = idx
+		if merged.HardwareID != "" {
+			seen["hardware:"+merged.HardwareID] = idx
+		}
+		return out
+	}
+
+	idx = len(out)
+	seen["id:"+p.ID] = idx
+	if p.HardwareID != "" {
+		seen["hardware:"+p.HardwareID] = idx
+	}
+	return append(out, physicalToLegacy(p, obs.Source))
+}
+
+// Resolve accepts a name, IP or host:port. For literal addresses it verifies
+// Roku ECP, then checks multicast and single-host DLNA discovery before
+// falling back to Cast; names match the unified discovery results.
 func Resolve(ctx context.Context, target string) (Device, error) {
 	target = strings.TrimSpace(target)
 	if target == "" {
@@ -351,21 +412,32 @@ func Resolve(ctx context.Context, target string) (Device, error) {
 		dlnaDevices, dlnaErr := discoverDLNA(dlnaCtx)
 		dlnaCancel()
 		if dlnaErr == nil {
-			for _, discovered := range dlnaDevices {
-				if !strings.EqualFold(discovered.Host, host) || hasPort && discovered.Port != port {
-					continue
-				}
-				return FromDLNA(discovered), nil
+			if resolved, ok := matchingDLNA(dlnaDevices, host, port, hasPort); ok {
+				return FromDLNA(resolved), nil
 			}
+		}
+		var targeted []dlna.Device
+		var targetErr error
+		if net.ParseIP(host) != nil {
+			targetCtx, targetCancel := context.WithTimeout(ctx, 6*time.Second)
+			targeted, targetErr = discoverDLNAAt(targetCtx, host)
+			targetCancel()
+		}
+		if resolved, ok := matchingDLNA(targeted, host, port, hasPort); ok {
+			return FromDLNA(resolved), nil
+		}
+		if dlnaErr != nil && targetErr != nil {
+			dlnaErr = fmt.Errorf("multicast: %v; targeted: %w", dlnaErr, targetErr)
+		} else if targetErr != nil {
+			dlnaErr = targetErr
+		} else if dlnaErr == nil {
+			dlnaErr = fmt.Errorf("no MediaRenderer matched %s", host)
 		}
 		cd, cerr := cast.Resolve(ctx, target)
 		if cerr == nil {
 			return FromCast(cd), nil
 		}
-		if dlnaErr != nil {
-			return Device{}, fmt.Errorf("no se pudo resolver %q: Roku: %v; DLNA: %v; Cast: %w", target, err, dlnaErr, cerr)
-		}
-		return Device{}, fmt.Errorf("no se pudo resolver %q: Roku: %v; Cast: %w", target, err, cerr)
+		return Device{}, fmt.Errorf("no se pudo resolver %q: Roku: %v; DLNA: %v; Cast: %w", target, err, dlnaErr, cerr)
 	}
 
 	devices, err := Discover(ctx)
@@ -380,6 +452,16 @@ func Resolve(ctx context.Context, target string) (Device, error) {
 		return Device{}, fmt.Errorf("no hay dispositivo que coincida con %q", target)
 	}
 	return d, nil
+}
+
+func matchingDLNA(devices []dlna.Device, host string, port int, hasPort bool) (dlna.Device, bool) {
+	for _, discovered := range devices {
+		if !strings.EqualFold(discovered.Host, host) || hasPort && discovered.Port != port {
+			continue
+		}
+		return discovered, true
+	}
+	return dlna.Device{}, false
 }
 
 func splitTarget(target string) (host string, port int, hasPort bool) {

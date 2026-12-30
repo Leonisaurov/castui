@@ -6,6 +6,9 @@ import (
 	"time"
 
 	"github.com/charmbracelet/lipgloss"
+
+	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/remote"
 )
 
 // Physical remote rendering.
@@ -23,8 +26,8 @@ import (
 //   │        ◀  [OK]  ▶              │  D-pad
 //   │           ▼                    │
 //   │ |◀◀  ◀◀ │▶❚❚│ ▶▶  ▶▶|        │  transport (play raised)
-//   │  ■     −    ✕     +     ↺      │  stop / volume / replay
-//   │  VOL  VOL− MUTE VOL+ REPLAY    │  labels under volume row
+//   │  ■     −    ✕     +     ✓      │  stop / volume / unmute
+//   │  STOP VOL− MUTE VOL+ UNMUTE    │  labels under volume row
 //   │  ━━━━━━━●━━━━━━━━━━━━━━━       │  seek track
 //   │  ↑↓←→·enter·p·f/rfc...         │  hints
 //   ╰────────────────────────────────╯
@@ -68,12 +71,22 @@ var (
 )
 
 func (m *Model) remoteView() string {
+	if m.remoteTargetOpen {
+		return titleStyle.Render("mando") + m.remoteTargetView()
+	}
 	tb := m.tab()
 	l := m.beginRemoteLayout(tb)
 	// Shell origin (0,3) in the un-aligned frame; placeInFrame shifts it
 	// by the alignment offset afterwards so hit-testing matches the draw.
 	if l != nil {
-		defer func() { l.placeAt(0, 3); m.remoteLayout.Store(l) }()
+		defer func() {
+			chromeLines := 0
+			if tb != nil && tb.workspace.mode == workspaceRemote {
+				chromeLines = m.workspaceChromeLineCount(tb)
+			}
+			l.placeAt(0, 3+chromeLines)
+			m.remoteLayout.Store(l)
+		}()
 	}
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("mando") + mutedStyle.Render("  mando físico"))
@@ -117,17 +130,27 @@ func (m *Model) remoteView() string {
 	} else {
 		b.WriteString("\n" + footerStyle.Render("tab mover foco · enter/space pulsar · a control completo · ←↑↓→ D-pad"))
 	}
-	b.WriteString("\n" + footerStyle.Render("Up Down Left Right Select Back Home Info Play Pause VolumeUp VolumeDown VolumeMute"))
-	if m.isASCII() {
-		b.WriteString("\n" + footerStyle.Render("t texto - l apps - b emparejar - v transportes - 0-9 digito (si el dispositivo lo soporta)"))
-	} else {
-		b.WriteString("\n" + footerStyle.Render("t texto · l apps · b emparejar · v transportes · 0-9 dígito (si el dispositivo lo soporta)"))
+	if modes := m.remoteModeShortcutsHint(); modes != "" {
+		b.WriteString("\n" + footerStyle.Render(modes))
 	}
+	shortcuts := m.remoteActionShortcutsHint()
+	closeHint := "esc cerrar · clic ratón"
 	if m.isASCII() {
-		b.WriteString("\n" + footerStyle.Render("a completo - p play - f/r - +/- vol - m mute - i info - h home - s stop - esc cerrar - clic raton"))
-	} else {
-		b.WriteString("\n" + footerStyle.Render("a completo · p play · f/r · +/- vol · m mute · i info · h home · s stop · esc cerrar · clic ratón"))
+		closeHint = "esc cerrar - clic raton"
 	}
+	if shortcuts[1] != "" {
+		sep := " · "
+		if m.isASCII() {
+			sep = " - "
+		}
+		closeHint = shortcuts[1] + sep + closeHint
+	}
+	sep := " · "
+	if m.isASCII() {
+		sep = " - "
+	}
+	b.WriteString("\n" + footerStyle.Render("a completo"+sep+shortcuts[0]))
+	b.WriteString("\n" + footerStyle.Render(closeHint))
 	return b.String()
 }
 
@@ -399,7 +422,7 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	if m.isASCII() {
 		volMinus = "VOL-"
 	}
-	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"STOP", volMinus, "MUTE", "VOL+", "REPLAY"}, w)
+	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"STOP", volMinus, "MUTE", "VOL+", "UNMUTE"}, w)
 	// seek bar + volume meter
 	lines[bodyYSeek] = m.seekLineWith(l, tb)
 	lines[bodyYVolume] = m.volumeLine(tb, w)
@@ -546,9 +569,12 @@ func max(a, b int) int {
 	return b
 }
 
-// buttonLabel returns the glyphs-aware face label. The static table in
-// remote.go is unicode; in ASCII mode transport/navigational glyphs map here.
+// buttonLabel returns a configured label when present, otherwise the
+// glyph-aware built-in face label.
 func (m *Model) buttonLabel(b remoteButton) string {
+	if label := m.configuredRemoteButtonLabel(b.id); label != "" {
+		return label
+	}
 	if !m.isASCII() {
 		return b.label
 	}
@@ -584,10 +610,83 @@ func (m *Model) buttonLabel(b remoteButton) string {
 		return "x"
 	case "volplus":
 		return "+"
-	case "replay":
-		return g.replay
+	case "unmute":
+		return g.unmute
 	}
 	return b.label
+}
+
+func (m *Model) remoteActionShortcutsHint() [2]string {
+	type shortcut struct {
+		action string
+		button string
+		label  string
+	}
+	shortcuts := []shortcut{
+		{config.KeyRemotePlay, "playpause", "play/pausa"},
+		{config.KeyRemoteFF, "ff", "avance"},
+		{config.KeyRemoteRewind, "rew", "rebobinar"},
+		{config.KeyRemoteVolUp, "volplus", "vol+"},
+		{config.KeyRemoteVolDown, "volminus", "vol-"},
+		{config.KeyRemoteMute, "mute", "mute"},
+		{config.KeyRemoteInfo, "info", "info"},
+		{config.KeyRemoteHome, "home", "inicio"},
+		{config.KeyRemoteNext, "next", "siguiente"},
+		{config.KeyRemoteStop, "stop", "stop"},
+	}
+	sep := " · "
+	if m.isASCII() {
+		sep = " - "
+	}
+	tb := m.tab()
+	labels := make([]string, 0, len(shortcuts))
+	for _, candidate := range shortcuts {
+		button, ok := buttonByID(candidate.button)
+		if !ok || !m.buttonEnabled(tb, button) {
+			continue
+		}
+		key := m.effectiveKey(candidate.action)
+		if candidate.action == config.KeyRemoteVolUp && key == "+" {
+			key = "+/="
+		}
+		labels = append(labels, key+" "+candidate.label)
+	}
+	if len(labels) == 0 {
+		return [2]string{"sin atajos de acción compatibles", ""}
+	}
+	first := labels
+	second := []string(nil)
+	if len(labels) > 5 {
+		first = labels[:5]
+		second = labels[5:]
+	}
+	return [2]string{strings.Join(first, sep), strings.Join(second, sep)}
+}
+
+func (m *Model) remoteModeShortcutsHint() string {
+	hints := make([]string, 0, 5)
+	if caps := m.liveRemoteCaps(); caps != nil {
+		if caps.Supported(remote.CmdText) {
+			hints = append(hints, "t texto")
+		}
+		if caps.Supported(remote.CmdLaunchApp) {
+			hints = append(hints, "l apps")
+		}
+		if caps.Supported(remote.CmdDigit) {
+			hints = append(hints, "0-9 dígito")
+		}
+	}
+	if m.devicesSvc != nil && m.remoteDeviceID != "" {
+		hints = append(hints, "v transportes", "d destinos")
+	}
+	sep := " · "
+	if m.isASCII() {
+		sep = " - "
+		for i, hint := range hints {
+			hints[i] = strings.ReplaceAll(hint, "í", "i")
+		}
+	}
+	return strings.Join(hints, sep)
 }
 
 // buttonCell renders one button face in a fixed 6-cell slot (transport) or

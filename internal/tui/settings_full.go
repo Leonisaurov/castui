@@ -2,12 +2,14 @@ package tui
 
 import (
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/devicesvc"
 	"github.com/leonisauro/castui/internal/termimage"
 )
 
@@ -37,6 +39,16 @@ var keybindingActions = []string{
 	config.KeyQuit,
 	config.KeyOpenRemote,
 	config.KeyToggleRemote,
+	config.KeyRemoteHome,
+	config.KeyRemotePlay,
+	config.KeyRemoteFF,
+	config.KeyRemoteRewind,
+	config.KeyRemoteVolUp,
+	config.KeyRemoteVolDown,
+	config.KeyRemoteMute,
+	config.KeyRemoteInfo,
+	config.KeyRemoteNext,
+	config.KeyRemoteStop,
 	config.KeyQueue,
 	config.KeyBrowser,
 	config.KeyURL,
@@ -54,6 +66,26 @@ func keybindingLabel(action string) string {
 		return "abrir mando"
 	case config.KeyToggleRemote:
 		return "remoto en línea"
+	case config.KeyRemoteHome:
+		return "mando: inicio"
+	case config.KeyRemotePlay:
+		return "mando: reproducir/pausa"
+	case config.KeyRemoteFF:
+		return "mando: avance rápido"
+	case config.KeyRemoteRewind:
+		return "mando: rebobinar"
+	case config.KeyRemoteVolUp:
+		return "mando: volumen +"
+	case config.KeyRemoteVolDown:
+		return "mando: volumen -"
+	case config.KeyRemoteMute:
+		return "mando: silencio"
+	case config.KeyRemoteInfo:
+		return "mando: información"
+	case config.KeyRemoteNext:
+		return "mando: siguiente"
+	case config.KeyRemoteStop:
+		return "mando: detener"
 	case config.KeyQueue:
 		return "cola"
 	case config.KeyBrowser:
@@ -75,11 +107,7 @@ func keybindingLabel(action string) string {
 var imageBackends = []string{"auto", "none", "unicode", "sixel", "kitty"}
 
 func (m *Model) currentImageBackend() string {
-	b := m.cfgAppearance.ImageBackend
-	if b == "" {
-		return "auto"
-	}
-	return b
+	return config.NormalizeImageBackend(m.cfgAppearance.ImageBackend)
 }
 
 func cycleImageBackend(cur string, delta int) string {
@@ -198,11 +226,24 @@ func (m *Model) fullSettingsRemoveDevice() {
 		return
 	}
 	id := m.cfgDevices[m.fullSettingsIdx].ID
+	cleanupPending := false
+	if m.devicesSvc != nil {
+		if err := m.devicesSvc.ForgetDevice(id); err != nil {
+			if err == devicesvc.ErrCredentialCleanupPending {
+				cleanupPending = true
+			} else {
+				m.fullSettingsErr = "no se pudo borrar de forma segura: " + err.Error()
+				return
+			}
+		}
+	}
 	m.forgetDevice(id)
 	m.fullSettingsMsg = "dispositivo eliminado: " + id
 	m.saveConfig()
 	if m.fullSettingsErr != "" {
 		m.fullSettingsMsg = ""
+	} else if cleanupPending {
+		m.fullSettingsMsg = "dispositivo eliminado; borrado de credenciales pendiente"
 	}
 	m.clampFullSettingsIdx()
 }
@@ -213,6 +254,10 @@ func (m *Model) applyKeybinding(action, key string) {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		m.fullSettingsErr = "tecla vacía: no se cambió nada"
+		return
+	}
+	if isRemoteShortcutAction(action) && reservedRemoteShortcut(key) {
+		m.fullSettingsErr = "tecla reservada por la navegación del mando"
 		return
 	}
 	if key == "ctrl+c" {
@@ -237,6 +282,29 @@ func (m *Model) applyKeybinding(action, key string) {
 	m.saveConfig()
 	if m.fullSettingsErr != "" {
 		m.fullSettingsMsg = ""
+	}
+}
+
+func isRemoteShortcutAction(action string) bool {
+	switch action {
+	case config.KeyRemoteHome, config.KeyRemotePlay, config.KeyRemoteFF,
+		config.KeyRemoteRewind, config.KeyRemoteVolUp, config.KeyRemoteVolDown,
+		config.KeyRemoteMute, config.KeyRemoteInfo, config.KeyRemoteNext, config.KeyRemoteStop:
+		return true
+	default:
+		return false
+	}
+}
+
+func reservedRemoteShortcut(key string) bool {
+	switch key {
+	case "a", "b", "d", "esc", "k", "l", "t", "v", "tab", "shift+tab",
+		"ctrl+left", "ctrl+up", "ctrl+right", "ctrl+down",
+		"ctrl+u", "up", "down", "left", "right", "enter", "backspace",
+		"0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		return true
+	default:
+		return false
 	}
 }
 
@@ -341,9 +409,9 @@ func (m *Model) fullSettingsRows(inner int) []string {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
 		rows = append(rows, m.fullSettingsRow(true, "backend de imágenes", m.currentImageBackend(), inner))
-		det := termimage.Detect()
-		rows = append(rows, mutedStyle.Render(m.truncate(fmt.Sprintf("detectado en esta terminal: %s (%s)", det.Backend, det.Source), inner)))
-		rows = append(rows, mutedStyle.Render(m.truncate("preferencia guardada en state.json; el render de imágenes aún no está implementado", inner)))
+		active := termimage.Resolve(m.currentImageBackend(), m.graphicsCaps)
+		rows = append(rows, mutedStyle.Render(m.truncate(fmt.Sprintf("modo efectivo: %s (%s)", active, m.graphicsCaps.Source), inner)))
+		rows = append(rows, mutedStyle.Render(m.truncate("carátula local o sidecar; sin consultas al terminal ni a la red", inner)))
 	case fullTabKeybindings:
 		for i, action := range keybindingActions {
 			val := m.effectiveKey(action)
@@ -365,6 +433,10 @@ func (m *Model) fullSettingsRows(inner int) []string {
 				if meta == "" {
 					meta = d.ID
 				}
+				if meta != "" {
+					meta += " · "
+				}
+				meta += m.registeredDeviceStatus(d.ID)
 				rows = append(rows, m.fullSettingsRow(i == m.fullSettingsIdx, label, meta, inner))
 			}
 		}
@@ -385,12 +457,31 @@ func (m *Model) fullSettingsRows(inner int) []string {
 	return rows
 }
 
+func (m *Model) registeredDeviceStatus(id string) string {
+	if m.scanning || m.deviceScanning {
+		if m.deviceIdentitySeen(id, true) {
+			return "visto en esta búsqueda"
+		}
+		return "comprobando"
+	}
+	if m.deviceIdentitySeen(id, false) {
+		return "visto en esta sesión"
+	}
+	return "no visto; disponibilidad desconocida"
+}
+
 func (m *Model) fullSettingsHint() string {
 	if m.fullSettingsCapture {
 		if m.isASCII() {
 			return "pulsa una tecla para " + keybindingLabel(m.fullSettingsAction) + " - esc cancela"
 		}
 		return "pulsa una tecla para " + keybindingLabel(m.fullSettingsAction) + " · esc cancela"
+	}
+	if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceSettings {
+		if m.isASCII() {
+			return "up/down mover - left/right/enter cambiar - tab pestana - esc volver a Cast"
+		}
+		return "↑/↓ mover · ←/→/enter cambiar · tab pestaña · esc volver a Cast"
 	}
 	if m.isASCII() {
 		return "up/down mover - left/right/enter cambiar - tab pestana - esc cerrar"
@@ -416,7 +507,11 @@ func (m *Model) fullSettingsView() string {
 		}
 	}
 	b.WriteString(m.truncate(strings.Join(parts, "  "), cardW) + "\n")
-	b.WriteString(mutedStyle.Render(m.truncate("configuración v2 · los cambios se guardan al instante", cardW)) + "\n\n")
+	scope := "configuración v2 · los cambios se guardan al instante"
+	if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceSettings {
+		scope = "preferencias de aplicación · compartidas entre espacios de dispositivo"
+	}
+	b.WriteString(mutedStyle.Render(m.truncate(scope, cardW)) + "\n\n")
 
 	rows := m.fullSettingsRows(inner)
 	b.WriteString(m.panelStyle(false).Width(cardW).Render(strings.Join(rows, "\n")) + "\n")
@@ -430,7 +525,12 @@ func (m *Model) fullSettingsView() string {
 	if m.fullSettingsCapture {
 		b.WriteString(infoStyle.Render(m.truncate(m.fullSettingsHint(), cardW)) + "\n")
 	}
-	b.WriteString(mutedStyle.Render(m.truncate(config.Path()+" · se guarda solo", cardW)) + "\n")
+	configPath := config.Path()
+	configHint := configPath + " · se guarda solo"
+	if lipgloss.Width(configHint) > cardW {
+		configHint = filepath.Join("…", filepath.Base(configPath)) + " · se guarda solo"
+	}
+	b.WriteString(mutedStyle.Render(m.truncate(configHint, cardW)) + "\n")
 	b.WriteString(footerStyle.Render(m.truncate(m.fullSettingsHint(), cardW)))
 	return b.String()
 }

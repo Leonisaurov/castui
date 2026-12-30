@@ -184,7 +184,7 @@ func TestSendMappingAndUnsupported(t *testing.T) {
 	_ = creds.Put("lg-ssap:test", protocol, "K1")
 	_, d, sess := connectFixture(t, creds, nil)
 	caps := sess.Caps()
-	for _, cmd := range []remote.Command{remote.CmdVolUp, remote.CmdVolDown, remote.CmdMute, remote.CmdPowerOff, remote.CmdLaunchApp} {
+	for _, cmd := range []remote.Command{remote.CmdVolUp, remote.CmdVolDown, remote.CmdMute, remote.CmdUnmute, remote.CmdPowerOff, remote.CmdLaunchApp} {
 		if !caps.Supported(cmd) {
 			t.Errorf("caps missing %s", cmd)
 		}
@@ -207,6 +207,14 @@ func TestSendMappingAndUnsupported(t *testing.T) {
 	w = d.transport().lastWrite()
 	if w["uri"] != "ssap://system/launcher/launch" {
 		t.Fatalf("launch write = %v", w)
+	}
+	if err := sess.Send(context.Background(), remote.CmdUnmute, ""); err != nil {
+		t.Fatal(err)
+	}
+	w = d.transport().lastWrite()
+	payload, ok := w["payload"].(map[string]any)
+	if w["uri"] != "ssap://audio/setMute" || !ok || payload["mute"] != false {
+		t.Fatalf("unmute write = %v", w)
 	}
 	if err := sess.Send(context.Background(), remote.CmdUp, ""); !errors.Is(err, remote.ErrUnsupported) {
 		t.Fatalf("up err = %v", err)

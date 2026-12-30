@@ -10,8 +10,8 @@ transport sequence, not proof of CastUI playback or a guarantee for other TVs.
 - Target: Samsung `UN40N5200`, Tizen, advertised as model `18_KANTS_FHD`.
 - The user confirmed that the selected sample media video appeared on the TV.
 - UPnP `AVTransport` changed from `TRANSITIONING` to `PLAYING`; `RelTime`
-  advanced on repeated polls, and `GetMediaInfo` returned the exact media URL
-  and a duration of `[approximate time]`.
+  advanced on repeated polls, and `GetMediaInfo` returned the media URL and a
+  duration of about 61 minutes.
 - The TV requested the media with `HEAD`, `GET 200`, and `GET 206` (byte range).
   The server returned the declared content length and correct range metadata.
 - A later TCP snapshot showed about 48.7 MB acknowledged and a delivery-rate
@@ -19,15 +19,15 @@ transport sequence, not proof of CastUI playback or a guarantee for other TVs.
   The renderer remained `PLAYING` through the sampled interval; this was not a
   full-length, one-hour soak test.
 - The audio stream is AAC-LC stereo at 48 kHz. Read-only
-  `RenderingControl` queries reported volume [not recorded] and mute [not recorded]; those values
-  do not prove audible output. The user's confirmation covered the picture,
-  not a separate audio check.
+  `RenderingControl` queries were performed; their values are withheld and do
+  not prove audible output. The user's confirmation covered the picture, not
+  a separate audio check.
 - No settings were changed, no pairing was initiated, and no unrelated media
   was sent.
 
 ## Media compatibility assessment
 
-The selected MP4 was [approximate media size] bytes and contained H.264/AVC Main, Level
+The selected MP4 was approximately 1.3 GB and contained H.264/AVC Main, Level
 4.0 video at 1920×874 and about 23.976 fps, plus AAC-LC stereo audio at 48 kHz.
 It had no subtitle track. Its overall average bitrate was about 2.86 Mbit/s.
 
@@ -102,44 +102,43 @@ as broken-pipe/reset events, while subsequent transport polls continued to
 advance. Do not classify such a close as a failed stream without correlating
 it with transport state and later requests.
 
-## Subsequent operational observation: second episode
+## Subsequent operational observation
 
-This is later remote telemetry for `sample item`, not a second
-independent confirmation of decoded picture or audible sound on the panel.
+This is later telemetry for a separate sample item; it does not independently
+confirm decoded picture or audible sound on the panel.
 
-- The media resource was served from Linux host `192.0.2.55` to the renderer
-  at `192.0.2.21`. The resource URL used an ephemeral port and opaque token;
-  neither is a stable endpoint to persist. The DIDL-Lite sent for this MP4
-  declared size `[approximate media size]`, duration `[approximate time]`, resolution
-  `1920x874`, and `bitrate="[approximate bit/s]"`. These are the supplied resource
-  metadata, not a fresh independent codec inspection in this handoff.
+- The media resource was served from documentation-range endpoints. The
+  resource URL used an ephemeral port and opaque token; neither is a stable
+  endpoint to persist. The DIDL-Lite sent for this MP4 declared size around
+  1.6 GB, duration about 63 minutes, resolution `1920x874`, and an approximate
+  bit/s-scale bitrate. These are supplied resource metadata, not a fresh
+  independent codec inspection in this handoff.
 - During repeated status queries the renderer reported `TRANSITIONING`, status
-  `OK`, speed `1`, and a position stuck at `[approximate time]` of `[approximate time]`.
-  `GetCurrentTransportActions` reported only `Stop`. A `Seek` using
-  `REL_TIME=00:00:00` failed with HTTP 500 / UPnP error `701` (`Transition not
-  available`); `Stop` succeeded and the renderer then reported `STOPPED`, with
-  only `Play` available.
-- After a new `SetAVTransportURI`, the renderer reported `PLAYING` at
-  `[approximate time]` after five seconds, with `Pause` and `Stop` available. The
-  operator script did not send `Play` because it was not in the advertised
-  action list. A later ten-second sample advanced from `[approximate time]` to
-  `[approximate time]`. This supports that the renderer recovered into an advancing
-  state in this sequence; it does not prove that `SetAVTransportURI` generally
-  auto-starts media or that the panel decoded it correctly.
-- At the recorded systemd snapshot,
-  `independent-streaming.service` was active/running with zero restarts.
-  This confirms the separate user service was alive at that point, not that it
-  had completed a full-episode soak test or survives logout/suspend. The host
-  log also contained client resets and zero-byte `HEAD`/`GET` requests; one TCP
-  snapshot showed about 3.94 MB queued to the peer while the UPnP position was
-  advancing. These observations alone do not prove buffering or a server
-  failure.
-- The DIDL `bitrate` value is a metadata caveat: `3,413,546` matches a bit/s
+  `OK`, speed `1`, and a position stalled near the first minute of an
+  approximately 63-minute item. `GetCurrentTransportActions` reported only
+  `Stop`. A `Seek` using `REL_TIME=00:00:00` failed with HTTP 500 / UPnP error
+  `701` (`Transition not available`); `Stop` succeeded and the renderer then
+  reported `STOPPED`, with only `Play` available.
+- After a new `SetAVTransportURI`, the renderer reported `PLAYING` near the
+  start after five seconds, with `Pause` and `Stop` available. The operator
+  script did not send `Play` because it was not in the advertised action list.
+  A later ten-second sample advanced from about 8 to 18 seconds. This supports
+  that the renderer recovered into an advancing state in this sequence; it
+  does not prove that `SetAVTransportURI` generally auto-starts media or that
+  the panel decoded it correctly.
+- At the recorded systemd snapshot, an independent streaming service was
+  active/running with zero restarts. This confirms that the separate user
+  service was alive at that point, not that it completed a full-episode soak
+  test or survives logout/suspend. The host log also contained client resets
+  and zero-byte `HEAD`/`GET` requests; one TCP snapshot showed about 3.94 MB
+  queued to the peer while the UPnP position was advancing. These observations
+  alone do not prove buffering or a server failure.
+- A DIDL-Lite `bitrate` value was approximately 3.4 Mbit/s, which is on a bit/s
   scale derived from the declared file size and duration, while CastUI's
-  `streaming.Media.Bitrate` contract describes bytes per second for DIDL-Lite.
-  Playback continued, but the TV may ignore that attribute; acceptance does
-  not validate its units. Before relying on it, ensure the producer converts
-  bit/s to bytes/s (or omits the optional attribute when unknown).
+  `streaming.Media.Bitrate` contract describes bytes per second. Playback
+  continued, but the TV may ignore that attribute; acceptance does not
+  validate its units. Before relying on it, ensure the producer converts bit/s
+  to bytes/s (or omits the optional attribute when unknown).
 
 ### Implications for CastUI's current DLNA adapter
 
@@ -167,9 +166,9 @@ action availability still require the authorized procedure below.
 The observed bitrate discrepancy belongs to the independent producer, not
 CastUI's local-file metadata path. `streaming.Media.Bitrate` is bytes per
 second; the TUI derives it from file size divided by duration, and the DIDL-Lite
-writer serializes that value without changing units. The reported
-`3,413,546` therefore remains unverified producer metadata and must not be
-treated as proof that the TV validates or uses the attribute.
+writer serializes that value without changing units. The reported bitrate
+therefore remains unverified producer metadata and must not be treated as
+proof that the TV validates or uses the attribute.
 
 The external systemd user unit was an operational recovery mechanism for that
 independent session. CastUI manages its own server and renderer session and

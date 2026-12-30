@@ -137,8 +137,8 @@ type PhysicalDevice struct {
 	// IdentityKind records how ID was derived (see IdentityKind). Empty is
 	// derived from the ID string by IDKindOf.
 	IdentityKind IdentityKind `json:"identity_kind,omitempty"`
-	// HardwareID is a protocol-independent persistent identifier when a
-	// protocol actually provided one (e.g. MAC). Empty in most cases today.
+	// HardwareID is a protocol-independent persistent identifier when matching
+	// protocols actually expose the same value (e.g. MAC or UPnP UUID).
 	HardwareID string `json:"hardware_id,omitempty"`
 }
 
@@ -534,6 +534,7 @@ func FromDLNADevice(name, manufacturer, model, udn, host string, port int, locat
 		DisplayName:  name,
 		Manufacturer: manufacturer,
 		Model:        model,
+		HardwareID:   upnpHardwareID(udn),
 		Type:         TypeTelevision,
 		Capabilities: []EndpointCapability{{
 			Protocol: dlna.Protocol, Kind: CapStreaming,
@@ -541,6 +542,21 @@ func FromDLNADevice(name, manufacturer, model, udn, host string, port int, locat
 			Metadata: metadata,
 		}},
 	}
+}
+
+func upnpHardwareID(value string) string {
+	value = strings.TrimSpace(value)
+	if separator := strings.Index(value, "::"); separator >= 0 {
+		value = value[:separator]
+	}
+	if len(value) < len("uuid:") || !strings.EqualFold(value[:len("uuid:")], "uuid:") {
+		return ""
+	}
+	value = strings.TrimSpace(value[len("uuid:"):])
+	if value == "" {
+		return ""
+	}
+	return "upnp-uuid:" + strings.ToLower(value)
 }
 
 // FromRokuDevice builds a physical device from a Roku discovery result.
@@ -591,7 +607,8 @@ func (p PhysicalDevice) Validate() error {
 // them, opens sessions, or decides identity/reconciliation — that is
 // devicesvc's job (Register / RegisterObservation). Sources are run
 // concurrently; partial failure is reported per source so one broken
-// mechanism cannot invalidate the others (see CollectSources).
+// mechanism cannot invalidate the others (see CollectSources and
+// CollectSourcesProgress).
 type DiscoverySource interface {
 	// Name identifies the mechanism (e.g. "cast-mdns", "roku-ssdp+sweep")
 	// for provenance and error reporting. It is not identity evidence.
@@ -637,27 +654,60 @@ func CollectSources(ctx context.Context, sources []DiscoverySource) []SourceResu
 		wg.Add(1)
 		go func(slot int, s DiscoverySource) {
 			defer wg.Done()
-			name := s.Name()
-			devs, err := s.Discover(ctx)
-			res := SourceResult{Source: name, Err: err}
-			if err == nil {
-				now := time.Now()
-				for _, d := range devs {
-					obs := Observation{Source: name, Device: d, ObservedAt: now}
-					// Stamp per-capability freshness so endpoint expiry
-					// (devicesvc.ExpireEndpointsOlderThan) is meaningful
-					// even before the first merge.
-					for j := range obs.Device.Capabilities {
-						if obs.Device.Capabilities[j].ObservedAt.IsZero() {
-							obs.Device.Capabilities[j].ObservedAt = now
-						}
-					}
-					res.Observations = append(res.Observations, obs)
-				}
-			}
-			results[slot] = res
+			results[slot] = discoverSourceResult(ctx, s)
 		}(i, src)
 	}
 	wg.Wait()
 	return results
+}
+
+// CollectSourcesProgress runs the same bounded source set as CollectSources,
+// but reports each source as soon as it finishes instead of waiting for the
+// slowest protocol. At most one goroutine per registered source is started.
+func CollectSourcesProgress(ctx context.Context, sources []DiscoverySource, onResult func(SourceResult)) {
+	if len(sources) == 0 {
+		return
+	}
+	results := make(chan SourceResult, len(sources))
+	for _, src := range sources {
+		go func(s DiscoverySource) {
+			results <- discoverSourceResult(ctx, s)
+		}(src)
+	}
+	for range sources {
+		select {
+		case result := <-results:
+			if onResult != nil {
+				onResult(result)
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
+}
+
+func discoverSourceResult(ctx context.Context, src DiscoverySource) SourceResult {
+	if src == nil {
+		return SourceResult{Err: fmt.Errorf("fuente de descubrimiento nula")}
+	}
+	name := src.Name()
+	devs, err := src.Discover(ctx)
+	res := SourceResult{Source: name, Err: err}
+	if err != nil {
+		return res
+	}
+	now := time.Now()
+	for _, d := range devs {
+		obs := Observation{Source: name, Device: d, ObservedAt: now}
+		// Stamp per-capability freshness so endpoint expiry
+		// (devicesvc.ExpireEndpointsOlderThan) is meaningful
+		// even before the first merge.
+		for j := range obs.Device.Capabilities {
+			if obs.Device.Capabilities[j].ObservedAt.IsZero() {
+				obs.Device.Capabilities[j].ObservedAt = now
+			}
+		}
+		res.Observations = append(res.Observations, obs)
+	}
+	return res
 }

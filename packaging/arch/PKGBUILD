@@ -1,0 +1,39 @@
+pkgname=castui
+: "${CASTUI_PACKAGE_VERSION:?Set CASTUI_PACKAGE_VERSION to a validated packaging/version.sh result}"
+: "${CASTUI_SOURCE_COMMIT:?Set CASTUI_SOURCE_COMMIT to the full source commit SHA}"
+: "${SOURCE_DATE_EPOCH:?Set SOURCE_DATE_EPOCH to the source commit timestamp}"
+[[ "$CASTUI_PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ || "$CASTUI_PACKAGE_VERSION" =~ ^0\.0\.0\.r[0-9]{8}\.g[0-9a-f]{12}$ ]] || exit 2
+[[ "$CASTUI_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 2
+[[ "$SOURCE_DATE_EPOCH" =~ ^[0-9]+$ ]] || exit 2
+pkgver="$CASTUI_PACKAGE_VERSION"
+pkgrel=1
+pkgdesc='Terminal multimedia streaming and television remote control'
+arch=('x86_64')
+url='https://github.com/Leonisaurov/castui'
+license=('MIT')
+depends=()
+makedepends=('go' 'git')
+optdepends=(
+	'ffmpeg: optional media probing through ffprobe'
+	'yt-dlp: optional resolution of supported media URLs'
+	'libsecret: optional Secret Service command-line helper'
+	'glib2: optional gdbus helper for credential enumeration'
+	'android-tools: optional ADB remote control for Android TV'
+)
+source=("castui::git+${CASTUI_SOURCE_URL:-https://github.com/Leonisaurov/castui.git}#commit=${CASTUI_SOURCE_COMMIT}")
+sha256sums=('SKIP')
+
+build() {
+	cd "$srcdir/castui"
+	CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
+		-ldflags "-s -w -X main.version=$pkgver -X main.commit=${CASTUI_SOURCE_COMMIT:0:12}" \
+		-o castui ./cmd/castui
+}
+
+package() {
+	cd "$srcdir/castui"
+	install -Dm755 castui "$pkgdir/usr/bin/castui"
+	install -Dm644 README.md "$pkgdir/usr/share/doc/castui/README.md"
+	install -Dm644 docs/DISTRIBUTION.md "$pkgdir/usr/share/doc/castui/DISTRIBUTION.md"
+	install -Dm644 LICENSE "$pkgdir/usr/share/licenses/castui/LICENSE"
+}

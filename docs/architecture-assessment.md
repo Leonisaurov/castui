@@ -133,3 +133,13 @@ lock discipline (snapshots under lock, no session calls under lock in
 - **Roku text/app/power UI**: adapter gains power keys only where a
   mapping exists today; text input and app launch need TUI surfaces first.
 - **Bubble Tea v2 migration**: unchanged recommendation (separate phase).
+
+## Current identity status (2026-12-28)
+
+The Phase I assessment and its unresolved-decision bullets above are historical
+findings from their recorded source snapshot, not current capability claims.
+Current production code publishes hardware identity from Android TV Remote v2
+(`bt`), DLNA UDN and LG SSAP UPnP UUID, while Cast/Roku use protocol-scoped IDs
+and Android TV ADB mDNS remains provisional. Current behavior and the remaining
+confirmed-association limitation are described in `docs/architecture.md` and
+the Phase XXI sections of the product matrix/checkpoint.

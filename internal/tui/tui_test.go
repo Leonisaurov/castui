@@ -20,6 +20,7 @@ import (
 	"github.com/leonisauro/castui/internal/probe"
 	"github.com/leonisauro/castui/internal/queue"
 	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/streaming"
 )
 
 // fakeRemoteSession is an in-memory remote.Session double for tests of the
@@ -153,6 +154,13 @@ type fakeSession struct {
 	closed    bool
 }
 
+type ownershipTestSession struct {
+	*fakeSession
+	owned bool
+}
+
+func (s *ownershipTestSession) OwnsPlayback() bool { return s.owned }
+
 func newFakeSession() *fakeSession {
 	return &fakeSession{events: make(chan cast.Event, 8)}
 }
@@ -209,6 +217,13 @@ func (f *fakeSession) Close() error {
 	return nil
 }
 
+type limitedPlaybackSession struct {
+	*fakeSession
+	caps streaming.Capabilities
+}
+
+func (s *limitedPlaybackSession) Capabilities() streaming.Capabilities { return s.caps }
+
 type fakeMedia struct {
 	mu       sync.Mutex
 	setFiles []string
@@ -258,6 +273,14 @@ func keyMsgCtrl(x rune) tea.KeyMsg {
 		kt = tea.KeyCtrlU
 	case 'l':
 		kt = tea.KeyCtrlL
+	case 'a':
+		kt = tea.KeyCtrlA
+	case 'b':
+		kt = tea.KeyCtrlB
+	case 'e':
+		kt = tea.KeyCtrlE
+	case 'x':
+		kt = tea.KeyCtrlX
 	default:
 		panic("keyMsgCtrl: unsupported letter")
 	}
@@ -281,8 +304,18 @@ func key(k string) tea.KeyMsg {
 		return tea.KeyMsg{Type: tea.KeyLeft}
 	case "right":
 		return tea.KeyMsg{Type: tea.KeyRight}
+	case "alt+left":
+		return tea.KeyMsg{Type: tea.KeyLeft, Alt: true}
+	case "alt+right":
+		return tea.KeyMsg{Type: tea.KeyRight, Alt: true}
 	case "enter":
 		return tea.KeyMsg{Type: tea.KeyEnter}
+	case "f1":
+		return tea.KeyMsg{Type: tea.KeyF1}
+	case "f2":
+		return tea.KeyMsg{Type: tea.KeyF2}
+	case "f3":
+		return tea.KeyMsg{Type: tea.KeyF3}
 	case "esc":
 		return tea.KeyMsg{Type: tea.KeyEsc}
 	case "ctrl+c":
@@ -310,6 +343,23 @@ func runCmd(t *testing.T, cmd tea.Cmd) {
 		for _, c := range batch {
 			runCmd(t, c)
 		}
+	}
+}
+
+func runCmdUpdate(t *testing.T, m *Model, cmd tea.Cmd) {
+	t.Helper()
+	if cmd == nil {
+		return
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, child := range batch {
+			runCmdUpdate(t, m, child)
+		}
+		return
+	}
+	if msg != nil {
+		runCmdUpdate(t, m, update(t, m, msg))
 	}
 }
 
@@ -429,6 +479,89 @@ func TestStopClearsMedia(t *testing.T) {
 	}
 	if m.tab().state.PlayerState != "IDLE" {
 		t.Fatalf("state = %q, want IDLE", m.tab().state.PlayerState)
+	}
+}
+
+func TestPlayerControlsRespectReportedCapabilities(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	limited := &limitedPlaybackSession{fakeSession: sess, caps: streaming.Capabilities{Play: true}}
+	tb.session = limited
+	tb.state = cast.State{PlayerState: "PLAYING"}
+	tb.mediaURL = "http://127.0.0.1:9000/movie.mp4"
+	tb.mediaTitle = "Movie"
+
+	if got := capabilitiesFor(tb); got.Seek {
+		t.Fatal("Seek was advertised even though the transport did not report it")
+	}
+	line := m.transportLine(tb, m.glyphs(), 100)
+	if strings.Contains(line, "10") || strings.Contains(line, "s]") {
+		t.Fatalf("unsupported seek/stop controls were rendered: %q", line)
+	}
+	hint := m.transportHint(tb)
+	if strings.Contains(hint, "+10s") || strings.Contains(hint, "pausa:") || strings.Contains(hint, "stop:") {
+		t.Fatalf("unsupported playback shortcuts were advertised: %q", hint)
+	}
+	m.mainSeek = &mainSeekGeom{lineY: 3, barX0: 0, barX1: 10}
+	_, mouseCmd := m.handleMainSeekMouse(tea.MouseMsg{X: 5, Y: 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	if mouseCmd != nil {
+		t.Fatal("mouse seek dispatched for a transport without seek support")
+	}
+
+	runCmd(t, update(t, m, key("left")))
+	runCmd(t, update(t, m, key(" ")))
+	runCmd(t, update(t, m, key("s")))
+	if sess.has("Seek") || sess.has("Pause") || sess.has("Stop") {
+		t.Fatalf("an unsupported playback operation was sent: %v", sess.calls)
+	}
+	if m.notice == "" {
+		t.Fatal("unsupported playback shortcuts should explain why no operation was sent")
+	}
+}
+
+func TestExternalPlaybackDisplaysReportedMediaTitle(t *testing.T) {
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.state = cast.State{PlayerState: "PLAYING", MediaTitle: "External Movie"}
+	m.noteExternal(tb)
+	if tb.mediaTitle != "External Movie" || tb.mediaURL != "" {
+		t.Fatalf("external media presentation = title %q, URL %q", tb.mediaTitle, tb.mediaURL)
+	}
+	if got := m.playbackHeader(tb); got != "REPRODUCCIÓN EXTERNA" {
+		t.Fatalf("external playback header = %q", got)
+	}
+
+	tb.state = cast.State{PlayerState: "IDLE"}
+	m.noteExternal(tb)
+	if tb.mediaTitle != "" {
+		t.Fatalf("stale external title remained after playback ended: %q", tb.mediaTitle)
+	}
+	if got := m.playbackHeader(tb); got != "REPRODUCIENDO" {
+		t.Fatalf("idle playback header = %q", got)
+	}
+}
+
+func TestInconclusiveDLNAStatusKeepsMediaAndShowsSessionError(t *testing.T) {
+	m, session := newTestModel(t)
+	tb := m.tab()
+	owned := &ownershipTestSession{fakeSession: session, owned: true}
+	tb.session = owned
+	tb.mediaTitle = "Pending DLNA movie"
+	tb.mediaURL = "http://127.0.0.1:9000/movie.mp4"
+	tb.filePath = "/media/movie.mp4"
+	errorMessage := "Inicio DLNA no confirmado tras 30 segundos"
+	state := cast.State{PlayerState: "IDLE", IdleReason: "START_TIMEOUT", ErrorMessage: errorMessage}
+	m.handleCastEvent(tb, cast.Event{Type: cast.EventStatus, State: state})
+	if tb.mediaURL == "" || tb.filePath != "/media/movie.mp4" {
+		t.Fatalf("inconclusive startup cleared owned media: URL=%q path=%q", tb.mediaURL, tb.filePath)
+	}
+	if view := m.View(); !strings.Contains(view, errorMessage) {
+		t.Fatalf("matching device player does not show DLNA startup error:\n%s", view)
+	}
+	owned.owned = false
+	m.handleCastEvent(tb, cast.Event{Type: cast.EventStatus, State: cast.State{PlayerState: "IDLE", IdleReason: "CANCELLED"}})
+	if tb.mediaURL != "" || tb.filePath != "" {
+		t.Fatalf("lost session ownership retained media: URL=%q path=%q", tb.mediaURL, tb.filePath)
 	}
 }
 

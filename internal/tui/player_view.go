@@ -64,6 +64,9 @@ func (m *Model) handleMainSeekMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if tb == nil || m.mainSeek == nil {
 		return m, nil
 	}
+	if !capabilitiesFor(tb).Seek {
+		return m, nil
+	}
 	if msg.Y != m.mainSeek.lineY {
 		return m, nil
 	}
@@ -170,7 +173,7 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 		title = "(sin medio cargado)"
 	}
 	// Header line: label left, state badge right.
-	head := labelStyle.Render("REPRODUCIENDO")
+	head := labelStyle.Render(m.playbackHeader(tb))
 	badge := m.badge(tb)
 	headLine := head
 	if gap := innerW - lipgloss.Width(headLine) - lipgloss.Width(badge); gap > 1 {
@@ -184,8 +187,9 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	}
 	var tile string
 	if tileW > 0 {
-		tile = m.coverTile(kind)
+		tile = m.artworkTile(tb, kind, 8, 4)
 	} else {
+		m.pendingGraphics += m.artworkDisplay.Hide()
 		tile = ""
 	}
 
@@ -244,10 +248,14 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 		tc = append(tc, tline)
 	}
 
-	// Stored for mouse seek: filled in by caller (needs frame line).
-	// Geometry is relative to the text column start; the caller adds the
-	// panel border/padding and tile offset (recorded in borderOffX).
-	m.pendingSeek = &mainSeekGeom{barX0: 0, barX1: barW - 1, borderOffX: tileW}
+	// The bar remains informative for every transport, but only seek-capable
+	// sessions register mouse interaction geometry.
+	m.pendingSeek = nil
+	if capabilitiesFor(tb).Seek {
+		// Geometry is relative to the text column start; the caller adds the
+		// panel border/padding and tile offset (recorded in borderOffX).
+		m.pendingSeek = &mainSeekGeom{barX0: 0, barX1: barW - 1, borderOffX: tileW}
+	}
 
 	// Next-up / queue line
 	if qline := m.nextUpLine(tb); qline != "" {
@@ -261,6 +269,9 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 		body = strings.Join(tc, "\n")
 	}
 	lines := []string{headLine, body}
+	if tb.state.ErrorMessage != "" {
+		lines = append(lines, errorStyle.Render("! "+tb.state.ErrorMessage))
+	}
 	if warn := tb.probeInfo.Warning(); warn != "" {
 		lines = append(lines, warnStyle.Render("! "+warn))
 	}
@@ -285,37 +296,46 @@ func (m *Model) playerSubline(tb *tab) string {
 }
 
 func (m *Model) transportLine(tb *tab, g glyphs, textW int) string {
-	// state-aware main action
-	pp := g.play + g.pause
+	caps := capabilitiesFor(tb)
+	var full, compact []string
+	if caps.Seek {
+		full = append(full, "["+g.rew+" -10s]")
+		compact = append(compact, "["+g.rew+" 10]")
+	}
 	switch tb.state.PlayerState {
 	case "PLAYING":
-		pp = g.pause
+		if caps.Pause {
+			full = append(full, "["+g.pause+" espacio]")
+			compact = append(compact, "["+g.pause+"]")
+		}
 	case "PAUSED":
-		pp = g.play
+		if caps.Play {
+			full = append(full, "["+g.play+" espacio]")
+			compact = append(compact, "["+g.play+"]")
+		}
+	default:
+		if caps.Play {
+			full = append(full, "["+g.play+" espacio]")
+			compact = append(compact, "["+g.play+"]")
+		}
 	}
-	key := func(s string) string { return "[" + s + "]" }
+	if caps.Seek {
+		full = append(full, "["+g.fwd+" +10s]")
+		compact = append(compact, "["+g.fwd+" 10]")
+	}
 	// Full labels when they fit whole; compact glyph-only form otherwise.
 	// Wrapping/clipping a fixed button row mid-button reads as broken,
 	// so the form is chosen by the available text width (keys remain in
 	// the footer).
-	full := []string{
-		key(g.rew + " -10s"),
-		key(pp + " espacio"),
-		key(g.fwd + " +10s"),
+	if caps.Stop && tb.ownsActiveMedia() {
+		full = append(full, "["+g.stop+" s]")
+		compact = append(compact, "["+g.stop+"]")
 	}
-	if tb.ownsActiveMedia() {
-		full = append(full, key(g.stop+" s"))
+	if len(full) == 0 {
+		return mutedStyle.Render("sin controles de reproducción disponibles")
 	}
 	if joined := strings.Join(full, " "); lipgloss.Width(joined) <= textW {
 		return joined
-	}
-	compact := []string{
-		key(g.rew + " 10"),
-		key(pp),
-		key(g.fwd + " 10"),
-	}
-	if tb.ownsActiveMedia() {
-		compact = append(compact, key(g.stop))
 	}
 	return strings.Join(compact, " ")
 }

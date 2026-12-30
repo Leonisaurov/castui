@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'work/**']
+    paths-ignore: ['*.md', '**/*.md', '.junie/**']
+  pull_request:
+    paths-ignore: ['*.md', '**/*.md', '.junie/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: Formatting and static validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Check formatting
+        run: |
+          set -euo pipefail
+          mapfile -t files < <(git ls-files '*.go')
+          if ((${#files[@]})); then
+            diff="$(gofmt -d "${files[@]}")"
+            if [[ -n "$diff" ]]; then
+              printf '%s\n' "$diff"
+              exit 1
+            fi
+          fi
+
+      - name: Vet all packages
+        run: go vet ./...
+
+  unit-tests:
+    name: Go test suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Run all tests
+        env:
+          # Keep CI isolated from any host Secret Service; the integration test self-skips when unavailable.
+          DBUS_SESSION_BUS_ADDRESS: unix:path=${{ runner.temp }}/castui-ci-no-secret-bus
+        run: go test -timeout 20m ./... -count=1
+
+  protocol-simulations:
+    name: Local protocol fixture tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Exercise protocol adapters against local fixtures
+        run: >-
+          go test -timeout 10m -count=1
+          ./internal/cast ./internal/roku ./internal/dlna ./internal/streaming
+          ./internal/device ./internal/devicesvc ./internal/media ./internal/tui
+          ./internal/remote/androidtvremote ./internal/remote/lgadapter
+          ./internal/remote/rokuadapter ./cmd/castui
+
+  race-tests:
+    name: Selected race tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Run selected race suites
+        run: >-
+          go test -race -timeout 15m -count=1
+          ./internal/dlna ./internal/tui ./internal/devicesvc
+          ./internal/remote/androidtvremote ./internal/cast ./internal/roku
+
+  linux-build:
+    name: Native Linux build and non-network smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Build with reproducible source paths
+        run: |
+          set -euo pipefail
+          version="$(bash packaging/version.sh "$GITHUB_SHA")"
+          short_commit="${GITHUB_SHA:0:12}"
+          echo "CASTUI_EXPECTED_VERSION=$version" >> "$GITHUB_ENV"
+          echo "CASTUI_EXPECTED_COMMIT=$short_commit" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/castui-bin"
+          CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+            -ldflags "-s -w -X main.version=$version -X main.commit=$short_commit" \
+            -o "$RUNNER_TEMP/castui-bin/castui" ./cmd/castui
+
+      - name: Smoke version, help, terminal detection, config initialization
+        run: |
+          set -euo pipefail
+          binary="$RUNNER_TEMP/castui-bin/castui"
+          version_output="$("$binary" --version)"
+          [[ "$version_output" == "CastUI $CASTUI_EXPECTED_VERSION (commit $CASTUI_EXPECTED_COMMIT)" ]]
+          "$binary" --help >/dev/null 2>&1
+          terminal_info="$(TERM_PROGRAM=kitty TERM=xterm-kitty "$binary" --terminal-info)"
+          [[ "$terminal_info" == image_backend=none* ]]
+          XDG_CONFIG_HOME="$RUNNER_TEMP/castui-config" "$binary" --init-config
+          test -s "$RUNNER_TEMP/castui-config/castui/state.json"
+          test "$(stat -c '%a' "$RUNNER_TEMP/castui-config/castui/state.json")" = 600

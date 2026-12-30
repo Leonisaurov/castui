@@ -1,0 +1,323 @@
+# CastUI product development and qualification matrix
+
+This matrix is the current status view; `plan-maestro.md` remains a historical
+roadmap. “Implemented” describes source, not a build, install, runtime, protocol
+or hardware qualification.
+
+## Qualification categories
+
+| Category | Evidence required |
+|---|---|
+| **Source implemented** | Production implementation and its error/lifecycle paths exist in this repository. |
+| **Build verified** | The named source revision successfully builds for the named OS/architecture. Cross-compilation alone does not establish runtime support. |
+| **Package verified** | The native package is built and its metadata, payload paths, install and removal behavior are checked. |
+| **Runtime verified** | That package/binary is executed in the target OS/architecture environment; report the actual backend (native, namespace, PRoot/QEMU). |
+| **Protocol simulation verified** | Local deterministic fixtures exercise meaningful protocol requests and state, without contacting physical devices. |
+| **Physical hardware verified** | The owner supplies evidence naming product version, protocol, device and confirmed operations. Never infer this from mocks or independent players. |
+
+## Phase XXI stabilization follow-up (2026-12-28)
+
+| Objective | Status | Evidence / remaining limit |
+|---|---|---|
+| Immediate interactive picker | Implemented, not qualified | Interactive startup skips synchronous discovery and schedules a bounded scan from TUI initialization; the timing regression is source-only evidence until its post-fix test runs. No measured first-frame or input-ready latency exists. |
+| Progressive six-source discovery | Implemented, not qualified | Concurrent workers publish per-source batches; shutdown/superseding scans cancel the shared context and stale generations are ignored. Two post-fix targeted TCR attempts ended with exit 137 below the fixed reserve. |
+| One entry where identity is strong | Partially implemented | Equal physical IDs or exact shared advertised hardware IDs merge while name/IP-only peers remain separate. ADB mDNS has no stable cross-protocol identity; Remote v2 `bt`, DLNA UDN and LG SSAP UUID evidence exists only when protocol values actually match. |
+| User-confirmed association and separation | Not implemented; design proposed | Add a confirmed link between protocol-scoped endpoint identities through existing device details/Settings, persist stable IDs rather than names/IPs, expose separation, and keep credential accounts isolated. Provisional address-derived identities need reconfirmation after address change. |
+| LG ordinary discovery cause | Unknown | Normal discovery includes DLNA MediaRenderer and has no LG filter. The service process is active, but current playback state and current discovery availability were not queried. No physical network operation occurred. |
+| Corrected-source qualification | Blocked | Pre-fix `internal/device` tests passed; the first attempt found a TUI translation compile issue fixed by `50f3cd8`. Two later targeted test attempts were killed by TCR after memory fell below the unchanged 1 GiB reserve. No post-fix test/build or startup measurement is claimed. |
+| Global native installation | Blocked | Existing command still launches the older `e09f480+dirty` binary with `commit unknown`; no unqualified replacement was installed. |
+| Publication | Deferred | Three local commits are ahead of the live feature ref. Their metadata needs correction to the repository’s verified `main` no-reply identity before publication; no push or workflow dispatch occurred. |
+
+Current local source tip is `835baa8fe035cd12cf305e68494183e467902379`; live
+feature ref is `48e1be4d9e8892c2f366b3fd98f1293d473e1616`. `main` and
+`rc/phase-v-8d633663` are unchanged. Current matrix work resumes only after
+this stabilization gate; the existing next queued product items remain
+preview qualification, then optional playlists/history/resume.
+
+## Phase XXI — non-blocking device discovery (2026-12-28)
+
+The normal interactive picker now appears before network discovery. Six fixed
+protocol sources run concurrently with a 10-second parent deadline and publish
+results as each source completes; the list remains navigable during discovery.
+Headless listing remains synchronous, and explicit-target/diagnostic startup
+semantics are unchanged. Discovery does not open streaming or remote sessions.
+
+Physical entries merge only on shared physical IDs or advertised hardware IDs.
+Picker/workspace capability refresh retains transport metadata and active
+sessions. Same-address endpoints without such evidence remain separate, are
+marked as an uncertain relationship, and are not represented as a proven
+single device. Streaming/remote icons and protocol details are shown; missed
+saved devices are labeled unknown, not offline. The ordinary scan already
+includes DLNA MediaRenderer; no new LG network check was performed.
+
+Focused `internal/device` progress/identity tests passed before a TUI compile
+issue was corrected. `gofmt` and `git diff --check` pass; no TUI/CLI tests or
+build ran after that fix because TCR measured 767 MiB, below the fixed 1 GiB
+reserve. The installed binary remains the older `e09f480+dirty` build and was
+not replaced. Publication is deferred because the local source commit's author
+metadata needs sanitization review; no physical operation occurred.
+
+## Phase XX — preview task context cleanup (2026-12-28)
+
+Browser preview completion now explicitly cancels the generation context after
+accepting a current result, releasing it from the long-lived model context.
+Regression coverage was added. Formatting and `git diff --check` passed, but
+the new TUI test and native build were not run because available memory measured
+448 MiB against TCR's fixed 1 GiB reserve. The local executable was not updated;
+the active LG playback service was left untouched.
+
+## Phase XIX — browser photos and video thumbnails (2026-12-28)
+
+Source now distinguishes browser photo previews from player cover-art lookup.
+Selected local photos use the bounded image loader; selected videos can use an
+optional local `ffmpeg` process to extract one frame through `file,pipe` only,
+with one thread, a four-second deadline, 640×360 output bounds and the existing
+12 MiB output limit. The source media is never rewritten. Previews render in a
+separate browser display using existing terminal backends and measured cell
+geometry, with a 24 MiB LRU cache keyed by file path/size/mtime and cancellation
+plus generation checks for stale selections.
+
+Published source commit `c50f3dec471afc1d80c0323817c28ea561db792a` passed the
+focused `internal/termimage` and `internal/tui` preview tests under TCR with a
+1 GiB reserve. The first TUI run exposed a missing `Interactive` flag in the
+test fixture; after correction, the focused rerun passed. Full tests/build were
+not run. The user's installed binary was inspected but not replaced: available
+memory measured 1019 MiB, below the unchanged reserve. No device was contacted;
+the active LG viewing service was left untouched. Native build/install remains
+pending.
+
+## Phase XVIII — capability-aware player and non-destructive observation (2026-12-28)
+
+Source now filters Cast / DLNA player controls and key hints from the active
+transport's reported `Play`, `Pause`, `Stop` and `Seek` capabilities. Unsupported
+keyboard actions are rejected with an explanatory notice; mouse seeking is
+disabled when unsupported, and Stop still requires CastUI ownership. Current
+receiver media titles are retained from DLNA DIDL metadata and Google Cast
+status; active media not loaded by CastUI is visibly labeled as external.
+Google Cast ownership compares the last accepted content ID and, when
+reported, the media-session identity with the receiver's current status, so an
+external replacement is not stopped during TUI cleanup. `StopIfOwned` refreshes
+the receiver state and sends Stop only to the originally accepted session ID;
+unknown or changed identity is surfaced as an error without sending Stop.
+
+Focused source regressions cover restricted controls, external media title
+presentation, bounded DLNA metadata parsing, and Cast ownership/Stop
+revalidation. They have not run: an earlier focused TCR invocation was killed
+with exit 137 after available memory crossed the fixed 1 GiB reserve; later
+snapshots were 1.48 GiB and 470 MiB, not enough headroom to justify another
+compilation attempt.
+`gofmt` and `git diff --check` passed; no build, tests, physical discovery,
+playback, or remote command was performed for this increment. The existing
+owner-confirmed LG playback service was preserved.
+
+## Phase XVII — ordinary DLNA discovery and startup reconciliation (2026-12-28)
+
+The normal initial picker and add-device selector accept an explicit IP/name
+without connecting automatically. Literal IPv4 resolution now checks existing
+multicast DLNA results, then performs one unicast SSDP request to only that
+address before Cast fallback; validated UPnP descriptions retain the friendly
+name and AVTransport metadata. Streaming labels prioritize streaming
+capabilities while remote endpoints remain independent. Manual additions use
+the same action flow as discovered devices and do not require remote pairing.
+
+The DLNA session reconciles delayed startup for a bounded 30-second window,
+keeps an accepted media URI and its server alive while the renderer still owns
+it, presents a session-scoped timeout message, accepts a later `PLAYING` state,
+and drops ownership when `CurrentURI` changes without sending `Stop`.
+`START_TIMEOUT` remains inconclusive; UPnP `ERROR_OCCURRED` is reported as a
+separate renderer failure. There is no automatic or indefinite playback retry.
+Focused regression source covers single-host SSDP, multicast-miss IP
+resolution, explicit picker flows, startup timeout/recovery, external URI
+replacement, and the per-device error display. `gofmt` and `git diff --check`
+passed. A focused TCR run passed the selected `internal/device` regressions,
+then exited 137 after system memory fell below the unchanged 1 GiB reserve;
+DLNA and TUI results are unavailable and were not retried. No TV discovery or
+playback was performed for this source change; the LG's earlier physical
+confirmation belongs to its documented prior executable/session only.
+
+## Phase X — per-device primary workspaces (2026-12-28)
+
+Source commits `e771976` (`feat: add per-device primary workspaces`) and
+`6c9763d` (`fix: register active device before opening remote`) add
+per-physical-device workspace tabs with exactly `Cast`, `Remote Control` and
+`Settings` as primary modes; `Files`/`Library` remains secondary and Cast-only.
+Device tabs restore their own primary mode and existing Files/Library and queue
+state, plus Settings navigation and remote protocol/focus/layout. Alt+Left/Right
+switches device tabs from every primary mode. Device selection for Remote creates
+or focuses a workspace without connecting Cast; Cast connects lazily only after
+explicit playback. Remote target options are restricted to the active physical
+device, and switching modes/tabs preserves playback and independent remote
+sessions. Application preferences remain shared and are identified as such.
+
+Regression source covers primary-mode rendering and playback continuity,
+independent workspace restoration, session-free Remote entry, lazy explicit
+Cast connection, and active-device remote isolation. Formatting and
+`git diff --check` passed; no compilation, Go tests, vet, race tests, packaging
+or Runtime checks were run locally under `AGENTS.md`. Hosted qualification stays
+pending the existing billing gate; no workflow was dispatched or physical device
+contacted. Persistent playlists/history/resume and accurate terminal-cell image
+geometry remain incomplete; Android credential storage remains fail-closed.
+
+## Phase IX — device workspaces and optional Library (2026-12-28)
+
+Source work is based on published development checkpoint
+`6fd989c35829910c255bb4a058c5a86ff96f63be` and is published as
+`5fd3b3e493f65359861c6ed4ed584a699d192f33` (embedded FLAC/MP4 artwork) and
+`196f8a0b4207a2ce155f53bfa55f202b23581d34` (workspaces and optional queue).
+The frozen release candidate and its artifacts are unchanged. Device tabs
+snapshot independent Files and Library browser mode, directory, query/filter/
+sort, selection, scroll and queue panel state. Files starts from the process
+working directory, accepts `--dir`,
+and remains usable without a Library registration. Library stores ordered,
+named references to existing directories; add, rename, reorder and remove
+operate on registrations only. Library roots do not appear in Files, and
+unavailable paths are surfaced without stale cached entries.
+
+The queue remains per device and optional. It supports non-disruptive reorder,
+play-next selection, upcoming-only shuffle, repeat off/all/one on clean owned
+completion, and clear-pending without stopping current owned playback. Adding
+to an active session opens the queue without a transport command. Artwork
+fallback now covers bounded local MP3 APIC, FLAC PICTURE and MP4/M4A covr
+containers after sidecar lookup.
+
+Focused regression source covers workspace restoration, Files/Library
+separation, registration persistence/removal, queue invariants, clean repeat
+semantics, and container fixtures. Only `gofmt` and `git diff --check` have
+been run locally; compilation and tests were not run under the CI-only policy.
+No package, Runtime, protocol-hardware or physical-device qualification was
+performed. The primary Cast/Remote Control/Settings navigation, persistent
+playlists/history/resume, precise terminal-cell geometry, and a concrete
+Android credential backend remain incomplete.
+
+## Frozen Phase V source candidate and Phase VII package status (2026-12-28)
+
+Candidate source is `8d63366353c880df841578a20cada861aac1654a` on
+`work/product-maturation-distribution`; protected `main` remains unchanged.
+On the matching pre-commit code tree, Go 1.27.5 passed full `go test ./...`,
+`go vet ./...`, `go build ./...` and CI's selected six-package race suite, all
+under TCR's default 3 GiB cap and 1 GiB reserve. The exact commands and outputs
+are summarized in `docs/RELEASE_CANDIDATE.md`.
+
+| Target | Candidate package | Install/runtime evidence | Status |
+|---|---|---|---|
+| Termux aarch64 | Built from candidate SHA with NDK r29/API 24; checksummed | No candidate install or Runtime result | Package artifact is in `dist/qualified/8d63366-ndk29-tcr/` |
+| Termux ARMv7 (`arm`) | Built from candidate SHA with NDK r29/API 24; checksummed | No candidate install or Runtime result | Package artifact is in `dist/qualified/8d63366-ndk29-tcr/` |
+| Termux i686 | Built from candidate SHA with NDK r29/API 24; checksummed | No candidate install or Runtime result | Package artifact is in `dist/qualified/8d63366-ndk29-tcr/` |
+| Termux x86_64 | Built from candidate SHA with NDK r29/API 24; checksummed | No candidate install or Runtime result | Package artifact is in `dist/qualified/8d63366-ndk29-tcr/` |
+| Arch Linux x86_64 | Built from candidate SHA; main/debug checksummed | Installed/removed with isolated `pacman --root`; CLI/config smoke passed | Qualified locally; not a hosted-runner result |
+
+The five package artifacts now share the candidate source SHA, but the set is
+not fully Runtime-qualified or publishable. The r27c hosted SDK pin remains;
+the existing local wrapper supports the owner-provided r29 through an explicit
+`ANDROID_NDK_HOME`. Termux Runtime rows below refer to historical
+`1160974d` evidence unless explicitly noted; candidate packages have only
+metadata, payload, checksum and ELF/API inspection.
+
+## Phase VI/VII development track (2026-12-28)
+
+The release candidate remains frozen at tag `rc/phase-v-8d633663`; the
+development track remains on `work/product-maturation-distribution`. Phase VI
+signer work is committed as `a6bdc5595dfa6d74e3cf4c341d464b3083c7d9b6`; the
+Phase VII durable cleanup implementation is local commit
+`5daa5f4c90e9b43ddd09e9ec4259565ee71b3c6c`. No push was made. The journal
+stores only per-device cleanup identities in private atomic markers, syncs
+before deletion and replays before discovery registration. UI configuration is
+preserved if a marker cannot be committed; failed cleanup remains blocked and
+is reported without backend details. Android credentials remain fail-closed
+because no concrete signer/certificate provider or consent bridge is wired.
+Go 1.24.0 tests for `cmd/castui`, `devicesvc`, credential, Android TV Remote v2
+and TUI packages, focused lifecycle race tests and `go vet` passed under TCR's
+3 GiB cap and 1 GiB reserve. No Android-target Go 1.24 build or Termux Runtime
+qualification was performed.
+
+## Phase VIII product development (2026-12-28)
+
+Development commits `43b449a`, `84ab414`, and `be76a71` add local MP3 ID3v2.3/
+v2.4 `APIC` cover extraction as a bounded fallback when no sidecar artwork
+exists. ID3v2.4 footer sizing is honored; unsynchronized, grouped, compressed,
+and encrypted artwork frames are skipped. The test source covers both tag
+versions, sidecar precedence, footer, unsupported tag/frame unsynchronization,
+truncated tags, and the metadata size limit. Commit `be76a71` used `[skip ci]`
+to avoid repeating the confirmed account billing gate; it remains pending
+hosted validation. Only formatting and `git diff --check` ran locally;
+compilation and tests remain pending authorized hosted CI under the permanent
+CI-only policy recorded in `AGENTS.md` and `.junie/CHECKPOINT.md`.
+
+CastUI's four-target hosted Runtime workflow checks out
+`Leonisaurov/proot-termux` at `0317fa618432d7350f2f2d7a4bc941144cde5643` and
+calls `scripts/termux-runtime-smoke.sh` to build the package and isolated test
+binaries, set up the guest, install/run/configure/test CastUI, and remove it.
+All four CastUI jobs use `ubuntu-24.04`; static QEMU user helpers are used for
+non-x86_64 guests. The Runtime supports Linux x86_64/aarch64 hosts and QEMU
+user-mode guests. Its own `termux-runtime-qemu.yml` matrix runs x86_64/i686 on
+`ubuntu-24.04` and aarch64/armv7 on `ubuntu-24.04-arm` (aarch64 native there);
+the Proot package build itself targets aarch64 and is not the four-ABI
+qualification interface. No duplicate Runtime infrastructure was added.
+
+Push commit `e447467e95269e674ec7c1b2a157a5fac78a741d` triggered CI
+`52375634528`, Runtime `52375634442`, and package `52375634584`; every job was
+rejected before runner start because recent account payments failed or the
+spending limit needs to be increased. No compile, test, package, or Runtime
+step executed. Do not retry until the billing gate is resolved. The Android
+credential provider remains fail-closed pending a supported consent-capable
+signer and certificate integration.
+
+## Current feature matrix
+
+The feature rows retain historical per-feature Termux evidence: an artifact
+from `1160974d` identifies the package used for that Runtime result, not the
+absence of the separate Phase VII candidate packages from `8d63366`. The
+candidate packages have no install or Runtime qualification.
+
+| Feature | Source | Build | Package | Runtime | Protocol simulation | Physical hardware |
+|---|---|---|---|---|---|---|
+| Google Cast multimedia streaming | Implemented (`internal/cast`, `internal/streaming`); new connections do not launch a receiver before explicit `Load` | Linux build passed at `1160974d`; full candidate Go build also passed at `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d` | Historical Termux Runtime CLI/package lifecycle passed; no receiver hardware test | TLS receiver and full Go regression suites passed | No CastUI physical streaming evidence |
+| Roku multimedia streaming | Implemented; Media Assistant and PlayOnRoku fallback retained | Linux build passed at `1160974d`; full candidate Go build also passed at `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d` | Historical Termux Runtime package and isolated Roku fixtures passed | Fake ECP/session and full Go suites passed | Owner-confirmed Roku playback; exact model/format/operations were not recorded here |
+| DLNA / UPnP AV streaming | Implemented as a first-class transport | Linux build passed at `1160974d`; full candidate Go build also passed at `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d` | Historical Termux Runtime package and isolated DLNA fixtures passed | SOAP, discovery, media fixtures and full Go suites passed | CastUI physical qualification remains pending authorization and idle Samsung service |
+| Unified discovery, identity and per-device sessions | Implemented; protocol identities remain separate absent reliable correlation | Linux build passed at `1160974d`; full candidate Go build also passed at `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d` | Historical Termux Runtime CLI/package lifecycle passed | Registry and multi-transport tests passed | No cross-protocol physical correlation claim |
+| Independent TUI streaming and remote-control sessions | Independent target/session ownership is implemented. Configurable labels/shortcuts and capability-aware controls remain independent of playback; Phase V adds LG unmute and preserves other sessions while switching targets. | Full candidate build and Go suites passed | Candidate Arch and Termux artifacts from `8d63366`; historical Termux Runtime package from `1160974d` | Isolated Arch CLI/config lifecycle passed; candidate interactive TUI is not Runtime-qualified | Full candidate suite and selected race tests passed locally; no physical action | No new physical remote commands |
+| External playback ownership display | Partial: owned playback is tracked, but arbitrary Cast apps and ownership labels are not represented uniformly | Linux build and Go suites passed at `1160974d` and candidate `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d` | Headless CLI only | Ownership tests passed; cross-transport labels remain incomplete | No claim beyond transport-specific owner evidence |
+| Roku ECP remote | Implemented with capability-gated controls; explicit map includes D-pad, select, home/back/info, volume/mute, play/pause, rewind/fast-forward, power, digits, text and app launch | Linux build and Go suites passed at `1160974d` and candidate `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d` | Roku fixture tests passed in historical Termux Runtime | Fake ECP tests passed | Multimedia playback was confirmed; separate remote operations are not enumerated here |
+| Android TV Remote Protocol v2 | Legacy PEM provider plus optional staged `crypto.Signer` identity path; feature-derived command capabilities | Candidate build passed at `8d63366`; development signer/lifecycle packages passed Go 1.24.0 tests | Candidate Arch package from `8d63366`; candidate Termux r29 packages do not contain development changes | Interactive adapter not exercised by candidate Termux Runtime | Historical mock TLS tests passed at `8d63366`; staged signer/ack/cancellation cases passed under TCR | Earlier controlled physical Google TV validation is documented in `docs/ADAPTERS.md`; no new physical qualification |
+| Android TV ADB remote | Source implemented; requires external `adb`; mapped KeyEvents, digits and text, no app launch | Linux build and Go suites passed at `1160974d` and candidate `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d`; optional `android-tools` | Interactive adapter not exercised by Termux Runtime smoke | Injectable process/adapter tests passed | Unverified on hardware |
+| LG webOS SSAP remote | Source implemented; volume/mute/unmute, power-off and app launch/list only; pointer/navigation/text/digits are not advertised | Full Go build and suite passed for candidate `8d63366` | Candidate Arch package; Termux artifact remains from `1160974d` | Interactive adapter not exercised by candidate Runtime | Local WebSocket fixture verifies `setMute` with `mute:false` | Unverified on hardware |
+| Configuration and settings screen | Implemented; remote action shortcuts are editable and label overrides can be configured by protocol or physical device ID without adding commands | Full candidate Go build and suite passed | Candidate Arch package; Termux artifacts remain from `1160974d` | Arch isolated config initialization passed; interactive settings remain untested | Full candidate Go suite and selected races passed | Not applicable |
+| Artwork and terminal graphics | Sidecars and bounded embedded MP3/FLAC/MP4 covers; measured terminal cell geometry; source now adds separate local photo previews and optional bounded `ffmpeg` video thumbnails, existing Kitty/SIXEL/Unicode output and separate preview cache | Geometry implementation built at `e09f480`; current browser integration is not TUI-build-qualified after TCR reserve enforcement | Existing candidate Arch/Termux packages predate development changes; no new packages | No new runtime qualification | Terminal-image geometry tests passed earlier; new photo/thumbnail loader tests passed; new TUI preview regressions are unexecuted | Kitty/SIXEL/Unicode output and cell geometry not physically qualified on real terminals |
+| Per-device workspace navigation | Implemented in source: each physical-device tab has Cast/Remote Control/Settings; Cast-only Files/Library snapshots; per-tab queue, Settings navigation and remote protocol/focus state; remote target bound to the workspace identity | Not run under the permanent CI-only compilation policy | Not rebuilt; frozen packages remain unchanged | No new Runtime qualification | Focused mode, continuity, lazy-connect, restoration and endpoint-isolation regressions added; execution pending hosted CI | No new physical qualification |
+| Optional per-device queue controls | Implemented in source: reorder, play-next, upcoming shuffle, repeat off/all/one on clean owned completion, clear pending, and reveal queue after add during active playback | Not run under the permanent CI-only compilation policy | Not rebuilt; frozen packages remain unchanged | No new Runtime qualification | Focused queue and playback-ownership regressions added; execution pending hosted CI | No physical playback or remote commands |
+| Explicit Android/Termux pairing credential persistence | Optional `ClientIdentityProvider`/`crypto.Signer` contract and connector path; durable device-ID cleanup journal is development-only. No concrete Android provider or consent UI; `PlatformBackend` remains fail-closed. | Development signer/lifecycle packages passed Go 1.24.0 tests; no Android-target Go 1.24 build | Frozen candidate r29 packages do not contain the Phase VII development changes | No candidate Termux Runtime | Static certificate/mock-signer, TLS scheme, staged lifecycle, cleanup recovery and cancellation cases passed; no Android backend simulation | Not qualified |
+| Termux native `.deb` distribution | Candidate source `8d63366`; local NDK r29/API 24 selected by explicit `ANDROID_NDK_HOME`; hosted SDK setup remains pinned to r27c | Four candidate packages' metadata, payload, checksums and ELF targets verified | Candidate artifacts under `dist/qualified/8d63366-ndk29-tcr/`; historical artifacts under `dist/qualified/1160974d/` | Historical four-target Termux Runtime passed; candidate install/Runtime pending | Historical Cast/Roku/DLNA/credential fixtures passed in Runtime | Not applicable |
+| Arch Linux x86_64 distribution | `PKGBUILD` consumes an exact full source commit; optional integrations are not required dependencies | Local `makepkg` from `8d63366` passed under default TCR limits | Main/debug metadata, ELF, version and checksums verified | Isolated `pacman --root` install/removal, CLI and mode-0600 config passed; no hosted runner | Not separately protocol-qualified | Not applicable |
+
+Termux Runtime evidence in the feature rows refers to source SHA
+`1160974d53b3f542aae5bd19da6ca2a27f94c377`; the candidate r29 package
+artifacts from `8d63366353c880df841578a20cada861aac1654a` have no Runtime
+qualification. The earlier local Arch pair refers to
+`d7c6a1ce3fcb0b1917d2906e23cc2241c9f8acb3`, and the current Arch candidate
+uses the `8d63366` source. Preserve these checkpoints separately. No new
+physical qualification is implied.
+
+At `1160974d`, CI run `52256051483` passed, Termux Runtime run `52256051485` passed, and the four Termux jobs in package run `52256051489` produced validated artifacts. The Arch job in that run failed before package construction while fetching the private source. A local native Arch build from `d7c6a1ce` later produced and validated the main/debug packages listed above. The d7 CI, package and Runtime runs (`52258648359`, `52258648431`, `52258648343`) were rejected before any job step by the account payment/spending-limit gate; no hosted d7 qualification is claimed and no workflow was re-dispatched. The repository remains private while GitHub Support reviews detached attribution objects; recovered Actions packages remain private.
+
+## Remaining product work, ordered by evidence and user impact
+
+1. Validate browser photo/video previews through focused TUI tests and a
+   version-stamped native install when TCR admission is stable; check optional
+   `ffmpeg` absence and responsive terminal rendering.
+2. Add optional persistent playlists, history and explicit resume/restart with
+   capability-aware seeking; never auto-start restored items.
+3. Finish reliable remote connection/pairing and device-specific state without
+   coupling it to independent streaming.
+4. Implement a supported Android signer/certificate bridge only after its
+   consent and TLS signing lifecycle can be safely integrated; preserve the
+   fail-closed backend in the meantime.
+5. Run focused host-native tests/builds under TCR when the ordinary 1 GiB
+   reserve admits them; keep NDK, cross-architecture packages and extended
+   qualification in hosted CI. Execute frozen-candidate Termux Runtime checks
+   through the existing workflow when its billing gate allows it. Physical
+   device checks still require explicit authorization.
+
+DLNA limits (IPv4 SSDP, no GENA, no transcode/remux or detailed codec profile
+probing), adapter details and physical qualification evidence remain recorded
+in `docs/ADAPTERS.md`, `docs/BLOCKERS.md` and
+`docs/DLNA_SAMSUNG_N5200.md`.

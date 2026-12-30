@@ -1,5 +1,193 @@
 # CastUI — Remaining blockers reassessed
 
+## Phase XXI stabilization follow-up (2026-12-28)
+
+- **Source:** local tip `835baa8fe035cd12cf305e68494183e467902379` contains
+  the progressive picker and capability indicators. The live feature ref is
+  still `48e1be4d9e8892c2f366b3fd98f1293d473e1616`; protected main and the
+  frozen candidate remain unchanged.
+- **Qualification:** initial focused `internal/device` tests passed before the
+  TUI translation fix. Two later targeted post-fix test attempts were killed
+  with exit 137 after the fixed TCR 1 GiB reserve was crossed; current measured
+  available memory was 930 MiB. No corrected-source test/build, race check,
+  startup measurement or global install is qualified. Do not retry until
+  admission is stable.
+- **Identity:** same physical IDs and exact shared hardware IDs are merged;
+  same-name/IP endpoints remain separate. Android TV Remote v2 `bt`, DLNA UDN
+  and LG SSAP UPnP UUID are current hardware-ID producers; Android TV ADB mDNS
+  remains provisional. Persistent user-confirmed association/separation is a
+  remaining feature. Its design must keep endpoint credentials isolated and
+  avoid treating a changed provisional IP as proof of the same device.
+- **LG:** ordinary discovery already includes DLNA MediaRenderer and no LG
+  exclusion was found. The user service reports active, but current playback
+  and current discovery availability are unknown. No TV query, discovery or
+  command was issued.
+- **Installation/publication:** the old `e09f480+dirty` binary (SHA-256
+  `1a63152b3fdfea60a52338b3f48b486a0ef79722f0dfc4db8fd0f714c201ffd8`)
+  remains installed. Local-only commits require the verified `main` no-reply
+  identity before publication. No push or duplicate CI workflow dispatch was
+  made; hosted runners remain behind the known account billing gate.
+- **Next step:** once TCR admission is stable, run the focused post-fix tests,
+  then build with deterministic version/commit linker stamps and atomically
+  install with rollback. Only then measure normal TUI startup and report
+  deployment as complete.
+
+## Phase XXI current status (2026-12-28)
+
+- **Startup/device presentation:** source `cdb5a1b` defers normal picker
+  discovery and progressively merges source batches; confirmed physical IDs or
+  shared hardware IDs are required for unification. Android ADB mDNS does not
+  publish a project-validated cross-protocol identity, so same-host Android TV
+  observations may remain separate and are labeled uncertain rather than
+  falsely combined.
+- **LG visibility:** ordinary discovery includes DLNA MediaRenderer and has no
+  LG exclusion. No new physical scan was run while the owner-confirmed LG
+  playback service remains active; current power/multicast/description-fetch
+  cause remains unknown. Existing targeted-IP resolution remains available.
+- **Qualification/install:** `internal/device` focused tests passed before the
+  TUI compile issue was fixed in `50f3cd8`; `gofmt` and diff checks pass. The
+  post-fix TCR attempt was rejected at 767 MiB against the fixed 1 GiB reserve,
+  so updated TUI/CLI tests and build remain unexecuted. Installed `bin/castui`
+  remains the `e09f480+dirty` binary; active service PID `2237660` was not
+  touched.
+- **Publication:** local branch `50f3cd8` is two commits ahead of origin
+  `48e1be4`; `cdb5a1b` has author metadata outside the sanitized allowlist, so no
+  push or history rewrite was performed. Protected `main`, the frozen RC, and
+  untracked Arch artifacts are unchanged.
+
+## Phase VII current status (2026-12-28)
+
+- **Frozen source and packages:** source/tag remain
+  `8d63366353c880df841578a20cada861aac1654a` / `rc/phase-v-8d633663`;
+  protected `main` is unchanged. Four candidate Termux `.deb` files and the
+  Arch x86_64 main package now share this source. Their hashes, metadata and
+  provenance are in `docs/RELEASE_CANDIDATE.md`. Termux installation and
+  Runtime qualification remain pending; do not call this a fully qualified or
+  stable release.
+- **NDK/toolchain:** the owner-provided `29.0.14206865` (r29) installation
+  provides all four NDK API-24 wrappers and is unchanged. Candidate ELF build
+  info reports r29, Go 1.27.5, Android ABI and Bionic interpreter. The hosted
+  SDK provisioner remains pinned to r27c, but the existing local wrapper
+  supports explicit `ANDROID_NDK_HOME`; no documented compatibility constraint
+  justified downloading r27c or changing the frozen source.
+- **Runtime gate:** the local `termux` executable is an ADB/SSH bridge to the
+  physical tablet and was not run. The host lacks PRoot and Android Bionic
+  linkers; QEMU was not launched. Hosted package/Runtime workflows remain
+  billing-blocked and were not re-dispatched. No candidate package was
+  installed; candidate Runtime qualification is still open.
+- **Durable cleanup:** development commit
+  `5daa5f4c90e9b43ddd09e9ec4259565ee71b3c6c` adds private per-device journal
+  markers containing only device IDs, startup recovery before registration,
+  marker-before-delete ordering, idempotent retry and sanitized UI/log status.
+  Mark failure preserves the device/config; corrupt journal state blocks
+  registration. The journal stores no credentials or private keys.
+- **Secure Android credentials:** `PlatformBackend` remains fail-closed; there
+  is no supported concrete Termux signer/certificate provider or consent
+  bridge, and no physical pairing was initiated.
+- **Go compatibility:** Go 1.24.0 tests for `cmd/castui`, `internal/devicesvc`,
+  `internal/remote/credential`, `internal/remote/androidtvremote`, and
+  `internal/tui`, focused cleanup race tests and `go vet` passed under TCR's
+  default 3 GiB cap/1 GiB reserve. No Android-target Go 1.24 package build was
+  performed.
+- **Publication:** no push or history rewrite. The current branch's unpublished
+  ancestors contain restricted author/committer metadata; the private-repo
+  blocker remains. `main` and the candidate tag were preserved.
+
+## Phase VI historical status (superseded by Phase VII)
+
+- **Source candidate:** product implementation is frozen at
+  `8d63366353c880df841578a20cada861aac1654a` on
+  `work/product-maturation-distribution`; protected `main` remains unchanged.
+  Full Go tests, vet, build and the six CI-selected race suites passed on the
+  matching code tree under default TCR limits.
+- **Arch x86_64:** candidate main/debug packages were built under TCR and
+  preserved under `dist/qualified/8d63366-tcr`. Package metadata, ELF machine,
+  embedded version, checksums and isolated install/removal were verified. The
+  isolated pacman test ran with `SigLevel = Never` only for this unsigned local
+  package; no package was installed on the primary system. This is native
+  Arch package/runtime evidence, not a hosted runner result.
+- **Termux candidate packages remain blocked:** all four preserved `.deb`
+  files are from `1160974d`, not the source candidate. A signature-verified
+  Arch `dpkg-deb 1.23.12` works from an isolated extraction and rebuilt a
+  historical test package; it was not installed on the host. The frozen
+  candidate build stopped before compilation because pinned NDK
+  `27.2.12479018` is absent. Hosted jobs remain blocked before runner
+  assignment by the account spending gate; do not dispatch again until that
+  gate is resolved. There is no unified five-target candidate or candidate
+  Termux Runtime evidence.
+- **Android credentials remain fail-closed:** Android `PlatformBackend()`
+  still returns `ErrBackendUnavailable`. Phase VI adds an optional, Go 1.24-
+  compatible `crypto.Signer`/certificate-chain contract and stages identities
+  until `SecretAck`; the composition root still wires only the legacy string
+  provider. No concrete `ClientIdentityProvider`, public-certificate
+  provisioning, Android consent bridge or four-ABI test exists. Termux
+  Keystore's current signer operation is not yet a complete certificate/TLS
+  provider, and its validity-window authorization is not an operation-bound
+  `BiometricPrompt/CryptoObject`. Local deletion is not TV-side revocation;
+  no protocol-backed remote revocation was established. Go 1.27.5 passed the
+  full `internal/remote/credential`, `internal/remote/androidtvremote` and
+  `internal/devicesvc` package tests under TCR. The interactive-removal test
+  failed before the pairing registry change and passed afterward. Altered-ack,
+  cancellation, late-start and partial-delete cases passed after their fixes;
+  no pre-fix run was captured for them. `devicesvc` now drains pairing
+  operations before
+  cleanup and retries failed cleanup on repeated removal or a later expiration
+  sweep, but that retry state is not durable across restart.
+  Persistent cleanup attempts all matching accounts and returns a generic
+  error if any deletion fails; `devicesvc` logs that credentials may remain,
+  and blocks same-ID registration until a retry succeeds. No full repository
+  build/vet/test, Go 1.24 compile,
+  Android package or four-ABI qualification was performed. No physical pairing
+  was initiated.
+- **Remote adapter capability boundary:** LG unmute is now implemented and
+  fixture-tested via `setMute` with `mute:false`; no other adapter command map
+  was expanded. Roku/ADB/Remote v2/LG source limitations are listed in
+  `docs/ADAPTERS.md`. No physical television was contacted.
+- **Privacy and hardware:** public visibility remains blocked by the historical
+  personal-email metadata issue; preserve the Support request and do not rewrite
+  history or change repository visibility. Normal reviewed commits to the
+  existing private development branch are authorized. No hardware discovery,
+  pairing, playback or remote command occurred. Embedded artwork extraction is
+  now source-implemented for bounded MP3, FLAC, and MP4/M4A metadata; compiled
+  qualification remains pending. Precise terminal-cell geometry and terminal/multiplexer qualification
+  remain open.
+
+## Previous publication and qualification snapshot (before local Arch build)
+
+- **Canonical repository remains private:** the public recreation was returned
+  to private after a focused audit found two detached intermediate commit
+  objects still retrievable by the authenticated API:
+  `3c989bfcfefe6b5c65495f8649ca77ec496aa769` and
+  `4297b31952dbdd0c715e494eb741e8dbea2c373c`. They contain three personal
+  author/committer email fields in total, but are unreachable from every
+  branch and have the same tree as the sanitized feature tip. No branch rewrite
+  is needed. Each object has five queued check suites with zero check runs;
+  there are no associated Actions runs, PRs or PR refs. Keep the repository
+  private until GitHub Support confirms removal or non-retrievability.
+- **Go and Termux qualification passed at `1160974d`:** CI run `52256051483`
+  passed the native build, vet, full Go tests, protocol fixtures and selected
+  race tests. Runtime run `52256051485` passed all four package lifecycle
+  smokes. aarch64 and ARMv7 used `proot+qemu`; i686 and x86_64 used `proot`.
+  These results do not qualify physical Android or television behavior.
+- **Termux packages built; Arch package pending:** package run `52256051489`
+  produced four validated Termux `.deb` files and checksums. The Arch job failed
+  during unauthenticated HTTPS source retrieval. `PKGBUILD` now accepts an
+  exact local Git source URL and the workflow passes that URL. This fix is at
+  `d7c6a1ce`, but its hosted package run was blocked before execution. No Arch
+  artifact, stable release or public download is claimed.
+- **Hosted runner gate:** CI `52258648359`, packages `52258648431` and Runtime
+  `52258648343` all failed before any job step. The check annotation says jobs
+  were not started because recent account payments failed or the spending limit
+  must be increased. No retry or billing change was made; wait for owner
+  resolution, then dispatch the existing workflows once at `d7c6a1ce`.
+- **Local qualification remains resource-constrained:** recent local test
+  admission was blocked by the protected 1 GiB TCR reserve. Use hosted CI for
+  the Arch correction; do not lower the reserve or repeat unchanged local
+  tests.
+- **Physical qualification remains pending:** no TV, physical LAN discovery,
+  pairing, playback or remote command was performed. The independent Samsung
+  service was not contacted or modified.
+
 Classification of every open objective after the Roku text/app/digit
 batch. Each item is one of:
 
@@ -10,6 +198,80 @@ batch. Each item is one of:
   later task-specific authorization and validation are recorded below.
 - **Completed independently** — no longer a blocker (listed so the
   history is auditable, not repeated as open work).
+
+## Historical product-maturation blockers (2026-12-27)
+
+- **Go qualification blocked:** the local Go toolchain lists all four Android
+  targets, but no current source build or package build completed. The focused
+  Cast regression reproduced the old `LAUNCH`-on-connect defect; its first
+  post-fix test attempt was terminated by TCR below the protected 1 GiB reserve.
+  The hosted CI jobs for `0c439bf` were not started because the account could
+  not receive standard hosted runners. Do not lower the local reserve or
+  change account settings without owner authorization.
+- **Artifacts pending:** Termux `.deb` and Arch x86_64 package sources and
+  hosted workflows are committed and published on the development branch, but
+  the jobs were blocked before runner assignment and no artifact is available.
+  No GitHub release or repository package publication is configured. The
+  evaluated source SHA and qualification limits are summarized in
+  `docs/PROGRESS.md`.
+- **Termux runtime not qualified:** the feature-push/manual workflow uses the
+  owner's pinned Termux Runtime commit; its four architecture jobs were not
+  started because standard hosted runners were not assigned.
+  Each architecture must pass installation, CLI/config smoke, local
+  Cast/Roku/DLNA fixture execution and removal before being called
+  runtime-verified.
+- **Termux pairing credentials unavailable:** Android now has an explicit
+  fail-closed platform backend; a secure Android credential store remains
+  unimplemented. Do not substitute `state.json`, a plaintext file or an
+  implicit memory backend.
+- **Product/UI work remains:** terminal-art source is implemented but not
+  compiled or qualified; a dedicated remote-target panel remains incomplete.
+  External playback ownership is not represented uniformly across transports.
+  The full status and evidence categories are in
+  `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
+- No physical television, LAN discovery, pairing, playback or remote command
+  was performed; the independent Samsung streaming service was not contacted or
+  modified. DLNA physical qualification remains owner-authorized and pending.
+
+## Terminal graphics Phase III — source present; qualification deferred
+
+- Native Kitty, SIXEL, Unicode half-block and disabled output, local image and
+  sidecar loading, preference resolution, bounded resizing/cache, and player
+  lifecycle wiring are implemented on the development worktree. Source tests
+  cover the intended behavior but have not run.
+- Host/Android builds, tests, vet, race checks, package construction and
+  Termux Runtime execution remain hosted-CI-only under `AGENTS.md`; local
+  compilation is prohibited. The existing GitHub account-level runner gate
+  still blocks hosted execution. No billing setting was changed and no
+  workflow was dispatched for this phase.
+- Actual Kitty/SIXEL terminal output, multiplexer passthrough, SSH behavior and
+  physical cell geometry are not qualified. Auto-selection is intentionally
+  conservative and sends no terminal query. Bounded embedded cover extraction
+  is implemented for MP3 ID3 APIC, FLAC PICTURE and MP4/M4A covr; the new source
+  tests remain unexecuted pending hosted CI.
+- The targeted history rewrite was atomically force-pushed to `main` and the
+  development branch. The existing remote-interaction branch was scanned and
+  left unchanged because its published history had no identified privacy
+  findings. Subsequent ancestry checks confirmed the local
+  `refine/remote-interaction` tip is already an ancestor of both sanitized
+  `main` and the product-maturation branch. The 43 commits ahead of its stale
+  tracking ref are included in those histories, not a separate unpublished
+  continuation; that local branch ref was not pushed separately.
+  The original private backup preserves every pre-rewrite record; tracked code
+  and engineering documents remain with identified personal/network fields
+  replaced and the physical report reduced to verified protocol findings.
+- **Hosted metadata blocker:** all 70 commits from the captured old published
+  refs remain API-retrievable; 62 expose the personal attribution in 116
+  author/committer fields, while the eight remote-interaction commits were
+  already clean. Seventy-five old check-suite records expose 100 old-attribution
+  matches in each list/detail response; five additional summaries are attached
+  to the latest feature tip without check runs or annotations. No workflow runs,
+  check runs, artifacts, PRs or PR refs remain. The Checks API does not support
+  deleting the retained suites; keep visibility private until GitHub removes
+  the old records or an owner-approved alternative is available.
+- Next product slice is the independent remote-target panel and autonomous
+  remote-control experience, with per-device session ownership and capability
+  gating; this is not implemented by the graphics phase.
 
 ## 1. Discovery TTL policy — REAL PRODUCT DECISION
 
@@ -64,10 +326,13 @@ or none — never a plaintext copy. `List` parses gdbus GVariant text
 (`'account': '…'`), which is version-sensitive
 (`TestParseGDBusSecretListOutput` pins the expected shape).
 
-**Remaining:** macOS Keychain and Windows Credential Manager backends are
-unimplemented (`platform_other.go` fails closed); KWallet is usable only if
-it provides the freedesktop Secret Service API. On hosts without Secret
-Service, pairing-capable transports report explicit unavailable/auth state.
+**Remaining:** Android/Termux has a dedicated `platform_android.go` backend
+that returns `ErrBackendUnavailable`; pairing persistence is intentionally
+unavailable there until a secure Android credential store exists. macOS
+Keychain and Windows Credential Manager are also unimplemented
+(`platform_other.go` fails closed); KWallet is usable only if it provides the
+freedesktop Secret Service API. Pairing-capable transports report explicit
+unavailable/auth state on every unsupported host.
 Roku/Cast need no credentials; ADB key material remains in the adb server's
 own store.
 

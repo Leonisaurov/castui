@@ -1,10 +1,11 @@
 // Package credential holds CastUI's credential-provider infrastructure.
 //
 // It deliberately does NOT ship a persistent plaintext file store: a 0600
-// file is not secure credential storage. On Linux, PlatformBackend uses the
-// freedesktop.org Secret Service (secret_service_linux.go); other platforms
-// fail closed with ErrBackendUnavailable until Keychain/Credential Manager
-// backends exist. See docs/ADAPTERS.md §1 and docs/BLOCKERS.md §2.
+// file is not secure credential storage. PlatformBackend uses the
+// freedesktop.org Secret Service on desktop Linux (secret_service_linux.go).
+// Android/Termux and other platforms fail closed with ErrBackendUnavailable;
+// no plaintext file or implicit memory fallback is provided. See
+// docs/ADAPTERS.md §1 and docs/BLOCKERS.md §2.
 //
 // What ships here is the independent, protocol-agnostic boundary that
 // pairing-capable adapters use:
@@ -23,6 +24,7 @@
 package credential
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -130,15 +132,38 @@ func (m *Memory) DeleteAllForDevice(deviceID string) error {
 	return nil
 }
 
-// CleanupHook adapts a provider to devicesvc's per-device cleanup hook. A
-// nil provider yields a nil hook (no credential store wired). The hook only
-// receives the device ID and ignores deletion errors at the service
-// boundary (there is no material to leak in an error string).
-func CleanupHook(p remote.CredentialProvider) func(string) {
-	if p == nil {
+// CleanupHook adapts providers to devicesvc's per-device cleanup hook. A nil
+// provider set yields a nil hook (no credential store wired). The hook only
+// receives the device ID and returns a generic error if any backend deletion
+// fails; provider error details are never exposed.
+func CleanupHook(p remote.CredentialProvider, identities ...ClientIdentityProvider) func(string) error {
+	hasIdentityProvider := false
+	for _, identityProvider := range identities {
+		if identityProvider != nil {
+			hasIdentityProvider = true
+			break
+		}
+	}
+	if p == nil && !hasIdentityProvider {
 		return nil
 	}
-	return func(deviceID string) { _ = p.DeleteAllForDevice(deviceID) }
+	return func(deviceID string) error {
+		failed := false
+		if p != nil {
+			if p.DeleteAllForDevice(deviceID) != nil {
+				failed = true
+			}
+		}
+		for _, identityProvider := range identities {
+			if identityProvider != nil && identityProvider.DeleteAllForDevice(context.Background(), deviceID) != nil {
+				failed = true
+			}
+		}
+		if failed {
+			return ErrBackendFailed
+		}
+		return nil
+	}
 }
 
 var _ remote.CredentialProvider = (*Memory)(nil)

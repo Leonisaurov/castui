@@ -2,6 +2,7 @@ package queue
 
 import (
 	"fmt"
+	"math/rand"
 	"testing"
 )
 
@@ -163,6 +164,70 @@ func TestReplaceResets(t *testing.T) {
 	q.Replace()
 	if q.Len() != 0 || q.Index() != 0 {
 		t.Fatalf("empty replace: len=%d index=%d", q.Len(), q.Index())
+	}
+}
+
+func TestMovePreservesCurrentItem(t *testing.T) {
+	q := New(item("a"), item("b"), item("c"), item("d"))
+	q.SetIndex(2) // c
+	if !q.Move(0, 3) {
+		t.Fatal("Move rejected valid indices")
+	}
+	if got := ids(q); fmt.Sprint(got) != "[b c d a]" {
+		t.Fatalf("items after moving a to the end = %v", got)
+	}
+	if cur, _ := q.Current(); cur.ID != "c" || q.Index() != 1 {
+		t.Fatalf("current = %q at %d, want c at 1", cur.ID, q.Index())
+	}
+
+	if !q.Move(q.Index(), 3) {
+		t.Fatal("Move rejected current item")
+	}
+	if cur, _ := q.Current(); cur.ID != "c" || q.Index() != 3 {
+		t.Fatalf("current after moving itself = %q at %d, want c at 3", cur.ID, q.Index())
+	}
+	if q.Move(-1, 0) || q.Move(0, q.Len()) {
+		t.Fatal("Move accepted an out-of-range index")
+	}
+}
+
+func TestShuffleUpcomingPreservesCurrentAndItems(t *testing.T) {
+	q := New(item("a"), item("b"), item("c"), item("d"), item("e"))
+	q.SetIndex(1)
+	if !q.ShuffleUpcoming(rand.New(rand.NewSource(42))) {
+		t.Fatal("ShuffleUpcoming rejected multiple upcoming items")
+	}
+	if cur, _ := q.Current(); cur.ID != "b" || q.Index() != 1 {
+		t.Fatalf("current = %q at %d after shuffle, want b at 1", cur.ID, q.Index())
+	}
+	if got := ids(q); got[0] != "a" || got[1] != "b" {
+		t.Fatalf("shuffle changed an item at or before current: %v", got)
+	}
+	seen := make(map[string]bool)
+	for _, id := range ids(q) {
+		seen[id] = true
+	}
+	if len(seen) != 5 {
+		t.Fatalf("shuffle lost or duplicated items: %v", ids(q))
+	}
+	q.SetIndex(3)
+	if q.ShuffleUpcoming(rand.New(rand.NewSource(1))) {
+		t.Fatal("ShuffleUpcoming should reject fewer than two upcoming items")
+	}
+}
+
+func TestClearAndKeepCurrent(t *testing.T) {
+	q := New(item("a"), item("b"), item("c"))
+	q.SetIndex(1)
+	if removed := q.KeepCurrent(); removed != 2 || q.Len() != 1 || q.Index() != 0 {
+		t.Fatalf("KeepCurrent removed=%d len=%d index=%d", removed, q.Len(), q.Index())
+	}
+	if cur, _ := q.Current(); cur.ID != "b" {
+		t.Fatalf("current after KeepCurrent = %q, want b", cur.ID)
+	}
+	q.Clear()
+	if q.Len() != 0 || q.Index() != 0 {
+		t.Fatalf("Clear left len=%d index=%d", q.Len(), q.Index())
 	}
 }
 

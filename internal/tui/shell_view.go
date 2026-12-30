@@ -233,9 +233,7 @@ func (m *Model) renderStacked(b *strings.Builder, tb *tab, w int, inline bool) {
 func (m *Model) mainView2(tb *tab) string {
 	mode := m.layoutMode()
 	var b strings.Builder
-	if bar := m.tabBarView(); bar != "" {
-		b.WriteString(bar + "\n")
-	}
+	b.WriteString(m.workspaceChrome(tb))
 	b.WriteString(m.statusLine(tb) + "\n")
 
 	// Render the player panel first (it records pendingSeek relative to
@@ -379,7 +377,6 @@ func (m *Model) statusLine(tb *tab) string {
 	} else if l != "cast" {
 		prov = l
 	}
-	left := titleStyle.Render("castui") + mutedStyle.Render("  "+prov+" · "+tb.dev.Name)
 	right := conn
 	if tb.connected {
 		right = ledPlaying.Render(g.ledOn) + " " + strings.TrimPrefix(conn, g.ledOn+" ")
@@ -387,9 +384,29 @@ func (m *Model) statusLine(tb *tab) string {
 			right = ledPaused.Render(g.ledOn) + " " + strings.TrimPrefix(conn, g.ledOn+" ")
 		}
 	}
-	gap := m.width - lipgloss.Width(left) - lipgloss.Width(right) - 2
-	if gap < 2 {
-		gap = 2
+	width := m.width
+	if width <= 0 {
+		width = 80
+	}
+	leftMax := width - lipgloss.Width(right) - 1
+	if leftMax < 1 {
+		return m.truncate(right, width)
+	}
+	prefix := "  " + prov + " · "
+	nameWidth := leftMax - lipgloss.Width("castui") - lipgloss.Width(prefix)
+	left := ""
+	if nameWidth < 0 {
+		left = mutedStyle.Render(m.truncate("castui"+prefix+tb.dev.Name, leftMax))
+	} else {
+		name := tb.dev.Name
+		if lipgloss.Width(name) > nameWidth {
+			name = m.truncate(name, nameWidth)
+		}
+		left = titleStyle.Render("castui") + mutedStyle.Render(prefix+name)
+	}
+	gap := width - lipgloss.Width(left) - lipgloss.Width(right)
+	if gap < 1 {
+		gap = 1
 	}
 	return left + strings.Repeat(" ", gap) + right
 }
@@ -463,7 +480,7 @@ func (m *Model) nowPlaying(tb *tab) string {
 	dur := m.duration(tb)
 	ts := formatDuration(tb.state.Position) + " / " + formatDurationOrDash(dur)
 	lines := []string{
-		labelStyle.Render("REPRODUCIENDO"),
+		labelStyle.Render(m.playbackHeader(tb)),
 		titleStyle.Render(title),
 		m.badge(tb) + "  " + ts + "  " + m.glyphs().dot + "  " + m.queueLine(tb),
 		m.progressBar(tb.state.Position, dur, m.barWidth()),
@@ -475,21 +492,46 @@ func (m *Model) nowPlaying(tb *tab) string {
 	return strings.Join(lines, "\n")
 }
 
+func (m *Model) playbackHeader(tb *tab) string {
+	if tb != nil && tb.mediaURL == "" && isActiveState(tb.state.PlayerState) {
+		return "REPRODUCCIÓN EXTERNA"
+	}
+	return "REPRODUCIENDO"
+}
+
 func (m *Model) transportHint(tb *tab) string {
 	g := m.glyphs()
+	caps := capabilitiesFor(tb)
 	ar := g.rightA
 	al := g.leftA
 	if m.isASCII() {
 		ar, al = "->", "<-"
 	}
+	var hints []string
 	switch tb.state.PlayerState {
 	case "PLAYING":
-		return mutedStyle.Render(g.pause + " pausa: espacio " + g.dot + " " + g.fwd + " +10s: " + ar + " " + g.dot + " " + g.rew + " -10s: " + al + " " + g.dot + " " + g.stop + " stop: s")
+		if caps.Pause {
+			hints = append(hints, g.pause+" pausa: espacio")
+		}
 	case "PAUSED":
-		return mutedStyle.Render(g.play + " play: espacio " + g.dot + " " + g.fwd + " +10s: " + ar + " " + g.dot + " " + g.rew + " -10s: " + al + " " + g.dot + " " + g.stop + " stop: s")
+		if caps.Play {
+			hints = append(hints, g.play+" play: espacio")
+		}
 	default:
-		return mutedStyle.Render(g.play + " play: espacio " + g.dot + " " + g.fwd + " +10s: " + ar + " " + g.dot + " " + g.rew + " -10s: " + al + " " + g.dot + " " + g.stop + " stop: s")
+		if caps.Play {
+			hints = append(hints, g.play+" play: espacio")
+		}
 	}
+	if caps.Seek {
+		hints = append(hints, g.fwd+" +10s: "+ar, g.rew+" -10s: "+al)
+	}
+	if caps.Stop && tb.ownsActiveMedia() {
+		hints = append(hints, g.stop+" stop: s")
+	}
+	if len(hints) == 0 {
+		return mutedStyle.Render("sin controles disponibles")
+	}
+	return mutedStyle.Render(strings.Join(hints, " "+g.dot+" "))
 }
 
 // --- picker (redesigned) ----------------------------------------------------
@@ -529,8 +571,8 @@ func (m *Model) pickerCardWidth() int {
 	return card
 }
 
-// devicePickerRows renders device rows in the browser's visual language:
-// kind icon, name, and right-aligned "addr · [kind]" meta. openTabs marks
+// devicePickerRows renders capability icons, a name, and right-aligned
+// "addr · [protocol]" metadata. openTabs marks
 // devices that already have a tab ("[abierta]") for the add-tab modal.
 // inner is the usable text width inside the panel (border+padding removed);
 // rows are built to exactly inner cells so nothing overflows the border.
@@ -544,16 +586,28 @@ func (m *Model) devicePickerRows(devs []device.Device, idx int, inner int, openT
 		if openTabs && m.tabForDevice(d) != nil {
 			meta += " · [abierta]"
 		}
-		// layout: ["> "|2sp][icon][sp][name padded][sp][meta]
+		// layout: ["> "|2sp][capability icons][sp][name padded][sp][meta]
+		icons := m.deviceCapabilityIcons(d)
+		if m.hasUnconfirmedEndpointPeer(d) {
+			if m.isASCII() {
+				icons += "~"
+			} else {
+				icons += "≈"
+			}
+		}
+		if m.deviceAvailabilityUnknown(d) {
+			icons += "?"
+		}
+		iconW := lipgloss.Width(icons)
 		name := deviceDisplayName(d)
-		const overhead = 2 + 1 + 1 + 1 // marker + icon + space + space before meta
+		overhead := 2 + iconW + 1 + 1 // marker + icons + spaces around name
 		nameW := inner - overhead - lipgloss.Width(meta)
 		if nameW < 6 || lipgloss.Width(meta) > inner-overhead-6 {
 			meta = ""
 			nameW = inner - overhead
 		}
 		name = m.truncate(name, nameW)
-		row := m.kindIcon(d) + " " + name + strings.Repeat(" ", max(0, nameW-lipgloss.Width(name)))
+		row := icons + " " + name + strings.Repeat(" ", max(0, nameW-lipgloss.Width(name)))
 		if meta != "" {
 			row += " " + mutedStyle.Render(meta)
 		}
@@ -567,27 +621,87 @@ func (m *Model) devicePickerRows(devs []device.Device, idx int, inner int, openT
 }
 
 // devicePickerDetail renders the selected-device pane (same role as the
-// browser detail): name, model, kind/address and the Roku hint if any.
+// browser detail): identity, discovered capabilities, protocols and hints.
 func (m *Model) devicePickerDetail(d device.Device, w int) string {
 	if w < 10 {
 		w = 10
 	}
 	lines := []string{labelStyle.Render("SELECCIONADO"), "", titleStyle.Render(m.truncate(deviceDisplayName(d), w-2))}
-	kind := "Cast"
-	if l := d.ProtocolLabel(); l == "roku-ecp" {
-		kind = "Roku"
-	} else if l != "cast" {
-		kind = l
-	}
-	meta := kind + " · " + d.Addr()
+	meta := d.Addr()
 	if d.Model != "" {
 		meta += " · " + d.Model
 	}
 	lines = append(lines, mutedStyle.Render(m.truncate(meta, w)))
+	physical := d.Physical()
+	if protocols := capabilityProtocols(physical.StreamingEndpoints()); len(protocols) > 0 {
+		lines = append(lines, mutedStyle.Render(m.truncate("streaming: "+strings.Join(protocols, ", "), w)))
+	}
+	if protocols := capabilityProtocols(physical.RemoteEndpoints()); len(protocols) > 0 {
+		lines = append(lines, mutedStyle.Render(m.truncate("mando: "+strings.Join(protocols, ", "), w)))
+	}
+	if m.hasUnconfirmedEndpointPeer(d) {
+		lines = append(lines, mutedStyle.Render(m.truncate("otro endpoint comparte la dirección; identidad no confirmada", w)))
+	}
+	lines = append(lines, mutedStyle.Render(m.truncate(m.deviceDiscoveryStatus(d), w)))
 	if d.Hint != "" {
 		lines = append(lines, "", mutedStyle.Render(m.truncate(m.glyphs().note+" "+d.Hint, w)))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *Model) hasUnconfirmedEndpointPeer(d device.Device) bool {
+	identity := d.Physical()
+	for _, list := range [][]device.Device{m.devices, m.deviceList} {
+		for _, candidate := range list {
+			other := candidate.Physical()
+			if other.ID == identity.ID || identity.HardwareID != "" && other.HardwareID == identity.HardwareID {
+				continue
+			}
+			if d.Host != "" && candidate.Host == d.Host {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (m *Model) deviceCapabilityIcons(d device.Device) string {
+	physical := d.Physical()
+	var icons []string
+	if len(physical.StreamingEndpoints()) > 0 {
+		if m.isASCII() {
+			icons = append(icons, "S")
+		} else {
+			icons = append(icons, "▶")
+		}
+	}
+	if len(physical.RemoteEndpoints()) > 0 {
+		if m.isASCII() {
+			icons = append(icons, "R")
+		} else {
+			icons = append(icons, "↔")
+		}
+	}
+	if len(icons) == 0 {
+		return "?"
+	}
+	return strings.Join(icons, "")
+}
+
+func capabilityProtocols(capabilities []device.EndpointCapability) []string {
+	seen := make(map[string]struct{}, len(capabilities))
+	var protocols []string
+	for _, capability := range capabilities {
+		if capability.Protocol == "" {
+			continue
+		}
+		if _, ok := seen[capability.Protocol]; ok {
+			continue
+		}
+		seen[capability.Protocol] = struct{}{}
+		protocols = append(protocols, capability.Protocol)
+	}
+	return protocols
 }
 
 func (m *Model) pickerView2() string {
@@ -602,7 +716,11 @@ func (m *Model) pickerView2() string {
 	}
 	// Status line: count while scanning / after discovery.
 	if m.scanning {
-		b.WriteString(mutedStyle.Render("buscando dispositivos…") + "\n")
+		status := "buscando dispositivos…"
+		if len(m.devices) > 0 {
+			status = fmt.Sprintf("%d detectados · buscando más…", len(m.devices))
+		}
+		b.WriteString(mutedStyle.Render(status) + "\n")
 	} else if len(m.devices) > 0 {
 		b.WriteString(mutedStyle.Render(fmt.Sprintf("%d en esta red", len(m.devices))) + "\n")
 	} else {
@@ -617,6 +735,16 @@ func (m *Model) pickerView2() string {
 		b.WriteString(footerStyle.Render(m.truncate(m.deviceActionHint(inner), cardW)))
 		return b.String()
 	}
+	if m.deviceInputOpen {
+		label := "IP o nombre del dispositivo"
+		if m.deviceInputBusy {
+			label = "buscando el dispositivo en esa dirección…"
+		}
+		body := label + "\n\n" + titleStyle.Render(m.deviceInputValue+"▏")
+		b.WriteString(m.panelStyle(false).Width(cardW).Render(body) + "\n")
+		b.WriteString(footerStyle.Render("escribe una IP/nombre · enter buscar · esc cancelar"))
+		return b.String()
+	}
 
 	var rows []string
 	if m.scanning && len(m.devices) == 0 {
@@ -624,7 +752,7 @@ func (m *Model) pickerView2() string {
 	}
 	rows = append(rows, m.devicePickerRows(m.devices, m.pickerIdx, inner, false)...)
 	if len(m.devices) == 0 && !m.scanning {
-		rows = append(rows, mutedStyle.Render("no se encontraron dispositivos Cast ni Roku"))
+		rows = append(rows, mutedStyle.Render("no se encontraron dispositivos; usa i para añadir una dirección"))
 	}
 	b.WriteString(m.panelStyle(false).Width(cardW).Render(strings.Join(rows, "\n")) + "\n")
 
@@ -638,9 +766,9 @@ func (m *Model) pickerView2() string {
 	if m.isASCII() {
 		sep = " - "
 	}
-	hint := "↑/↓ elegir" + sep + "enter acciones" + sep + "r reescanear" + sep + "q salir"
+	hint := "↑/↓ elegir" + sep + "enter acciones" + sep + "i añadir por IP" + sep + "r reescanear" + sep + "q salir"
 	if m.isASCII() {
-		hint = "up/down elegir - enter acciones - r reescanear - q salir"
+		hint = "up/down elegir - enter acciones - i IP - r reescanear - q salir"
 	}
 	b.WriteString(footerStyle.Render(m.truncate(hint, cardW)))
 	return b.String()

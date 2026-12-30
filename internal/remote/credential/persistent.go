@@ -13,12 +13,12 @@ import (
 
 // Persistent credential-provider boundary.
 //
-// The platform backend is selected in platform_linux.go / platform_other.go
-// (Linux uses the freedesktop.org Secret Service through `secret-tool`);
-// unsupported platforms report ErrBackendUnavailable. Any backend that
-// implements OS-protected secret storage can be injected, and then
-// LG/other adapters persist pairing material without changing a line of
-// adapter code.
+// The platform backend is selected by OS build tags: desktop Linux uses the
+// freedesktop.org Secret Service (`secret_service_linux.go`), Android/Termux
+// and unsupported platforms fail closed (`platform_android.go` and
+// `platform_other.go`). Any backend that implements OS-protected secret
+// storage can be injected, and then LG/other adapters persist pairing
+// material without changing adapter code.
 //
 // A plaintext file is deliberately not an implementation of Backend, and
 // Persistent has no fallback to Memory or to disk: if the backend is absent
@@ -154,14 +154,18 @@ func (p *Persistent) DeleteAllForDevice(deviceID string) error {
 	if err != nil {
 		return fmt.Errorf("%w: listado", ErrBackendFailed)
 	}
+	failed := false
 	for _, account := range accounts {
 		dev, _, ok := decodeAccount(account)
 		if !ok || dev != deviceID {
 			continue
 		}
 		if err := p.backend.Delete(p.service, account); err != nil {
-			return fmt.Errorf("%w: borrado", ErrBackendFailed)
+			failed = true
 		}
+	}
+	if failed {
+		return fmt.Errorf("%w: borrado", ErrBackendFailed)
 	}
 	return nil
 }

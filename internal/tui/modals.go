@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -91,12 +92,98 @@ func (m *Model) openDeviceSelector() (tea.Model, tea.Cmd) {
 	m.deviceErr = ""
 	m.deviceList = append([]device.Device(nil), m.devices...)
 	m.deviceIdx = m.preselectDevice(m.deviceList)
-	if m.opts.Scan == nil {
+	if !m.canScan() {
 		m.deviceScanning = false
 		return m, nil
 	}
 	m.deviceScanning = true
 	return m, m.scanCmd("device")
+}
+
+func (m *Model) openDeviceIPInput(source string) {
+	m.deviceInputOpen = true
+	m.deviceInputValue = ""
+	m.deviceInputBusy = false
+	m.deviceInputSource = source
+	if source == "device" {
+		m.deviceErr = ""
+	} else {
+		m.errLine = ""
+	}
+}
+
+func (m *Model) resolveDeviceCmd(raw string) tea.Cmd {
+	m.deviceInputGen++
+	gen, source, resolveDevice := m.deviceInputGen, m.deviceInputSource, m.opts.ResolveDevice
+	ctx, cancel := context.WithTimeout(m.ctx, 18*time.Second)
+	m.deviceInputCancel = cancel
+	return func() tea.Msg {
+		defer cancel()
+		dev, err := resolveDevice(ctx, raw)
+		return deviceResolvedMsg{gen: gen, source: source, raw: raw, device: dev, err: err}
+	}
+}
+
+func (m *Model) deviceInputKey(key string) (tea.Model, tea.Cmd) {
+	if m.deviceInputBusy && key != "esc" {
+		return m, nil
+	}
+	switch key {
+	case "esc":
+		m.deviceInputGen++
+		if m.deviceInputCancel != nil {
+			m.deviceInputCancel()
+			m.deviceInputCancel = nil
+		}
+		m.deviceInputOpen = false
+		m.deviceInputBusy = false
+		m.deviceInputValue = ""
+	case "enter":
+		if m.deviceInputBusy {
+			return m, nil
+		}
+		raw := strings.TrimSpace(m.deviceInputValue)
+		if raw == "" {
+			m.deviceInputValue = ""
+			if m.deviceInputSource == "device" {
+				m.deviceErr = "escribe una IP o nombre de dispositivo"
+			} else {
+				m.errLine = "escribe una IP o nombre de dispositivo"
+			}
+			return m, nil
+		}
+		m.deviceInputBusy = true
+		return m, m.resolveDeviceCmd(raw)
+	case "backspace":
+		if runes := []rune(m.deviceInputValue); len(runes) > 0 {
+			m.deviceInputValue = string(runes[:len(runes)-1])
+		}
+	case "ctrl+u":
+		m.deviceInputValue = ""
+	default:
+		if len(key) == 1 && (key[0] >= 'a' && key[0] <= 'z' || key[0] >= 'A' && key[0] <= 'Z' || key[0] >= '0' && key[0] <= '9' || strings.ContainsRune(".-:%", rune(key[0]))) {
+			m.deviceInputValue += key
+		}
+	}
+	return m, nil
+}
+
+func appendDeviceUnique(devices []device.Device, candidate device.Device) []device.Device {
+	if indexOfDevice(devices, candidate) >= 0 {
+		return devices
+	}
+	return append(devices, candidate)
+}
+
+func indexOfDevice(devices []device.Device, candidate device.Device) int {
+	identity := candidate.Physical()
+	for i, existing := range devices {
+		physical := existing.Physical()
+		if physical.ID == identity.ID || identity.HardwareID != "" && physical.HardwareID == identity.HardwareID {
+			return i
+		}
+	}
+	return -1
 }
 
 // preselectIndex is the single device-preselection rule shared by the
@@ -149,6 +236,9 @@ func (m *Model) preselectDevice(devices []device.Device) int {
 // deviceKey adds or focuses tabs. It never closes the current session or media
 // server: choosing another TV opens a new tab (or jumps to the existing one).
 func (m *Model) deviceKey(key string) (tea.Model, tea.Cmd) {
+	if m.deviceInputOpen {
+		return m.deviceInputKey(key)
+	}
 	if m.deviceActionOpen {
 		return m.deviceActionKey(key)
 	}
@@ -156,29 +246,20 @@ func (m *Model) deviceKey(key string) (tea.Model, tea.Cmd) {
 	case "esc", "?":
 		m.deviceOpen = false
 	case "r":
-		if m.opts.Scan != nil && !m.deviceScanning {
+		if m.canScan() && !m.deviceScanning {
 			m.deviceScanning = true
 			m.deviceErr = ""
 			return m, m.scanCmd("device")
 		}
 	case "m":
-		// Open the autonomous remote for the highlighted device without
-		// creating/opening a streaming tab (shared device-ID path).
+		// Keep the remote shortcut within the explicit action flow so it
+		// creates or focuses the matching device workspace.
 		if len(m.deviceList) == 0 {
 			return m, nil
 		}
-		dev := m.deviceList[m.deviceIdx]
-		id := dev.Physical().ID
-		if m.devicesSvc != nil {
-			phys, err := m.devicesSvc.Register(dev.Physical())
-			if err != nil {
-				m.deviceErr = "registro: " + err.Error()
-				return m, nil
-			}
-			id = phys.ID
-		}
-		m.deviceOpen = false
-		return m.openRemoteForDevice(id)
+		return m.openDeviceRemoteAction(m.deviceList[m.deviceIdx], "device")
+	case "i":
+		m.openDeviceIPInput("device")
 	case "up", "k":
 		if m.deviceIdx > 0 {
 			m.deviceIdx--

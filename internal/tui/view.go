@@ -57,7 +57,20 @@ var (
 // drawn widgets. Remote placement is handled inside remoteView itself
 // (its layout stores absolute origins), so it is excluded here.
 func (m *Model) View() string {
+	m.viewMu.Lock()
+	defer m.viewMu.Unlock()
+
 	frame, screen := m.frameAndScreen()
+	if screen != screenMain || m.quitting {
+		m.pendingGraphics += m.artworkDisplay.Hide()
+	}
+	if screen != screenBrowser || m.quitting {
+		m.pendingGraphics += m.browserPreviewDisplay.Hide()
+	}
+	if m.pendingGraphics != "" {
+		frame = m.pendingGraphics + frame
+		m.pendingGraphics = ""
+	}
 	return m.placeInFrame(screen, frame)
 }
 
@@ -69,15 +82,11 @@ func (m *Model) frameAndScreen() (string, string) {
 		return m.settingsView(), screenSettings
 	case m.showHelp:
 		return m.helpView(), screenHelp
-	case m.browserOpen:
-		return m.browserView(), screenBrowser
 	case m.urlOpen:
 		return m.urlView(), screenURL
 	case m.deviceOpen:
 		return m.deviceView(), screenDevice
-	case m.queueOpen:
-		return m.queueView(), screenQueue
-	case m.remoteOpen:
+	case m.remoteOpen && (m.tab() == nil || m.tab().workspace.mode != workspaceRemote):
 		return m.remoteView(), screenRemote
 	case m.picker || len(m.tabs) == 0:
 		return m.pickerView2(), screenPicker
@@ -86,8 +95,116 @@ func (m *Model) frameAndScreen() (string, string) {
 		if tb == nil {
 			return m.pickerView2(), screenPicker
 		}
-		return m.mainView2(tb), screenMain
+		chrome := m.workspaceChrome(tb)
+		switch tb.workspace.mode {
+		case workspaceRemote:
+			return chrome + m.remoteView(), screenRemote
+		case workspaceSettings:
+			return chrome + m.fullSettingsView(), screenSettings
+		default:
+			if m.browserOpen {
+				return chrome + m.browserView(), screenBrowser
+			}
+			if m.queueOpen {
+				return chrome + m.queueView(), screenQueue
+			}
+			return m.mainView2(tb), screenMain
+		}
 	}
+}
+
+func (m *Model) workspaceChrome(tb *tab) string {
+	var b strings.Builder
+	if bar := m.tabBarView(); bar != "" {
+		b.WriteString(bar + "\n")
+	}
+	b.WriteString(m.workspaceModeBar(tb) + "\n")
+	if tb != nil && tb.workspace.mode == workspaceCast {
+		b.WriteString(m.castBrowseModeBar() + "\n")
+	}
+	return b.String()
+}
+
+func (m *Model) workspaceChromeLineCount(tb *tab) int {
+	lines := m.workspaceModeBarLineCount()
+	if tb != nil {
+		lines++ // device tabs
+		if tb.workspace.mode == workspaceCast {
+			lines++ // Files / Library selector
+		}
+	}
+	return lines
+}
+
+func (m *Model) workspaceModeBarLineCount() int {
+	if m.width > 0 && m.width < 38 {
+		return 3
+	}
+	if m.width > 0 && m.width < 64 {
+		return 2
+	}
+	return 1
+}
+
+func (m *Model) workspaceModeBar(tb *tab) string {
+	mode := workspaceCast
+	if tb != nil && tb.workspace.mode.valid() {
+		mode = tb.workspace.mode
+	}
+	labels := []string{"Cast", "Remote Control", "Settings"}
+	render := func(index int, showKey bool) string {
+		label := labels[index]
+		if showKey {
+			label = fmt.Sprintf("%s  F%d", label, index+1)
+		}
+		if workspaceMode(index) == mode {
+			return activeTabStyle.Render("[" + label + "]")
+		}
+		return tabStyle.Render(" " + label + " ")
+	}
+	sep := mutedStyle.Render("  ·  ")
+	if m.isASCII() {
+		sep = mutedStyle.Render("  |  ")
+	}
+	var line string
+	switch m.workspaceModeBarLineCount() {
+	case 3:
+		line = strings.Join([]string{render(0, true), render(1, true), render(2, true)}, "\n")
+	case 2:
+		line = strings.Join([]string{render(0, true) + sep + render(1, true), render(2, true)}, "\n")
+	default:
+		line = strings.Join([]string{render(0, true), render(1, true), render(2, true)}, sep)
+	}
+	if m.width > 0 && lipgloss.Width(line) > m.width {
+		lines := strings.Split(line, "\n")
+		for i := range lines {
+			lines[i] = m.truncate(lines[i], m.width)
+		}
+		line = strings.Join(lines, "\n")
+	}
+	return line
+}
+
+func (m *Model) castBrowseModeBar() string {
+	files := tabStyle.Render(" Files ")
+	library := tabStyle.Render(" Library ")
+	if m.browserMode == browseFiles {
+		files = activeTabStyle.Render("[Files]")
+	} else {
+		library = activeTabStyle.Render("[Library]")
+	}
+	sep := mutedStyle.Render("  ·  ")
+	if m.isASCII() {
+		sep = mutedStyle.Render("  |  ")
+	}
+	line := files + sep + library
+	if m.width <= 0 || m.width >= 32 {
+		line += mutedStyle.Render("  ctrl+b")
+	}
+	if m.width > 0 && lipgloss.Width(line) > m.width {
+		line = m.truncate(line, m.width)
+	}
+	return line
 }
 
 // tabPart is one piece of the tab bar; separators are added by the renderer.
@@ -221,8 +338,24 @@ func (m *Model) tabBarView() string {
 		return m.renderTabParts(best)
 	}
 
+	if m.active > 0 || m.active < n-1 {
+		ellipsis := ellipsisFor(m)
+		sep := " │ "
+		if m.isASCII() {
+			sep = " | "
+		}
+		segmentWidth := width - lipgloss.Width(ellipsis) - lipgloss.Width(sep)
+		if segmentWidth > 0 {
+			segment := truncateWidthMode(m.tabSeg(m.active, 18), segmentWidth, !m.isASCII())
+			if m.active > 0 {
+				return mutedStyle.Render(ellipsis+sep) + activeTabStyle.Render(segment)
+			}
+			return activeTabStyle.Render(segment) + mutedStyle.Render(sep+ellipsis)
+		}
+	}
+
 	// Even the bare active segment is too wide: truncate it by display width.
-	return activeTabStyle.Render(truncateWidth(m.tabSeg(m.active, 18), width))
+	return activeTabStyle.Render(truncateWidthMode(m.tabSeg(m.active, 18), width, !m.isASCII()))
 }
 
 // truncateWidth cuts s to at most width terminal cells, ending in … when it
@@ -360,9 +493,9 @@ func (m *Model) queueView() string {
 	}
 	// Header: count + now-playing + next
 	if tb.q.Len() == 0 {
-		b.WriteString(mutedStyle.Render("(cola vacía — añade desde archivos con l)") + "\n")
+		b.WriteString(mutedStyle.Render("(cola vacía — añade desde archivos con l) · repetir: "+tb.repeat.String()) + "\n")
 	} else {
-		b.WriteString(mutedStyle.Render(fmt.Sprintf("%d elementos · actual %d/%d", tb.q.Len(), tb.q.Index()+1, tb.q.Len())) + "\n")
+		b.WriteString(mutedStyle.Render(fmt.Sprintf("%d elementos · actual %d/%d · repetir: %s", tb.q.Len(), tb.q.Index()+1, tb.q.Len(), tb.repeat.String())) + "\n")
 	}
 	win := m.browserWindow()
 	start := 0
@@ -403,7 +536,8 @@ func (m *Model) queueView() string {
 	if n := m.noticeView(); n != "" {
 		b.WriteString("\n" + n)
 	}
-	b.WriteString("\n" + footerStyle.Render("↑/↓ mover · enter reproducir · x eliminar · esc cerrar · clic 2x reproducir"))
+	footer := "↑/↓ seleccionar · [/] reordenar · n siguiente · ctrl+x quitar pendientes · r repetir · s mezclar · enter reproducir · x eliminar · esc cerrar"
+	b.WriteString("\n" + footerStyle.Render(m.truncate(footer, m.width)))
 	return b.String()
 }
 
@@ -449,6 +583,16 @@ func (m *Model) deviceViewNew() string {
 		b.WriteString(footerStyle.Render(m.truncate(m.deviceActionHint(inner), cardW)))
 		return b.String()
 	}
+	if m.deviceInputOpen {
+		label := "IP o nombre del dispositivo"
+		if m.deviceInputBusy {
+			label = "buscando el dispositivo en esa dirección…"
+		}
+		body := label + "\n\n" + titleStyle.Render(m.deviceInputValue+"▏")
+		b.WriteString(m.panelStyle(false).Width(cardW).Render(body) + "\n")
+		b.WriteString(footerStyle.Render("escribe una IP/nombre · enter buscar · esc cancelar"))
+		return b.String()
+	}
 
 	var rows []string
 	if m.deviceScanning && len(m.deviceList) == 0 {
@@ -456,7 +600,7 @@ func (m *Model) deviceViewNew() string {
 	}
 	rows = append(rows, m.devicePickerRows(m.deviceList, m.deviceIdx, inner, true)...)
 	if len(m.deviceList) == 0 && !m.deviceScanning {
-		rows = append(rows, mutedStyle.Render("no se encontraron dispositivos Cast ni Roku"))
+		rows = append(rows, mutedStyle.Render("no se encontraron dispositivos Cast, Roku ni DLNA"))
 	}
 	b.WriteString(m.panelStyle(false).Width(cardW).Render(strings.Join(rows, "\n")) + "\n")
 
@@ -467,9 +611,9 @@ func (m *Model) deviceViewNew() string {
 		b.WriteString(errorStyle.Render("! "+m.deviceErr) + "\n")
 	}
 	sep := " · "
-	hint := "↑/↓ elegir" + sep + "enter acciones" + sep + "r reescanear" + sep + "esc cancelar"
+	hint := "↑/↓ elegir" + sep + "enter acciones" + sep + "i añadir por IP" + sep + "r reescanear" + sep + "esc cancelar"
 	if m.isASCII() {
-		hint = "up/down elegir - enter acciones - r reescanear - esc cancelar"
+		hint = "up/down elegir - enter acciones - i IP - r reescanear - esc cancelar"
 	}
 	b.WriteString(footerStyle.Render(m.truncate(hint, cardW)))
 	return b.String()
@@ -517,10 +661,13 @@ func (m *Model) helpView() string {
 		}},
 		{"Dispositivo y pestañas", [][2]string{
 			{"tab / shift+tab", "siguiente / anterior pestaña"},
+			{"alt+left/right", "siguiente / anterior dispositivo desde cualquier modo"},
 			{"1..9", "saltar a pestaña"},
 			{"t / + / d", "añadir / abrir pestaña (selector)"},
+			{"F1 / F2 / F3", "Cast / Remote Control / Settings"},
+			{"ctrl+b", "cambiar Files / Library dentro de Cast"},
 			{"ctrl+w", "cerrar pestaña activa"},
-			{"k", "mando físico (Cast y Roku)"},
+			{"k", "abrir Remote Control para el dispositivo activo"},
 			{"g", "remoto incrustado en la pantalla principal (abre sesión)"},
 			{"m (selector)", "abrir mando del dispositivo sin conectar streaming"},
 			{"a (en mando)", "control completo (sin remapeo de comandos)"},

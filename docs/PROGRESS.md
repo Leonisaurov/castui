@@ -1,5 +1,404 @@
 # CastUI — Master Roadmap Progress Record
 
+## Phase XXI qualification and deployment follow-up (2026-12-28)
+
+- Confirmed local source state: `835baa8fe035cd12cf305e68494183e467902379`,
+  three commits ahead of live feature ref `48e1be4d9e8892c2f366b3fd98f1293d473e1616`.
+  Protected `main` and `rc/phase-v-8d633663` remain unchanged; pre-existing
+  untracked Arch outputs and alternate worktrees were preserved.
+- Static flow review: the normal interactive path bypasses `device.Discover`,
+  creates the picker, and schedules the 10-second cancellable progressive scan
+  from `Model.Init`. Six source workers share the context; generation checks
+  drop stale messages. Headless listing and explicit target resolution retain
+  synchronous behavior. No actual first-frame, input-ready or discovery-latency
+  measurements are available.
+- The focused `internal/device` tests passed before the TUI label correction.
+  Two later targeted CLI/device/TUI test commands were terminated with exit 137
+  after TCR observed memory below its fixed 1 GiB reserve. `gofmt` and
+  `git diff --check` passed, but the corrected TUI/CLI source has no completed
+  test/build qualification. The most recent resource snapshot was 930 MiB; no
+  retry was made. Hosted CI was not dispatched because its known billing gate
+  remains unresolved.
+- Automatic unification is deliberately restricted to exact shared physical
+  or hardware identities. Current `hardware_id` producers include Android TV
+  Remote v2's advertised `bt` value, DLNA UDN, and LG SSAP UPnP UUID; ADB mDNS
+  still publishes only provisional endpoint identity. No confirmed
+  link/separate UI or persistent association record exists. Do not equate
+  different protocol IDs, names, models or IP addresses; a future association
+  must preserve each protocol's credential identity and require reconfirmation
+  when a provisional endpoint address changes.
+- The LG systemd user unit reported active, but its current AVTransport state
+  was not queried. No LAN discovery or TV operation was sent; active service
+  state does not establish active playback or discovery availability.
+- The normal `castui` command still points through the intentional symlink to
+  the prior `e09f480+dirty` executable (SHA-256
+  `1a63152b3fdfea60a52338b3f48b486a0ef79722f0dfc4db8fd0f714c201ffd8`), which
+  reports `commit unknown`. No build/install was performed. Before publication,
+  local-only commit metadata must be corrected using the verified identity from
+  `main`; no push was made.
+- Next qualification gate: after a stable TCR preflight above the reserve, run
+  the focused discovery/TUI/CLI tests once, then a version-stamped native build
+  and safe atomic installation with rollback. Measure startup using that exact
+  executable. The current mock test is not a real startup benchmark.
+
+## Phase XXI — responsive discovery and unified capability presentation (2026-12-28)
+
+- Normal interactive startup no longer waits for `device.Discover`. The picker
+  renders with a subtle status and schedules a cancellable 10-second scan; six
+  sources report incrementally. Headless listing and explicit target/diagnostic
+  startup behavior are preserved. Scanning only registers observations and
+  does not connect or pair.
+- `device.MergeDiscoveredDevices` and workspace reconciliation use matching
+  physical IDs or shared hardware IDs only. Capability updates retain protocol
+  metadata and existing playback/remote sessions. Name/IP-only peers remain
+  unmerged, with an explicit uncertain-identity marker and selected-device
+  detail. Capability icons, per-protocol details, and unknown saved-device
+  status are exposed in the picker/settings.
+- LG absence is not attributed to a specific cause: ordinary discovery includes
+  DLNA MediaRenderer without an LG filter, while power state, multicast and
+  description timeout remain possible. No new physical query occurred; prior
+  owner-confirmed playback remains separate evidence.
+- `internal/device` focused tests passed on the first admitted attempt. That
+  attempt found a TUI compile error (`m.tr` absent); commit `50f3cd8` fixes it.
+  Formatting and diff checks pass, but post-fix TUI/CLI tests and build were not
+  admitted at 767 MiB versus the 1 GiB TCR reserve. The normal `castui` command
+  remains the old `e09f480+dirty` executable; no install or TV interaction was
+  performed. Local publication awaits review of the unallowlisted author
+  metadata on `cdb5a1b`.
+
+## Phase XX — browser preview context cleanup (2026-12-28)
+
+- A current preview result now cancels its completed generation context before
+  clearing the cancel function, avoiding retention of completed child contexts
+  by the long-running TUI. A focused regression was added; stale results remain
+  rejected as before.
+- `gofmt` and `git diff --check` passed. No test/build or local installation
+  update was performed: the latest available-memory reading was 448 MiB, below
+  TCR's unchanged 1 GiB reserve. The active LG session was not touched.
+
+## Phase XIX — browser photo and video previews (2026-12-28)
+
+- Browser selection now has a distinct preview path: local photos use the
+  bounded image loader, while videos use optional local `ffmpeg` to emit one
+  frame to memory. Extraction is limited to one thread, local `file,pipe`
+  protocols, a four-second timeout, 640×360 output and the existing 12 MiB
+  image limit; original media is never modified.
+- The TUI source adds async selection-bound previews, cancellation and stale
+  result rejection, a 24 MiB LRU cache keyed by file identity metadata, and a
+  separate graphics display cleaned on resize/view transitions. It reuses the
+  existing Kitty/Sixel/Unicode renderers and terminal-cell geometry; choosing a
+  preview does not initiate playback.
+- Source commit `c50f3dec471afc1d80c0323817c28ea561db792a` is published.
+  Focused `internal/termimage` and `internal/tui` preview tests passed under
+  TCR with a 1 GiB reserve after correcting the renderer fixture's missing
+  interactive-terminal flag. Formatting and `git diff --check` passed; the full
+  suite was not run. The normal executable was inspected but not replaced when
+  available memory measured 1019 MiB, below the fixed reserve. No TV/device
+  action occurred, and the active LG viewing service was preserved.
+- Before any subsequent install, derive the deterministic version from
+  `packaging/version.sh` and stamp both `main.version` and `main.commit` via
+  linker flags; do not rely on the current binary's `commit unknown` default.
+  Next: one stamped native build/install with rollback when TCR admission is
+  stable, followed by optional playlists/history/resume.
+
+## Phase X — per-device primary workspaces (2026-12-28)
+
+- Development commits `e771976` and `6c9763d` add the integrated `Cast`,
+  `Remote Control` and `Settings` navigation to each physical-device tab, while
+  keeping `Files` and `Library` as a separate Cast-only switch. Alt+Left/Right
+  switches devices from all three modes; the top tab interface still provides
+  device addition.
+- Remote-only selection creates/focuses the correct workspace without a Cast
+  connection. The explicit playback path lazily connects Cast; mode/device
+  navigation itself does not play, stop or replace media. Remote target browsing
+  is constrained to the active workspace's physical identity; existing remote
+  service sessions and per-tab playback/queue state are retained across views.
+- Each tab restores its primary mode, Files/Library state, queue view, Settings
+  section/row, and remote protocol/focus/layout. Global Settings explicitly
+  describes application preferences as shared. Browser/queue/remote mouse
+  coordinates and responsive view sizing account for the added navigation rows.
+- Added regressions for mode labels and non-disruptive navigation, per-device
+  workspace restoration, lazy playback connection, Remote-only tab creation,
+  and active-device target isolation. `gofmt` and `git diff --check` passed; no
+  Go tests/build/vet/race or Runtime checks ran locally under the CI-only rule.
+  Hosted workflows were not retried against the known billing gate; no physical
+  device was contacted.
+- Next product work: named persistent playlists and device-associated playback
+  history/resume, then terminal-cell artwork geometry. The Android credential
+  backend remains fail-closed; physical qualification remains unauthorized.
+
+## Phase VII — Termux r29 packages and durable cleanup (2026-12-28)
+
+- Frozen source remains `8d63366353c880df841578a20cada861aac1654a` at
+  `rc/phase-v-8d633663`; protected `main` is unchanged. The four Termux
+  artifacts and the Arch main package now share this source. Paths and SHA-256
+  values are in `docs/RELEASE_CANDIDATE.md`; historical `1160974d` Termux
+  packages/runtime evidence remain separate.
+- The four existing candidate `.deb` files under
+  `dist/qualified/8d63366-ndk29-tcr/` were inspected and their checksum
+  sidecars pass. ELF and Go build info identify NDK `29.0.14206865`, Android
+  API 24, Go 1.27.5, expected target architecture and Bionic interpreter. The
+  r27c pin remains in hosted SDK provisioning; the existing local wrapper
+  supports explicit `ANDROID_NDK_HOME`, so no candidate source change or NDK
+  download was needed.
+- Candidate Termux package installation and Runtime qualification are
+  outstanding. The `termux` command is an ADB/SSH bridge to the physical
+  tablet; it was not invoked. The host has no PRoot or Bionic linker, QEMU was
+  not run, and hosted workflows were not re-dispatched due the billing gate.
+- Development commit `5daa5f4c90e9b43ddd09e9ec4259565ee71b3c6c` adds an
+  atomic per-device cleanup journal containing only device IDs, startup
+  recovery before registration, explicit forget lifecycle, fail-closed marker
+  handling and sanitized pending status. It does not persist pairing secrets
+  or private keys. Android `PlatformBackend` remains fail-closed; no concrete
+  Android signer/consent bridge was added.
+- Go 1.24.0 tests passed for `cmd/castui`, `internal/devicesvc`,
+  `internal/remote/credential`, `internal/remote/androidtvremote`, and
+  `internal/tui`; cleanup lifecycle race tests, `go vet`, and formatting checks
+  also passed under TCR's 3 GiB cap and protected 1 GiB reserve. No Go 1.24
+  Android cross-package build or candidate Runtime test was performed.
+- No push or history rewrite: the unpublished ancestors contain restricted
+  author/committer metadata. The frozen tag and protected `main` were not
+  changed. The package set is source-coherent but is not a fully qualified or
+  stable release.
+- Next release task: Runtime-qualify these candidate packages in an authorized
+  isolated Termux Runtime environment. Next product task: advance the Android
+  signer only after a supported consent-capable bridge is identified.
+
+## Phase VI historical snapshot (superseded by Phase VII)
+
+- Product/source checkpoint: `8d63366353c880df841578a20cada861aac1654a` on
+  `work/product-maturation-distribution`; protected `main` is unchanged at
+  `b2075a96e17d83647fec10a192c5d280ad832f91`. Local tag
+  `rc/phase-v-8d633663` preserves this frozen candidate independently of later
+  development.
+- Phase VI source/test commit
+  `a6bdc5595dfa6d74e3cf4c341d464b3083c7d9b6` is local on the same development
+  branch; no push was made, and the candidate tag and protected `main` remain
+  unchanged.
+- The source candidate preserves Google Cast, Roku multimedia streaming,
+  native DLNA, independent remote targets/sessions, configurable capability-
+  aware controls, playback ownership, terminal artwork renderers and
+  multi-architecture packaging. This slice adds LG SSAP unmute using the
+  existing `setMute` URI with a false payload; the fixture passes, but LG
+  remains physically unqualified.
+- On the candidate's exact code tree, Go 1.27.5 passed full
+  `tcr -v go test ./... -count=1`, `tcr -v go vet ./...`, `tcr -v go build
+  ./...`, and CI's selected six-package `go test -race` set. TCR retained its
+  3 GiB `MemoryMax` and 1 GiB free-RAM guard.
+- Arch x86_64 main/debug packages from this SHA are stored outside Git history
+  under `dist/qualified/8d63366-tcr`. Checksums, package metadata and an
+  isolated `pacman --root` install/CLI/config/removal test are recorded in
+  `docs/RELEASE_CANDIDATE.md`; the test config remained mode `0600` after
+  removal. No interactive TUI was started.
+- No Termux packages were built from this candidate. An official Arch `dpkg`
+  package (`1.23.12-1`) was verified against the trusted Arch keyring and
+  repository SHA-256, extracted in a private temporary directory, and its
+  `dpkg-deb` rebuilt/re-inspected a test-only historical Termux x86_64 package.
+  The candidate build script then stopped before compilation with exit 1: the
+  pinned NDK `27.2.12479018` compiler is absent from the configured SDK path.
+  The four old Termux artifacts remain from `1160974d`; the old Arch artifacts
+  from d7; there is no same-source five-target release. Hosted package/Runtime
+  jobs remain billing-blocked and were not retried.
+- Phase VI development adds an optional `ClientIdentityProvider` boundary:
+  separate certificate chains, opaque signer IDs, `crypto.Signer`, constrained
+  TLS RSA schemes, explicit `PairingAuthorizer`, pending commit after
+  `SecretAck`, abort on failure/cancellation, and per-device local cleanup.
+  The legacy PEM flow also delays storage until `SecretAck`. `cmd/castui` does
+  not wire a signer provider or consent UI, and Android `PlatformBackend`
+  remains fail-closed; no Termux KeyStore integration, plaintext fallback or
+  remote-TV revocation claim was added.
+- `devicesvc` now tracks synchronous and interactive pairing operations by
+  device, cancels/drains them before removal/expiry credential cleanup, and
+  rejects same-ID registration until cleanup succeeds. Failed cleanup is
+  retried by a repeated `Remove` or later expiration sweep, but retry state is
+  in-memory only and does not survive process restart. Playback and unrelated
+  devices are unaffected.
+- Go 1.27.5 passed `tcr -v go test ./internal/remote/credential
+  ./internal/remote/androidtvremote ./internal/devicesvc -count=1` under TCR's
+  3 GiB cap and 1 GiB reserve. Tests cover signer lifecycle, TLS 1.2/1.3 scheme
+  selection, no legacy fallback, altered `SecretAck` rejection, cancellation
+  before and after ack, removal/drain of interactive and synchronous pairing,
+  late PairSession creation, and best-effort per-device deletion with generic
+  cleanup logging. The altered-ack and partial-delete regressions passed after
+  their fixes; the interactive-removal ordering test also failed before the
+  service-owned pairing registry and passed afterward. Targeted `go vet` for
+  those
+  three packages, `gofmt` and `git diff --check` passed. The initial
+  low-headroom attempt exited 137 before
+  test execution; no limits were lowered. Full repository tests/build/vet and
+  Go 1.24 compatibility remain unverified for this development slice.
+- No branch push: unpublished history includes personal-email metadata; keep
+  the repository private and preserve the prepared Support request. No
+  physical TVs were contacted. Embedded artwork metadata extraction and exact
+  terminal cell geometry remain open.
+- Next release action: provision the pinned NDK in an approved, resource-
+  admitted environment and build all four packages from this frozen SHA;
+  Runtime qualification still requires the hosted gate to clear. Next product
+  validation action: run the focused credential and Remote v2 suites under TCR
+  when the protected reserve admits them; then continue only against a
+  supported Android bridge while keeping persistence fail-closed.
+
+## Earlier repository and remote-target checkpoint (before artifact recovery)
+
+- The canonical repository is `Leonisaurov/castui`, with `main` at
+  `b2075a96e17d83647fec10a192c5d280ad832f91`; the development branch preserves
+  the application qualification baseline `1160974d`, package correction
+  `d7c6a1ce` and subsequent documentation-only checkpoints. Its default branch
+  is `main`; only these two branches exist on GitHub. The local 43-commit
+  `refine/remote-interaction` continuation is already an ancestor of both
+  selected histories, not a separately unpublished line.
+- The remote target chooser is implemented in the TUI: `d` opens the
+  independent list, `r` requests explicit discovery, `enter` opens the chosen
+  remote session, and navigation/closing sends no commands. It displays
+  verified, provisional, missing-adapter and unverifiable endpoints, does not
+  pick the first device when no media tab exists, and preserves an explicitly
+  selected remote target across media-tab changes. Go CI passed the regression
+  tests; interactive TUI behavior is not executed by Termux Runtime.
+- Hosted validation on source SHA `1160974d` passed CI run `52256051483` and
+  Termux Runtime run `52256051485`. Package run `52256051489` built all four
+  Termux `.deb` files and checksums; package contents and Android ELF targets
+  were verified. Its Arch job failed before package construction because it
+  fetched the private source via HTTPS. The correction is committed as
+  `d7c6a1ce` and pushed to the feature branch using the exact local checkout.
+- The d7 runs `52258648359` (CI), `52258648431` (packages) and `52258648343`
+  (Runtime) failed before any job step. GitHub's check annotation states that
+  jobs were not started because recent account payments failed or the spending
+  limit needs to be increased. No retry, billing change, artifact or d7 test
+  result is claimed. Resume only after the owner resolves the billing gate.
+- Termux Runtime completed install, CLI/config smoke, local Cast/Roku/DLNA and
+  credential fixture tests, removal and user-config preservation on all four
+  targets. The selected backends were `proot+qemu` for aarch64 and ARMv7, and
+  `proot` for i686 and x86_64. This is Termux Runtime evidence, not native
+  Android-device or interactive-TUI qualification. The x86_64 doctor reported
+  unavailable user namespaces; its PRoot execution still passed.
+- The repository was made private again before publishing the artifacts. Two
+  detached intermediate commit objects remain authenticated-API-retrievable
+  with three personal author/committer email fields and five queued, zero-run
+  check suites each. Neither object is reachable from any branch; both have
+  the same source tree as the current sanitized feature tip. There are no
+  Actions runs, check runs, pull requests or artifacts associated with them.
+  The anonymous repository request returns 404 while private. A focused
+  GitHub Support request is prepared; do not make the repository public until
+  Support confirms the objects/suites are no longer retrievable.
+- A mode-0600 bundle at
+  `<private-backup>/castui-sanitized-refs.bundle`
+  verifies the 12 local/tracking refs as of d7. The later documentation-only
+  `c07e699` is separately committed and pushed on the private feature branch.
+  No branch rewrite is needed: all current feature-branch commits use GitHub
+  noreply author and committer fields.
+- Next: after the owner resolves the hosted-runner spending gate, dispatch the
+  existing workflows once at d7 and verify the Arch artifact/checksum. Keep the
+  repository private until GitHub Support clears the detached historical
+  metadata. Preserve the existing license files; physical qualification
+  remains pending explicit owner authorization.
+
+## Product maturation Phase III — terminal graphics and artwork (2026-12-27)
+
+- Source checkpoint before publication remediation: local
+  `work/product-maturation-distribution` at `af4ab00e`, based on published
+  feature SHA `0cac5b9f`; original `main` was `cd4ea16f`. After the final
+  sanitized ref update, remote heads were `main` `b2075a96`, feature
+  `184feb41`, and remote-interaction `b2a6e63d`. The remote-interaction tip
+  was already clean and was left unchanged. Main still does not include the
+  feature's artwork/distribution slice.
+- `internal/termimage` now implements metadata-only TTY selection, explicit
+  preference resolution, pure-Go PNG/JPEG/GIF loading with byte/dimension
+  limits, aspect-preserving cell resizing, an 8 MiB rendered-frame cache,
+  Kitty APC transmission and deletion, SIXEL DCS output, Unicode half-block
+  truecolor/256-color fallback and disabled mode. Artwork sources are local
+  image files or adjacent `cover`, `folder`, `<stem>.cover`, `<stem>` and
+  full-filename sidecars; embedded media-cover extraction and network lookup
+  are not implemented.
+- The TUI resolves the existing `Appearance.ImageBackend` setting, loads a
+  local sidecar asynchronously for each successful local media load, rejects
+  stale tab generations, shows the artwork in the player tile, and clears or
+  redraws on media replacement, stop, external ownership, resize, view change
+  and normal exit. Graphics initialization and rendering do not issue device
+  or playback commands. `--terminal-info` reports configured/effective mode
+  without sending queries or reading input.
+- Deterministic regression tests were added for detection/overrides, headless
+  fallback, local sidecars and malformed images, limits, aspect ratio, caching
+  and eviction, Kitty chunking/IDs/cleanup, SIXEL output, disabled mode, stale
+  async results, resize, view transitions and exit cleanup. They have not been
+  executed in this session.
+- Static validation performed: `gofmt -w` on changed Go files and
+  `git diff --check` passed. No Go build, test, vet, race, package or runtime
+  command was run because local Go qualification remains deferred by the
+  protected TCR memory reserve; hosted runners have not been dispatched during
+  this phase. Do not lower the reserve or repeat a resource-heavy attempt.
+- Physical TVs, LAN discovery, pairing, playback and remote-control commands
+  were not used. Real terminal output remains unqualified; cell pixel geometry
+  is nominal, and SIXEL has no portable targeted-delete command.
+- Next product increment after graphics qualification: an independent remote
+  target panel and autonomous remote-control UX. The panel must select physical
+  device/protocol sessions without requiring a playback tab, preserve per-ID
+  session ownership, expose only supported controls, and avoid sending commands
+  during selection, navigation or settings changes. Multi-device target
+  selection and physical qualification remain unverified.
+
+## Product maturation and distribution work (2026-12-27)
+
+- Working branch: `work/product-maturation-distribution`, based on published
+  source checkpoint `cd4ea16fdb089ebbad03c6251f56255410fdedc1` (`main` remains
+  at that commit). The feature branch is published; `7bfdcb8` records the
+  implementation and `0c439bf` fixes the hosted workflow context scope.
+- Added `docs/PRODUCT_DEVELOPMENT_MATRIX.md` to separate source implementation,
+  build, package, target-runtime, protocol-simulation and physical-hardware
+  evidence. Existing Cast, Roku, DLNA, remote and settings implementations are
+  preserved; artwork rendering and an independent remote-target panel remain
+  incomplete.
+- Reproduced a Cast startup takeover locally: before the fix,
+  `TestConnectionDoesNotLaunchReceiverUntilExplicitLoad` observed one
+  `LAUNCH` during `NewSessionAddr` while a different receiver app was active.
+  Connection now reads receiver status and adopts only an already-running
+  Default Media Receiver; a new app is launched by explicit `Load`. The local
+  TLS fixture covers unrelated-app preservation, adoption, explicit launch and
+  `LOAD` transport/session routing. An independent review found a destination
+  publication race; `Load` now holds the session-operation lock across app
+  attachment and its complete request/response. Additional fixture cases check
+  that observing/closing does not `LOAD` or `STOP` external media and that the
+  lock stays held until the `LOAD` reply.
+- Added non-network CLI actions `--version`, `--init-config` and
+  `--terminal-info`. Configuration initialization is idempotent and preserves
+  corrupt input; Android/Termux now selects an explicit fail-closed credential
+  backend rather than the desktop Linux Secret Service build-tag file. The
+  Secret Service implementation-specific test now uses the matching
+  `linux && !android` constraint, so Android credential test binaries do not
+  reference desktop-only symbols.
+- Added Termux `.deb` and Arch x86_64 package sources, deterministic
+  commit-derived package versions, pinned hosted CI/package workflows, and a
+  four-architecture Termux Runtime qualification workflow triggered on
+  feature-branch pushes (with manual dispatch retained). Initial workflows on
+  `7bfdcb8` failed before job creation because `runner.temp` was used in
+  job-level `env`; `0c439bf` moves those values to step-level `env`.
+- Hosted qualification was attempted on source SHA
+  `0c439bfcc4105c1a7a17fe2be764529dfb2b6573`; the CI, package and Runtime jobs
+  did not receive runners or execute steps. The external runner-eligibility
+  restriction prevented tests, builds, package generation and Runtime checks;
+  no artifacts or release exist. Account settings were not inspected or
+  changed.
+- The Go toolchain reports `go1.27.5-X:nodwarf5`; its `dist list` includes
+  `android/arm64`, `android/arm`, `android/386` and `android/amd64`. This
+  confirms target availability only, not a successful cross-build.
+- The hosted unit-test job sets an unavailable runner-local D-Bus session
+  address. The real Secret Service round-trip therefore self-skips in CI rather
+  than writing secrets to a host keyring; fake-backend and fail-closed tests
+  remain in the suite.
+- Lightweight local checks passed for the published commits:
+  `gofmt -d` on changed Go files (no output), `bash -n packaging/version.sh
+  packaging/termux/build.sh scripts/termux-runtime-smoke.sh
+  packaging/arch/PKGBUILD`, PyYAML parsing and action-SHA pin checks for all
+  three workflows, and `git diff --check`. The new Cast regression
+  failed before the fix as expected. The first post-fix Go test attempt was
+  terminated by TCR with exit 137 after free RAM fell below its protected 1 GiB
+  reserve; no Go test/build/package command completed after the latest race and
+  fixture corrections. Do not lower the reserve to force validation. Hosted
+  runner allocation remains blocked by an account-level eligibility restriction.
+- No physical television, LAN discovery, pairing, playback or remote command
+  was performed; the independent Samsung service was not contacted or changed.
+  Hosted package artifacts/runtime qualification remain blocked until standard
+  runners can be assigned; physical qualification remains pending.
+
 ## Operational evidence reconciliation (2026-12-27)
 
 - Reviewed the new Samsung `1x2` telemetry as one operational observation,
@@ -77,7 +476,7 @@
   physical compatibility guarantee. Discovery TTL and non-Linux secure
   credential backends remain separate existing decisions. The future
   owner-authorized physical qualification checklist is in
-  `docs/DLNA_SAMSUNG_N5200.md`.
+  `docs/ADAPTERS.md`.
 
 ## Pre-DLNA recovery baseline (historical)
 
@@ -280,7 +679,7 @@ verification is static source tracing plus gofmt/diff checks.
 | Bluetooth | Researched; decision architecture-prepare-and-defer | `docs/BLUETOOTH_CEC_RESEARCH.md`: Classic HID and HOGP role/OS/API/blocker analysis; no implementation/dependency added. |
 | HDMI-CEC | Researched; future deferred plan | Same doc: physical HDMI bus/CEC framework/libCEC evidence, provisional discovery/command/capability plan, blockers; no hardware dependency. |
 | Tests executed | Passing | `go test ./internal/remote/androidtvremote` (protocol + mock TLS TV integration), `go test ./internal/devicesvc`, `go test ./internal/device`, `go test ./internal/remote/credential`, `go test ./internal/tui`, `go test ./internal/remote/lgadapter`; `go build ./...` (using `GOTMPDIR` due `/tmp` quota). |
-| Physical validation | Controlled Google TV run (protocol path) | Temporary harness (removed afterwards) found mDNS `GoogleTV-Test-A`/`SecondReceiver`; targeted Google TV `192.0.2.22`: verify, pairing code, credential stored (in-memory harness), connect with model `SampleTVModel`/vendor ExampleVendor and all feature caps; mute changed TV-reported volume 21→0 muted=true; right/left/up/down/back/home accepted; text `castui` accepted; pause/play_pause accepted; close idempotent and send-after-close rejected; same-process reconnect + Home succeeded. No local `download*.mp4` existed, so playback/seek was not run and no unrelated media was played. No other device was controlled. |
+| Physical validation | Owner-authorized Android TV Remote v2 protocol session | Discovery, pairing, credential persistence, reconnect, revocation, capability negotiation and supported command paths were exercised. Visual state and local-media playback/seek remain unverified. Device identifiers, network endpoints and detailed telemetry are intentionally omitted from the publication candidate. |
 
 ### Exact validation limits
 
@@ -324,79 +723,30 @@ verification is static source tracing plus gofmt/diff checks.
 - `cmd/castui` already wires `credential.PlatformBackend()` ->
   `credential.NewPersistent`; no adapter changes were needed.
 
-### 2. Cross-process persistence evidence (real Secret Service + Google TV)
+### 2. Cross-process persistence and identity reconciliation (public summary)
 
-Temporary harness removed after execution; no credential material logged.
-
-1. Process A (`pair`): `PlatformBackend()`/`Persistent` -> interactive
-   `StartPair` against `192.0.2.22`, code supplied by user, `Finish` OK;
-   provider read back `present=true len=2798`; authenticated connect
-   negotiated model `SampleTVModel`, vendor `ExampleVendor`, all feature caps;
-   session closed. Credential left in Secret Service.
-2. Process B (`connect`, fresh OS process): no pairing; provider read
-   `present=true len=2798`; `Connect` succeeded (`state=connected`, same
-   model/vendor/caps). This proves cross-process persistence, not
-   same-process reconnect.
-3. Process C (`revoke`, fresh OS process): `DeleteAllForDevice` removed the
-   entry; provider read `present=false`; `Connect` was rejected with
-   `auth (androidtv-remote-v2): ... emparejamiento requerido`. Secret
-   Service search confirmed zero `castui-credentials` items remained.
-
-### 3. Identity reconciliation: GoogleTV-Test-A vs SampleTVModel
-
-Live evidence at validation time:
-- mDNS `_androidtvremote2._tcp`: instance `GoogleTV-Test-A`, endpoint
-  `192.0.2.22:6466`, TXT `bt=02:00:00:00:00:01` (discovery ID
-  `androidtv-remote-v2:0000000000000001`); the other device `SecondReceiver`
-  was `192.0.2.24` and was not controlled.
-- TLS certificate presented at the same IP `192.0.2.22:6467`:
-  `subject=dnQualifier=example/example/SampleTVModel,
-  CN=atvremote/00000000-0000-4000-8000-000000000001`, self-signed.
-- Protocol `RemoteConfigure` on the authenticated session to
-  `192.0.2.22:6466` reported model `SampleTVModel`, vendor `ExampleVendor`.
-- The harness used endpoint `192.0.2.22` throughout (verify, pair,
-  connect, fresh-process connect).
-
-Conclusion: `GoogleTV-Test-A` is the mDNS/display service name and
-`SampleTVModel` is the model reported by both the TV certificate's
-`dnQualifier` and the Remote Protocol device info; they refer to the same
-physical TV at `192.0.2.22`. They are not two devices. `SecondReceiver` at
-`192.0.2.24` is a distinct device and was not targeted.
-
-### 4. Final physical validation (authorized Google TV, protocol-level)
-
-- Discovery + identity evidence as above; pairing with on-screen code;
-  credential persisted in Secret Service; fresh-process reconnect without
-  pairing succeeded; revocation prevented reuse.
-- Volume safety: before any commands, TV reported `level=0 max=100
-  muted=true`. Because it was already muted, the harness deliberately did
-  not send mute (to avoid toggling/unmuting) and never sent volume-up/down.
-  Volume remained muted and level 0 throughout; no media played.
-- Commands accepted by the TV over a live authenticated session:
-  right, left, up, down, OK, Back, Home, IME text `castui`, Pause,
-  Play/Pause. "Accepted" means the protocol send returned no error; the
-  host has no visual capture path, so actual visible UI changes (and
-  text-field focus/result) were not independently observed and remain
-  visual-unverified.
-- Session close succeeded, second close idempotent, send-after-close
-  rejected `not_connected`; fresh-process reconnect + close succeeded.
-- Media playback/seek: inspected `$HOME/Downloads` and
-  `$HOME/Download` (latter does not exist). No filename starting
-  `download` and ending `.mp4` exists (only `download.png` plus unrelated
-  MP4s). Per instructions, no unrelated file was played, moved, renamed or
-  modified; playback/seek remain unverified.
-- No other device was controlled and no Cast/Chromecast streaming session
-  was started.
+- The private validation record documents successful pairing, Linux Secret
+  Service persistence, reconnect from a fresh process, revocation, and
+  cleanup verification. This demonstrates cross-process persistence; it is
+  not a same-process reconnect claim.
+- Advertised service identity, certificate identity, and protocol-reported
+  model were reconciled for the authorized device. Device names, IP/MAC
+  addresses, certificate identifiers, and detailed endpoint telemetry are
+  retained only in private engineering records.
+- Supported navigation/text/playback commands were accepted at the protocol
+  level, and session close/reconnect behavior was exercised. The terminal
+  host did not verify visible UI state. Volume was left unchanged; local-media
+  playback/seek and physical Cast/Roku/DLNA streaming remain unverified.
 
 ### 5. Automated validation
 
-- `GOTMPDIR=$HOME/.cache/go-tmp go build ./...` — passed.
-- `GOTMPDIR=$HOME/.cache/go-tmp go test ./internal/remote/credential -count=1`
+- `go build ./...` with `GOTMPDIR` set to a local temporary directory — passed.
+- `go test ./internal/remote/credential -count=1` with `GOTMPDIR` set to a local temporary directory
   — passed, including a real Secret Service round-trip/isolation/cleanup
   test (skips only if Secret Service is unavailable).
-- `GOTMPDIR=$HOME/.cache/go-tmp go test -race ./internal/remote/androidtvremote ./internal/devicesvc ./internal/remote/credential -count=1`
+- `go test -race ./internal/remote/androidtvremote ./internal/devicesvc ./internal/remote/credential -count=1` with `GOTMPDIR` set to a local temporary directory
   — passed.
-- `GOTMPDIR=$HOME/.cache/go-tmp go test ./... -count=1` — all
+- `go test ./... -count=1` with `GOTMPDIR` set to a local temporary directory — all
   packages passed except pre-existing failures in untouched packages:
   `internal/config` (`TestSaveLoadRoundtrip`), `internal/remote/rokuadapter`
   (serial mismatch fixtures), and `internal/roku` (`TestKeypressLiteralTypesEachRune`).
@@ -419,6 +769,7 @@ That checkpoint preserved the legacy Google Cast and Roku streaming paths and
 kept remote-control sessions separate. At the time, the streaming interface
 was still Cast-shaped; the current native multi-protocol phase above closes
 that architectural gap. Linux Secret Service remains the only persistent
-platform credential backend; other platforms fail closed. Hardware
+platform credential backend; Android/Termux now has an explicit fail-closed
+build backend, as do other unsupported platforms. Hardware
 qualification and the terminal UI in a real terminal were not part of that
 recovery.

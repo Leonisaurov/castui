@@ -1,0 +1,92 @@
+name: Termux Runtime qualification
+
+on:
+  push:
+    branches: ['work/**']
+    paths-ignore: ['*.md', '**/*.md', '.junie/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  runtime-smoke:
+    name: ${{ matrix.arch }} package and protocol smoke
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04
+          - arch: armv7
+            runner: ubuntu-24.04
+          - arch: i686
+            runner: ubuntu-24.04
+    steps:
+      - name: Check out CastUI source
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Check out the owner's Termux Runtime at a verified commit
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: Leonisaurov/proot-termux
+          ref: 0317fa618432d7350f2f2d7a4bc941144cde5643
+          path: dist/runtime
+
+      - name: Set up Go
+        uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+        with:
+          go-version: '1.27.5'
+          cache: true
+
+      - name: Set up pinned Android NDK toolchain
+        run: bash scripts/ensure-android-ndk.sh
+
+      - name: Install runtime host prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes build-essential libtalloc-dev pkg-config \
+            qemu-user-static jq ripgrep curl ca-certificates xz-utils
+
+      - name: Expose the static cross-architecture QEMU helper
+        if: matrix.arch != 'x86_64'
+        run: |
+          set -euo pipefail
+          qemu_dir="$RUNNER_TEMP/qemu-static-bin"
+          mkdir -p "$qemu_dir"
+          case "${{ matrix.arch }}" in
+            aarch64) source="$(command -v qemu-aarch64-static)"; target=qemu-aarch64 ;;
+            armv7) source="$(command -v qemu-arm-static)"; target=qemu-arm ;;
+            i686) source="$(command -v qemu-i386-static)"; target=qemu-i386 ;;
+            *) printf 'unexpected cross architecture: %s\n' '${{ matrix.arch }}' >&2; exit 2 ;;
+          esac
+          if readelf -l "$source" | awk '/Requesting program interpreter/ { found = 1 } END { exit !found }' || \
+            readelf -d "$source" | awk '/\(NEEDED\)/ { found = 1 } END { exit !found }'; then
+            printf 'QEMU helper is not static: %s\n' "$source" >&2
+            exit 1
+          fi
+          ln -s "$source" "$qemu_dir/$target"
+          echo "$qemu_dir" >> "$GITHUB_PATH"
+
+      - name: Build PRoot and Termux Runtime helpers
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          TMPDIR="$RUNNER_TEMP" bash dist/runtime/proot/scripts/build-native.sh --skip-package
+          bash dist/runtime/termux-runtime/build.sh
+
+      - name: Install package and execute CLI plus local protocol fixtures
+        env:
+          TERMUX_RUNTIME_STORE: ${{ runner.temp }}/castui-termux-runtime-store
+          TMPDIR: ${{ runner.temp }}
+        run: bash scripts/termux-runtime-smoke.sh "$GITHUB_WORKSPACE/dist/runtime" '${{ matrix.arch }}'

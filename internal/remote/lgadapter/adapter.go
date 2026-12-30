@@ -58,7 +58,8 @@ const (
 var commandURI = map[remote.Command]string{
 	remote.CmdVolUp:     "ssap://audio/volumeUp",
 	remote.CmdVolDown:   "ssap://audio/volumeDown",
-	remote.CmdMute:      "ssap://audio/setMute", // payload {"mute": true}; unmute is not advertised
+	remote.CmdMute:      "ssap://audio/setMute", // payload {"mute": true}
+	remote.CmdUnmute:    "ssap://audio/setMute", // payload {"mute": false}
 	remote.CmdPowerOff:  "ssap://system/turnOff",
 	remote.CmdLaunchApp: "ssap://system/launcher/launch",
 }
@@ -66,7 +67,7 @@ var commandURI = map[remote.Command]string{
 var extraCommands = []remote.Command{remote.CmdLaunchApp}
 
 var commandOrder = []remote.Command{
-	remote.CmdVolUp, remote.CmdVolDown, remote.CmdMute,
+	remote.CmdVolUp, remote.CmdVolDown, remote.CmdMute, remote.CmdUnmute,
 	remote.CmdPowerOff, remote.CmdLaunchApp,
 }
 
@@ -589,8 +590,8 @@ func (s *session) Send(ctx context.Context, cmd remote.Command, arg string) erro
 			return invalidErr(fmt.Sprintf("launch_app argument is not a valid app id: %q", arg))
 		}
 		payload = map[string]any{"id": arg}
-	case remote.CmdMute:
-		payload = map[string]any{"mute": true}
+	case remote.CmdMute, remote.CmdUnmute:
+		payload = map[string]any{"mute": cmd == remote.CmdMute}
 	}
 	if !s.State().Usable() {
 		return &remote.KindError{Kind: "not_connected", Protocol: protocol, Err: remote.ErrNotConnected}

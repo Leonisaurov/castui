@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,11 +12,110 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/dlna"
 	"github.com/leonisauro/castui/internal/streaming"
+	"github.com/leonisauro/castui/internal/termimage"
 )
+
+func TestVersionInfoIncludesBuildMetadata(t *testing.T) {
+	oldVersion, oldCommit := version, commit
+	version, commit = "1.2.3", "0123456789ab"
+	t.Cleanup(func() { version, commit = oldVersion, oldCommit })
+	if got, want := versionInfo(), "CastUI 1.2.3 (commit 0123456789ab)"; got != want {
+		t.Fatalf("versionInfo() = %q, want %q", got, want)
+	}
+}
+
+func TestInteractiveStartupDefersInitialDeviceDiscovery(t *testing.T) {
+	called := false
+	start := time.Now()
+	devices, err := initialDeviceDiscovery(context.Background(), true, func(context.Context) ([]device.Device, error) {
+		called = true
+		time.Sleep(250 * time.Millisecond)
+		return nil, nil
+	})
+	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
+		t.Fatalf("interactive startup waited %s for discovery", elapsed)
+	}
+	if err != nil || len(devices) != 0 || called {
+		t.Fatalf("interactive startup discovery = (%v, %v), called=%v", devices, err, called)
+	}
+}
+
+func TestHeadlessStartupStillDiscoversDevices(t *testing.T) {
+	want := []device.Device{{Name: "Living Room", Host: "192.0.2.40"}}
+	devices, err := initialDeviceDiscovery(context.Background(), false, func(context.Context) ([]device.Device, error) {
+		return want, nil
+	})
+	if err != nil || len(devices) != 1 || devices[0].Name != want[0].Name {
+		t.Fatalf("headless discovery = (%v, %v), want %v", devices, err, want)
+	}
+}
+
+func TestInitializeConfigIsIdempotent(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(t.TempDir(), "config-home"))
+	if err := initializeConfig(); err != nil {
+		t.Fatal(err)
+	}
+	first, err := os.ReadFile(config.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeConfig(); err != nil {
+		t.Fatal(err)
+	}
+	second, err := os.ReadFile(config.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(first) != string(second) {
+		t.Fatalf("repeated initialization changed config:\nfirst: %s\nsecond: %s", first, second)
+	}
+	state, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.Version != config.CurrentVersion {
+		t.Fatalf("config version = %d, want %d", state.Version, config.CurrentVersion)
+	}
+}
+
+func TestInitializeConfigPreservesCorruptFile(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if err := os.MkdirAll(config.Dir(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	original := []byte("{not valid json")
+	if err := os.WriteFile(config.Path(), original, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := initializeConfig(); !errors.Is(err, config.ErrCorrupt) {
+		t.Fatalf("initializeConfig() error = %v, want config.ErrCorrupt", err)
+	}
+	got, err := os.ReadFile(config.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != string(original) {
+		t.Fatalf("corrupt config was modified: %q", got)
+	}
+}
+
+func TestTerminalInfoReportsEffectiveGraphicsPreference(t *testing.T) {
+	state := config.State{Appearance: config.Appearance{ImageBackend: "kitty"}}
+	caps := termimage.Caps{Backend: termimage.BackendKitty, Interactive: true, TrueColor: true, Source: "env:kitty"}
+	if got := terminalInfoLine(caps, state, nil); !strings.Contains(got, "image_backend=kitty preference=kitty") || !strings.Contains(got, "interactive=true") {
+		t.Fatalf("terminalInfoLine() = %q", got)
+	}
+	caps = termimage.Caps{Backend: termimage.BackendNone, Source: "not-a-tty"}
+	if got := terminalInfoLine(caps, state, nil); !strings.Contains(got, "image_backend=none preference=kitty") {
+		t.Fatalf("headless terminalInfoLine() = %q", got)
+	}
+}
 
 func TestOpenDebugLogOffWritesNothing(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "castui.log")
@@ -91,6 +191,40 @@ func TestStreamingServiceRegistersCastRokuAndDLNACapabilities(t *testing.T) {
 	unknown := device.Device{Kind: device.Kind("future-stream"), Name: "Unknown", Host: "192.0.2.5"}
 	if _, _, err := openStreamingSession(context.Background(), service, unknown); err == nil {
 		t.Fatal("unknown Kind was routed to a streaming connector")
+	}
+}
+
+func TestResolveLGStreamingTargetUsesDLNAAndNeverFallsBackToCast(t *testing.T) {
+	ctx := context.Background()
+	host := "192.0.2.34"
+	physical := device.FromDLNA(dlna.Device{
+		UDN: "uuid:lg-renderer", Name: "LG TV", Host: host, Port: 1400,
+		AVTransportServiceType: "urn:schemas-upnp-org:service:AVTransport:1",
+		AVTransportControlURL:  "http://192.0.2.34:1400/avtransport",
+	}).Physical()
+	resolved, err := resolveLGStreamingTargetWith(ctx, host, func(context.Context) ([]device.PhysicalDevice, error) {
+		return []device.PhysicalDevice{physical}, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resolved.Kind != device.KindDLNA || resolved.ProtocolLabel() != dlna.Protocol {
+		t.Fatalf("resolved target = [%s] %s, want native DLNA", resolved.Kind, resolved.ProtocolLabel())
+	}
+	service, err := newStreamingService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	protocols := service.Protocols(streamingTarget(resolved))
+	if len(protocols) != 1 || protocols[0] != dlna.Protocol {
+		t.Fatalf("streaming protocols = %v, want only %q", protocols, dlna.Protocol)
+	}
+
+	_, err = resolveLGStreamingTargetWith(ctx, host, func(context.Context) ([]device.PhysicalDevice, error) {
+		return nil, nil
+	})
+	if err == nil || !strings.Contains(err.Error(), "MediaRenderer DLNA") {
+		t.Fatalf("missing DLNA renderer error = %v, want a DLNA-specific error and no Cast fallback", err)
 	}
 }
 

@@ -33,7 +33,11 @@ type mediaStatus struct {
 	CurrentTime       float64 `json:"currentTime"`
 	DetailedErrorCode int     `json:"detailedErrorCode"`
 	Media             *struct {
-		Duration float64 `json:"duration"`
+		ContentID string  `json:"contentId"`
+		Duration  float64 `json:"duration"`
+		Metadata  *struct {
+			Title string `json:"title"`
+		} `json:"metadata"`
 	} `json:"media"`
 }
 
@@ -49,14 +53,18 @@ type Session struct {
 	sessionID   string // receiver app session, for LOAD
 	transportID string // destination for media-namespace messages
 
-	mu             sync.Mutex
-	mediaSessionID int
-	duration       time.Duration // fallback when a status carries none
-	last           mediaStatus
-	errorCode      int
-	lastAt         time.Time
-	haveStatus     bool
-	closing        bool
+	appMu               sync.Mutex
+	mu                  sync.Mutex
+	mediaSessionID      int
+	ownedContentID      string
+	ownedMediaSessionID int
+	appCheckedAt        time.Time
+	duration            time.Duration // fallback when a status carries none
+	last                mediaStatus
+	errorCode           int
+	lastAt              time.Time
+	haveStatus          bool
+	closing             bool
 
 	events chan Event
 	done   chan struct{} // closed when the underlying connection is gone
@@ -75,18 +83,19 @@ func (s *Session) Capabilities() streaming.Capabilities {
 	}
 }
 
-// NewSession dials dev and performs the establishment handshake.
+// NewSession connects to dev without launching a receiver application.
 func NewSession(ctx context.Context, dev Device) (*Session, error) {
 	return NewSessionAddr(ctx, dev.Addr())
 }
 
-// NewSessionAddr dials host (host or host:port) and performs the handshake.
+// NewSessionAddr connects to host (host or host:port) without launching an app.
 func NewSessionAddr(ctx context.Context, host string) (*Session, error) {
 	return newSession(ctx, host)
 }
 
-// newSession: CONNECT to the platform receiver, launch (or adopt) the media
-// app, then CONNECT to its transportId so media messages are routed to it.
+// newSession connects to the platform receiver and adopts the Default Media
+// Receiver only if it is already running. A new receiver app is launched later
+// by Load, after an explicit playback request.
 func newSession(ctx context.Context, host string) (*Session, error) {
 	c, err := dial(ctx, host)
 	if err != nil {
@@ -108,18 +117,63 @@ func newSession(ctx context.Context, host string) (*Session, error) {
 	}
 	hctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	sessionID, transportID, err := c.ensureApp(hctx, defaultMediaAppID)
+	attached, err := s.connectMediaApp(hctx, false)
 	if err != nil {
 		c.close(err)
 		return nil, err
 	}
-	if err := c.connectApp(transportID); err != nil {
-		c.close(err)
-		return nil, err
-	}
-	s.sessionID, s.transportID = sessionID, transportID
-	logf("SESSION ready app=%s session=%s transport=%s", defaultMediaAppID, sessionID, transportID)
+	logf("SESSION ready app=%s attached=%t", defaultMediaAppID, attached)
 	return s, nil
+}
+
+// connectMediaApp adopts an already-running media app, or launches one when
+// launchIfMissing is true. Read-only status refreshes are throttled when no
+// app is present; Load is the only caller that permits launching one.
+func (s *Session) connectMediaApp(ctx context.Context, launchIfMissing bool) (bool, error) {
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+	return s.connectMediaAppLocked(ctx, launchIfMissing)
+}
+
+// connectMediaAppLocked is the app attachment path for operations that already
+// hold appMu, such as Load's complete request/response sequence.
+func (s *Session) connectMediaAppLocked(ctx context.Context, launchIfMissing bool) (bool, error) {
+	s.mu.Lock()
+	if s.transportID != "" {
+		s.mu.Unlock()
+		return true, nil
+	}
+	if !launchIfMissing && time.Since(s.appCheckedAt) < 5*time.Second {
+		s.mu.Unlock()
+		return false, nil
+	}
+	s.mu.Unlock()
+
+	var sessionID, transportID string
+	var err error
+	if launchIfMissing {
+		sessionID, transportID, err = s.c.ensureApp(ctx, defaultMediaAppID)
+	} else {
+		var found bool
+		sessionID, transportID, found, err = s.c.findApp(ctx, defaultMediaAppID)
+		if err == nil && !found {
+			s.mu.Lock()
+			s.appCheckedAt = time.Now()
+			s.mu.Unlock()
+			return false, nil
+		}
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := s.c.connectApp(transportID); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	s.sessionID, s.transportID = sessionID, transportID
+	s.appCheckedAt = time.Now()
+	s.mu.Unlock()
+	return true, nil
 }
 
 // watchConn turns an unexpected connection loss into an EventDisconnected.
@@ -255,6 +309,9 @@ func (s *Session) snapshotLocked(now time.Time) State {
 	if st.PlayerState == "" {
 		st.PlayerState = "IDLE"
 	}
+	if s.last.Media != nil && s.last.Media.Metadata != nil {
+		st.MediaTitle = s.last.Media.Metadata.Title
+	}
 	st.Position = secondsToDuration(s.last.CurrentTime)
 	if s.last.Media != nil && s.last.Media.Duration > 0 {
 		st.Duration = secondsToDuration(s.last.Media.Duration)
@@ -282,6 +339,18 @@ func (s *Session) Snapshot(now time.Time) State {
 		return State{PlayerState: "IDLE", ErrorCode: s.errorCode}
 	}
 	return s.snapshotLocked(now)
+}
+
+// OwnsPlayback reports whether the receiver still has the content and media
+// session accepted by the most recent successful Load. A newly connected
+// session never claims media that was already playing.
+func (s *Session) OwnsPlayback() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.ownedContentID == "" || s.last.Media == nil || s.last.Media.ContentID != s.ownedContentID {
+		return false
+	}
+	return s.ownedMediaSessionID == 0 || s.mediaSessionID == s.ownedMediaSessionID
 }
 
 func secondsToDuration(sec float64) time.Duration {
@@ -319,6 +388,17 @@ func (s *Session) Load(ctx context.Context, m Media) error {
 	if m.URL == "" {
 		return errors.New("load: empty media URL")
 	}
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+
+	lctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if _, err := s.connectMediaAppLocked(lctx, true); err != nil {
+		return fmt.Errorf("prepare media receiver: %w", err)
+	}
+	s.mu.Lock()
+	sessionID, transportID := s.sessionID, s.transportID
+	s.mu.Unlock()
 	media := map[string]any{
 		"contentId":   m.URL,
 		"contentType": m.MIME,
@@ -327,7 +407,7 @@ func (s *Session) Load(ctx context.Context, m Media) error {
 	}
 	payload := map[string]any{
 		"type":      "LOAD",
-		"sessionId": s.sessionID,
+		"sessionId": sessionID,
 		"media":     media,
 		"autoplay":  true,
 	}
@@ -340,9 +420,7 @@ func (s *Session) Load(ctx context.Context, m Media) error {
 	s.errorCode = 0
 	s.mu.Unlock()
 
-	lctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	raw, err := s.c.request(lctx, s.transportID, nsMedia, payload)
+	raw, err := s.c.request(lctx, transportID, nsMedia, payload)
 	if err != nil {
 		return fmt.Errorf("LOAD: %w", err)
 	}
@@ -372,15 +450,30 @@ func (s *Session) Load(ctx context.Context, m Media) error {
 	default:
 		return fmt.Errorf("unexpected LOAD reply %q", resp.Type)
 	}
+	mediaSessionID := 0
+	if len(resp.Status) > 0 {
+		mediaSessionID = resp.Status[0].MediaSessionID
+	}
+	s.mu.Lock()
+	s.ownedContentID = m.URL
+	s.ownedMediaSessionID = mediaSessionID
+	s.mu.Unlock()
 	return nil
 }
 
 // mediaRequest sends a media-namespace request carrying the current media
 // session id and surfaces receiver-level INVALID_REQUEST replies.
 func (s *Session) mediaRequest(ctx context.Context, typ string, extra map[string]any) error {
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+
 	s.mu.Lock()
 	id := s.mediaSessionID
+	transportID := s.transportID
 	s.mu.Unlock()
+	if transportID == "" {
+		return nil // no media receiver is attached
+	}
 
 	payload := map[string]any{"type": typ}
 	if id != 0 {
@@ -391,7 +484,7 @@ func (s *Session) mediaRequest(ctx context.Context, typ string, extra map[string
 	for k, v := range extra {
 		payload[k] = v
 	}
-	raw, err := s.c.request(ctx, s.transportID, nsMedia, payload)
+	raw, err := s.c.request(ctx, transportID, nsMedia, payload)
 	if err != nil {
 		return err
 	}
@@ -416,6 +509,90 @@ func (s *Session) Pause(ctx context.Context) error { return s.mediaRequest(ctx, 
 
 // Stop stops the media session. The app stays up; Close decides about the app.
 func (s *Session) Stop(ctx context.Context) error { return s.mediaRequest(ctx, "STOP", nil) }
+
+// StopIfOwned refreshes the receiver status and scopes STOP to the media
+// session accepted by the most recent successful Load. A replacement that
+// races after the refresh cannot be stopped through the old session ID.
+func (s *Session) StopIfOwned(ctx context.Context) (bool, error) {
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+
+	s.mu.Lock()
+	expectedContentID := s.ownedContentID
+	expectedMediaSessionID := s.ownedMediaSessionID
+	transportID := s.transportID
+	currentOwns := expectedContentID != "" && s.last.Media != nil &&
+		s.last.Media.ContentID == expectedContentID &&
+		(expectedMediaSessionID == 0 || s.mediaSessionID == expectedMediaSessionID)
+	s.mu.Unlock()
+	if !currentOwns {
+		return false, errors.New("Cast media ownership changed; Stop skipped")
+	}
+	if expectedMediaSessionID == 0 || transportID == "" {
+		return false, errors.New("Cast media identity unavailable; Stop skipped")
+	}
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+
+	statusRaw, err := s.c.request(ctx, transportID, nsMedia, map[string]any{
+		"type": "GET_STATUS", "mediaSessionId": expectedMediaSessionID,
+	})
+	if err != nil {
+		return false, err
+	}
+	var status struct {
+		Type   string        `json:"type"`
+		Status []mediaStatus `json:"status"`
+	}
+	if err := json.Unmarshal(statusRaw, &status); err != nil {
+		return false, fmt.Errorf("Cast ownership status: %w", err)
+	}
+	if status.Type != "MEDIA_STATUS" || len(status.Status) == 0 {
+		return false, errors.New("Cast media status unavailable; Stop skipped")
+	}
+	current := status.Status[0]
+	if current.Media == nil || current.Media.ContentID != expectedContentID ||
+		current.MediaSessionID != expectedMediaSessionID {
+		return false, errors.New("Cast receiver media changed; Stop skipped")
+	}
+
+	stopRaw, err := s.c.request(ctx, transportID, nsMedia, map[string]any{
+		"type": "STOP", "mediaSessionId": expectedMediaSessionID,
+	})
+	if err != nil {
+		return false, err
+	}
+	var stopReply struct {
+		Type   string        `json:"type"`
+		Reason string        `json:"reason"`
+		Status []mediaStatus `json:"status"`
+	}
+	if err := json.Unmarshal(stopRaw, &stopReply); err != nil {
+		return false, fmt.Errorf("Cast STOP reply: %w", err)
+	}
+	switch stopReply.Type {
+	case "STOP_DONE":
+	case "MEDIA_STATUS":
+		if len(stopReply.Status) == 0 || stopReply.Status[0].PlayerState != "IDLE" {
+			return false, errors.New("Cast STOP was not confirmed by an IDLE media status")
+		}
+	case "INVALID_REQUEST":
+		if stopReply.Reason != "" {
+			return false, fmt.Errorf("STOP: %s", stopReply.Reason)
+		}
+		return false, errors.New("STOP: INVALID_REQUEST")
+	default:
+		return false, fmt.Errorf("unexpected Cast STOP reply %q", stopReply.Type)
+	}
+	s.mu.Lock()
+	if s.ownedContentID == expectedContentID && s.ownedMediaSessionID == expectedMediaSessionID {
+		s.ownedContentID = ""
+		s.ownedMediaSessionID = 0
+	}
+	s.mu.Unlock()
+	return true, nil
+}
 
 // Seek jumps to an absolute position.
 func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
@@ -450,9 +627,21 @@ func (s *Session) ReceiverVolume(ctx context.Context) (level int, muted bool, er
 // flaky network does not blank the UI.
 func (s *Session) Status(ctx context.Context) (State, error) {
 	s.mu.Lock()
+	transportID := s.transportID
 	stale := !s.haveStatus || time.Since(s.lastAt) > 5*time.Second
 	have := s.haveStatus
 	s.mu.Unlock()
+	if transportID == "" {
+		gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		attached, err := s.connectMediaApp(gctx, false)
+		cancel()
+		if err != nil {
+			return State{PlayerState: "IDLE"}, err
+		}
+		if !attached {
+			return State{PlayerState: "IDLE"}, nil
+		}
+	}
 	if stale {
 		gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		err := s.mediaRequest(gctx, "GET_STATUS", nil)

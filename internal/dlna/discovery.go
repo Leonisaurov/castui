@@ -55,8 +55,10 @@ type Device struct {
 
 // SSDPResponse is the useful, validated subset of one M-SEARCH response.
 type SSDPResponse struct {
-	Location   string
-	SourceHost string
+	Location    string
+	SourceHost  string
+	ServiceType string
+	USN         string
 }
 
 type deviceDescription struct {
@@ -88,6 +90,83 @@ func Discover(ctx context.Context) ([]Device, error) {
 		return nil, err
 	}
 	return DiscoverWithResponses(ctx, responses, nil)
+}
+
+// DiscoverAt performs a bounded MediaRenderer search against one explicit
+// IPv4 host, then validates and loads only the descriptions returned by it.
+func DiscoverAt(ctx context.Context, host string) ([]Device, error) {
+	responses, err := SearchSSDPAt(ctx, host, MediaRendererDeviceType)
+	if err != nil {
+		return nil, err
+	}
+	return DiscoverWithResponses(ctx, responses, nil)
+}
+
+// SearchSSDP sends one bounded IPv4 M-SEARCH for a specific service type.
+// It returns validated response headers without fetching their Location URLs.
+func SearchSSDP(ctx context.Context, serviceType string) ([]SSDPResponse, error) {
+	return searchSSDPTo(ctx, serviceType, ssdpAddress)
+}
+
+// SearchSSDPAt performs one bounded unicast IPv4 SSDP search against a single
+// explicitly selected target. It never searches an address range or multicast
+// group, and callers must still validate each response before fetching it.
+func SearchSSDPAt(ctx context.Context, host, serviceType string) ([]SSDPResponse, error) {
+	ip := net.ParseIP(strings.TrimSpace(host))
+	if ip == nil || ip.To4() == nil {
+		return nil, fmt.Errorf("invalid targeted SSDP IPv4 host %q", host)
+	}
+	return searchSSDPTo(ctx, serviceType, net.JoinHostPort(ip.To4().String(), "1900"))
+}
+
+func searchSSDPTo(ctx context.Context, serviceType, destinationHost string) ([]SSDPResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	serviceType = strings.TrimSpace(serviceType)
+	message, err := ssdpSearchMessageTo(serviceType, destinationHost)
+	if err != nil {
+		return nil, err
+	}
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+	if err != nil {
+		return nil, fmt.Errorf("listen for SSDP: %w", err)
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(ssdpSearchTimeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = conn.SetDeadline(deadline)
+	destination, err := net.ResolveUDPAddr("udp4", destinationHost)
+	if err != nil {
+		return nil, fmt.Errorf("resolve SSDP destination: %w", err)
+	}
+	if _, err := conn.WriteToUDP([]byte(message), destination); err != nil {
+		return nil, fmt.Errorf("send SSDP M-SEARCH: %w", err)
+	}
+	var responses []SSDPResponse
+	buffer := make([]byte, 8192)
+	for {
+		if err := ctx.Err(); err != nil {
+			return responses, err
+		}
+		n, source, err := conn.ReadFromUDP(buffer)
+		if err != nil {
+			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+				return responses, nil
+			}
+			return responses, fmt.Errorf("read SSDP response: %w", err)
+		}
+		response, ok := parseSSDPResponse(buffer[:n], source.IP.String())
+		if !ok || (response.ServiceType != "" && !strings.EqualFold(response.ServiceType, serviceType)) {
+			continue
+		}
+		responses = append(responses, response)
+		if len(responses) >= maxSSDPResponses {
+			return responses, nil
+		}
+	}
 }
 
 // DiscoverWithResponses resolves descriptions from supplied SSDP responses.
@@ -340,49 +419,24 @@ func effectivePort(u *url.URL) (int, error) {
 }
 
 func searchSSDP(ctx context.Context) ([]SSDPResponse, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
+	return SearchSSDP(ctx, MediaRendererDeviceType)
+}
+
+func ssdpSearchMessage(serviceType string) (string, error) {
+	return ssdpSearchMessageTo(serviceType, ssdpAddress)
+}
+
+func ssdpSearchMessageTo(serviceType, host string) (string, error) {
+	serviceType = strings.TrimSpace(serviceType)
+	if serviceType == "" || strings.ContainsAny(serviceType, "\r\n") || strings.ContainsAny(host, "\r\n") {
+		return "", errors.New("invalid SSDP search target")
 	}
-	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
-	if err != nil {
-		return nil, fmt.Errorf("listen for SSDP: %w", err)
-	}
-	defer conn.Close()
-	deadline := time.Now().Add(ssdpSearchTimeout)
-	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
-		deadline = ctxDeadline
-	}
-	_ = conn.SetDeadline(deadline)
 	message := "M-SEARCH * HTTP/1.1\r\n" +
-		"HOST: " + ssdpAddress + "\r\n" +
+		"HOST: " + host + "\r\n" +
 		"MAN: \"ssdp:discover\"\r\n" +
 		"MX: 2\r\n" +
-		"ST: " + MediaRendererDeviceType + "\r\n\r\n"
-	destination, _ := net.ResolveUDPAddr("udp4", ssdpAddress)
-	if _, err := conn.WriteToUDP([]byte(message), destination); err != nil {
-		return nil, fmt.Errorf("send SSDP M-SEARCH: %w", err)
-	}
-	var responses []SSDPResponse
-	buffer := make([]byte, 8192)
-	for {
-		if err := ctx.Err(); err != nil {
-			return responses, err
-		}
-		n, source, err := conn.ReadFromUDP(buffer)
-		if err != nil {
-			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-				return responses, nil
-			}
-			return responses, fmt.Errorf("read SSDP response: %w", err)
-		}
-		response, ok := parseSSDPResponse(buffer[:n], source.IP.String())
-		if ok {
-			responses = append(responses, response)
-			if len(responses) >= maxSSDPResponses {
-				return responses, nil
-			}
-		}
-	}
+		"ST: " + serviceType + "\r\n\r\n"
+	return message, nil
 }
 
 func parseSSDPResponse(data []byte, sourceHost string) (SSDPResponse, bool) {
@@ -390,16 +444,24 @@ func parseSSDPResponse(data []byte, sourceHost string) (SSDPResponse, bool) {
 	if !reader.Scan() || !strings.Contains(reader.Text(), " 200 ") {
 		return SSDPResponse{}, false
 	}
-	var location string
+	var location, serviceType, usn string
 	for reader.Scan() {
 		line := reader.Text()
 		key, value, ok := strings.Cut(line, ":")
-		if ok && strings.EqualFold(strings.TrimSpace(key), "location") {
+		if !ok {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(key)) {
+		case "location":
 			location = strings.TrimSpace(value)
+		case "st":
+			serviceType = strings.TrimSpace(value)
+		case "usn":
+			usn = strings.TrimSpace(value)
 		}
 	}
 	if location == "" {
 		return SSDPResponse{}, false
 	}
-	return SSDPResponse{Location: location, SourceHost: sourceHost}, true
+	return SSDPResponse{Location: location, SourceHost: sourceHost, ServiceType: serviceType, USN: usn}, true
 }

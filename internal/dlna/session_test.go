@@ -405,6 +405,221 @@ func TestLoadFailureCleanupRevalidatesOwnership(t *testing.T) {
 	}
 }
 
+func TestLoadPlayTimeoutKeepsAcceptedURIBuffering(t *testing.T) {
+	var mu sync.Mutex
+	var actions []string
+	currentURI := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.Trim(r.Header.Get("SOAPACTION"), `"`)
+		action = action[strings.LastIndex(action, "#")+1:]
+		mu.Lock()
+		actions = append(actions, action)
+		mu.Unlock()
+		switch action {
+		case "GetProtocolInfo":
+			writeSOAPResponse(w, action, `<Source></Source><Sink>http-get:*:video/mp4:*</Sink>`)
+		case "SetAVTransportURI":
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read SetAVTransportURI: %v", err)
+				return
+			}
+			var request testSOAPEnvelope
+			if err := xml.Unmarshal(body, &request); err != nil {
+				t.Errorf("decode SetAVTransportURI: %v", err)
+				return
+			}
+			mu.Lock()
+			currentURI = request.Body.Action.CurrentURI
+			mu.Unlock()
+			writeSOAPResponse(w, action, "")
+		case "Play":
+			<-r.Context().Done()
+		case "GetMediaInfo":
+			mu.Lock()
+			uri := currentURI
+			mu.Unlock()
+			writeSOAPResponse(w, action, `<CurrentURI>`+xmlEscape(uri)+`</CurrentURI>`)
+		case "Stop":
+			writeSOAPResponse(w, action, "")
+		default:
+			writeSOAPResponse(w, action, "")
+		}
+	}))
+	defer server.Close()
+
+	client := &http.Client{Timeout: 100 * time.Millisecond}
+	session, err := NewSession(context.Background(), SessionConfig{
+		AVTransportControlURL:       server.URL + "/avtransport",
+		ConnectionManagerControlURL: server.URL + "/connectionmanager",
+		Client:                      client,
+		PollInterval:                time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+
+	media := streaming.Media{URL: "http://127.0.0.1/ours.mp4", MIME: "video/mp4", Local: true}
+	if err := session.Load(context.Background(), media); err != nil {
+		t.Fatalf("Load() returned error for pending Play timeout: %v", err)
+	}
+	if !session.OwnsPlayback() {
+		t.Fatal("Load() lost ownership after the renderer accepted CurrentURI")
+	}
+	if got := session.Snapshot(time.Now()).PlayerState; got != "BUFFERING" {
+		t.Fatalf("state after Play timeout = %q, want BUFFERING", got)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if currentURI != media.URL {
+		t.Fatalf("CurrentURI = %q, want %q", currentURI, media.URL)
+	}
+	for _, action := range actions {
+		if action == "Stop" || action == "GetMediaInfo" {
+			t.Fatalf("Play timeout unexpectedly triggered cleanup actions: %v", actions)
+		}
+	}
+}
+
+func TestStatusBoundsStartupAndReconcilesLateAndExternalPlayback(t *testing.T) {
+	var mu sync.Mutex
+	currentURI := ""
+	transportState := "STOPPED"
+	transportStatus := "OK"
+	stopCalls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.Trim(r.Header.Get("SOAPACTION"), `"`)
+		action = action[strings.LastIndex(action, "#")+1:]
+		switch action {
+		case "GetProtocolInfo":
+			writeSOAPResponse(w, action, `<Source></Source><Sink>http-get:*:video/mp4:*</Sink>`)
+		case "SetAVTransportURI":
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Errorf("read SetAVTransportURI: %v", err)
+				return
+			}
+			var request testSOAPEnvelope
+			if err := xml.Unmarshal(body, &request); err != nil {
+				t.Errorf("decode SetAVTransportURI: %v", err)
+				return
+			}
+			mu.Lock()
+			currentURI = request.Body.Action.CurrentURI
+			mu.Unlock()
+			writeSOAPResponse(w, action, "")
+		case "GetTransportInfo":
+			mu.Lock()
+			state := transportState
+			status := transportStatus
+			mu.Unlock()
+			writeSOAPResponse(w, action, `<CurrentTransportState>`+state+`</CurrentTransportState><CurrentTransportStatus>`+status+`</CurrentTransportStatus>`)
+		case "GetPositionInfo":
+			writeSOAPResponse(w, action, `<RelTime>00:00:00</RelTime><TrackDuration>00:00:10</TrackDuration>`)
+		case "GetMediaInfo":
+			mu.Lock()
+			uri := currentURI
+			mu.Unlock()
+			writeSOAPResponse(w, action, `<CurrentURI>`+xmlEscape(uri)+`</CurrentURI><MediaDuration>00:00:10</MediaDuration>`)
+		case "Stop":
+			mu.Lock()
+			stopCalls++
+			mu.Unlock()
+			writeSOAPResponse(w, action, "")
+		default:
+			writeSOAPResponse(w, action, "")
+		}
+	}))
+	defer server.Close()
+
+	session, err := NewSession(context.Background(), SessionConfig{
+		AVTransportControlURL:       server.URL + "/avtransport",
+		ConnectionManagerControlURL: server.URL + "/connectionmanager",
+		Client:                      server.Client(),
+		PollInterval:                time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	media := streaming.Media{URL: "http://127.0.0.1/ours.mp4", MIME: "video/mp4", Local: true}
+	if err := session.Load(context.Background(), media); err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := session.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.PlayerState != "BUFFERING" || state.ErrorMessage != "" {
+		t.Fatalf("before startup deadline state = %+v, want inconclusive BUFFERING", state)
+	}
+	mu.Lock()
+	transportStatus = "ERROR_OCCURRED"
+	mu.Unlock()
+	state, err = session.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.PlayerState != "IDLE" || state.IdleReason != "ERROR" || !strings.Contains(state.ErrorMessage, "ERROR_OCCURRED") {
+		t.Fatalf("definitive renderer error state = %+v", state)
+	}
+	mu.Lock()
+	transportStatus = "OK"
+	mu.Unlock()
+	session.mu.Lock()
+	session.startPending = true
+	session.startDeadline = time.Now().Add(time.Second)
+	session.state.ErrorMessage = ""
+	session.mu.Unlock()
+	state, err = session.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.PlayerState != "BUFFERING" || state.ErrorMessage != "" {
+		t.Fatalf("before startup deadline after error state = %+v", state)
+	}
+	session.mu.Lock()
+	session.startDeadline = time.Now().Add(-time.Second)
+	session.mu.Unlock()
+	state, err = session.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.PlayerState != "IDLE" || state.IdleReason != "START_TIMEOUT" || !strings.Contains(state.ErrorMessage, "no confirmado") || !session.OwnsPlayback() {
+		t.Fatalf("after startup deadline state = %+v owned=%v", state, session.OwnsPlayback())
+	}
+
+	mu.Lock()
+	transportState = "PLAYING"
+	mu.Unlock()
+	state, err = session.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.PlayerState != "PLAYING" || state.ErrorMessage != "" || !session.OwnsPlayback() {
+		t.Fatalf("late playback state = %+v owned=%v", state, session.OwnsPlayback())
+	}
+
+	mu.Lock()
+	currentURI = "http://external.example/other.mp4"
+	transportState = "STOPPED"
+	mu.Unlock()
+	state, err = session.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if session.OwnsPlayback() || state.ErrorMessage != "" {
+		t.Fatalf("external URI replacement retained ownership/error: state=%+v owned=%v", state, session.OwnsPlayback())
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if stopCalls != 0 {
+		t.Fatalf("status reconciliation sent %d Stop commands", stopCalls)
+	}
+}
+
 func TestStopIfOwnedRevalidatesCurrentURI(t *testing.T) {
 	for _, external := range []bool{false, true} {
 		name := "same URI"
@@ -533,6 +748,18 @@ func TestSessionStatusMapsUPnPStateAndPosition(t *testing.T) {
 	}
 	if session.OwnsPlayback() {
 		t.Fatal("session must relinquish ownership after the renderer URI changes")
+	}
+}
+
+func TestParseDIDLTitleForObservedPlayback(t *testing.T) {
+	metadata := `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>External &amp; Shared Movie</dc:title></item></DIDL-Lite>`
+	if got := parseDIDLTitle(metadata); got != "External & Shared Movie" {
+		t.Fatalf("parsed title = %q", got)
+	}
+	for _, invalid := range []string{"", `<DIDL-Lite><item>`, strings.Repeat("x", maxDIDLMetadataSize+1)} {
+		if got := parseDIDLTitle(invalid); got != "" {
+			t.Fatalf("invalid or oversized metadata yielded title %q", got)
+		}
 	}
 }
 
