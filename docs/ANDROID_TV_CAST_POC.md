@@ -157,9 +157,52 @@ TV image declares a Cast receiver feature and contains the Cast-related Google
 packages, but the actual receiver endpoint is unavailable on TCP 8009. The
 Android TV image's guest TCP probe also returned nonzero. No positive Cast
 handshake, Default Media Receiver launch, or playback result has been observed.
-The next workflow revision makes all receiver probes run independently of
-shell `errexit`, captures receiver package/process diagnostics and emulator
-screenshots, and allows 150 seconds for the intermittent primary ADB attach.
+The current workflow runs receiver probes independently of shell `errexit`,
+captures receiver package/process diagnostics and emulator screenshots, and
+allows 150 seconds for the intermittent primary ADB attach.
+
+### Run 52848517273
+
+[GitHub Actions run 52848517273](https://github.com/Leonisaurov/castui/actions/runs/52848517273)
+used the Android TV API 36 x86_64 image with `tv_1080p`, KVM version 12,
+and a 38-second boot. The Google TV API 36 comparison also booted. Both
+images reported the TV, Leanback, Leanback-only, and Cast receiver features;
+both included `com.google.android.gms` and `com.google.android.apps.mediashell`.
+However, the Android TV guest TCP 8009 check returned exit 1. The local ADB
+forward socket accepted a connection (exit 0), but that does not establish a
+guest listener. CastUI mDNS discovery completed with exit 0 and found no `[cast]`
+row. The real Cast session/playback test was skipped because there was no
+qualified guest TCP 8009 endpoint.
+
+```bash
+$ adb shell getprop ro.build.characteristics
+emulator
+
+$ adb shell pm list features
+feature:android.hardware.type.television
+feature:android.software.leanback
+feature:android.software.leanback_only
+feature:com.google.android.software.cast_receiver
+
+$ adb shell toybox nc -z -w 3 127.0.0.1 8009
+exit status: 1
+
+$ adb forward tcp:18009 tcp:8009
+18009
+
+$ timeout 5 bash -c '</dev/tcp/127.0.0.1/18009'
+exit status: 0
+
+$ timeout 25 go run ./cmd/castui --list-devices > "$RUNNER_TEMP/castui-evidence/castui-discovery.txt" 2>&1
+exit status: 0; no [cast] discovery row
+
+$ go test ./internal/cast -run '^TestAndroidTVAVDReceiverPlayback$' -count=1 -v
+NOT TESTED: TCP 8009 guest endpoint was unavailable
+```
+
+The Android TV screenshot, Google TV screenshot, and full probe/package/service
+artifacts are attached to the run. The API 36 TV image boot gate and Google TV
+comparison both pass; receiver service availability/discovery does not.
 
 ### Go test results
 
@@ -181,24 +224,27 @@ opt-in in ordinary Go test runs; on hosted runs it is enabled only when the
 receiver endpoint is qualified. In runs without an open TCP 8009 endpoint, the
 Cast v2/launch/playback test is explicitly `NOT TESTED`.
 
-### Gate summary at run 52847170365
+### Gate summary at run 52848517273
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
-| Hosted KVM | PASS | KVM version 12 usable in each allocated runner |
-| API 36 Android TV image boot and TV features | PASS in run 52846336037; NOT TESTED in run 52847170365 | 46-second boot and required features in run 52846336037 |
-| API 36 Google TV image boot and TV features | PASS | Google TV comparison booted in runs 52846336037 and 52847170365 |
-| Android TV guest TCP 8009 | FAIL | Guest probe returned nonzero in run 52846336037 |
-| Google TV Cast feature and packages | PASS (present) | `com.google.android.software.cast_receiver`, `com.google.android.gms`, and `com.google.android.apps.mediashell` present in run 52847170365 |
-| Google TV guest TCP 8009 | FAIL | `adb -s emulator-5556 shell toybox nc -z -w 3 127.0.0.1 8009` returned exit status 1 in run 52847170365 |
-| Host-forwarded TCP 8009 | NOT TESTED | Earlier receiver probe stopped at guest TCP failure |
-| CastUI mDNS discovery | NOT TESTED | Earlier receiver probe stopped at guest TCP failure; later primary boot timed out |
-| Cast v2 handshake and `CC1AD845` launch | NOT TESTED | No qualified endpoint |
-| Media load/playback/pause/resume/seek/stop | NOT TESTED | No qualified endpoint |
+| Hosted KVM | PASS | KVM version 12 usable |
+| API 36 Android TV image boot and TV features | PASS | 38-second boot; all required TV/Leanback features in run 52848517273 |
+| API 36 Google TV image boot and TV features | PASS | Google TV comparison booted and reported required TV features |
+| Cast receiver feature and packages | PASS (present) | Cast receiver feature, Google Play services, and Android Media Shell are present |
+| Android TV guest TCP 8009 | FAIL | `adb shell toybox nc -z -w 3 127.0.0.1 8009` returned exit status 1 |
+| Google TV guest TCP 8009 | FAIL | Comparison guest probe returned exit status 1 in run 52847170365 |
+| Host-forwarded TCP 8009 | FAIL as receiver endpoint | Local ADB forward socket test exited 0, while the guest port exited 1; the forwarded socket alone is not receiver evidence |
+| CastUI mDNS discovery | FAIL | Command exit 0; no `[cast]` discovery row found |
+| Cast v2 handshake and `CC1AD845` launch | NOT TESTED | No qualified guest TCP 8009 endpoint |
+| Media load/playback/pause/resume/seek/stop | NOT TESTED | No qualified guest TCP 8009 endpoint |
 | `go test ./...` | FAIL | Only `TestTabBarNeverOverflows` and `TestMainSeekGeometryWithinFrame` failed |
 
-The receiver feature/package presence is not a functional receiver result: the
-TCP listener was absent, so handshake and media playback remain `NOT TESTED`.
+The evidence identifies the current blocker: these Google TV and Android TV API
+36 images boot and include a Cast receiver feature, Google Play services, and
+Android Media Shell, but they do not expose a receiver on TCP 8009 or a Cast
+mDNS advertisement in this hosted AVD setup. Because the actual endpoint never
+qualified, no handshake or media playback result is claimed.
 
 The branch remains isolated at `codex/android-tv-cast-poc`; no merge,
 release, or unrelated product/TUI change was made. The actions run artifacts
