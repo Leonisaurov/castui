@@ -1,0 +1,224 @@
+name: Android TV Cast PoC
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/android-tv-cast-poc
+    paths:
+      - .github/workflows/android-tv-cast-poc.yml
+      - internal/cast/**
+      - go.mod
+      - go.sum
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-tv-cast-poc-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  android-tv:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      ANDROID_AVD_HOME: ${{ github.workspace }}/.android/avd
+      AVD_NAME: castui-tv
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Enable KVM
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+          test -c /dev/kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+          stat -c 'KVM type=%F mode=%a owner=%U group=%G' /dev/kvm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - name: Verify Go toolchain
+        run: |
+          set -euo pipefail
+          command -v go
+          go version
+          go env
+          go version | grep -Eq 'go1\.(2[4-9]|[3-9][0-9])([.]| )'
+
+      - name: Install emulator runtime libraries
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            libpulse0 libnss3 libx11-6 libxcomposite1 libxcursor1 libxi6 \
+            libxtst6 libxrandr2 libgl1 libglu1-mesa libxdamage1 libgbm1
+
+      - name: Inventory SDK TV images and profiles
+        id: inventory
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$SDK/cmdline-tools/latest/bin/sdkmanager"
+          AVDMANAGER="$SDK/cmdline-tools/latest/bin/avdmanager"
+          mkdir -p "$RUNNER_TEMP/castui-evidence" "$ANDROID_AVD_HOME"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" --list | tee "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt"
+          "$AVDMANAGER" list device | tee "$RUNNER_TEMP/castui-evidence/avdmanager-devices.txt"
+
+          IMAGE=$(grep -oE 'system-images;android-[0-9]+(\.[0-9]+)?;android-tv;x86_64' \
+            "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt" | sort -Vu | tail -n 1 || true)
+          if [ -z "$IMAGE" ]; then
+            echo 'No official Android TV x86_64 SDK image was listed by sdkmanager.' | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
+            exit 1
+          fi
+          PROFILE=$(awk '
+            /^id:/ {
+              id=$0
+              sub(/^id:[[:space:]]*/, "", id)
+              if (id ~ / or "/) {
+                sub(/^.* or "/, "", id)
+                sub(/".*$/, "", id)
+              } else {
+                sub(/,.*/, "", id)
+              }
+              gsub(/["[:space:]]/, "", id)
+            }
+            tolower($0) ~ /name:.*(android tv|google tv|television)/ && id != "" { print id; exit }
+          ' "$RUNNER_TEMP/castui-evidence/avdmanager-devices.txt")
+          if [ -z "$PROFILE" ]; then
+            echo 'No Android TV or Google TV hardware profile was listed by avdmanager.' | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
+            exit 1
+          fi
+          printf 'IMAGE=%s\nPROFILE=%s\n' "$IMAGE" "$PROFILE" | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
+          echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
+
+      - name: Install selected emulator image
+        env:
+          IMAGE: ${{ steps.inventory.outputs.image }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "$IMAGE"
+          echo "$SDK/platform-tools" >> "$GITHUB_PATH"
+          echo "$SDK/emulator" >> "$GITHUB_PATH"
+          "$SDK/emulator/emulator" -version | tee "$RUNNER_TEMP/castui-evidence/emulator-version.txt"
+          "$SDK/emulator/emulator" -accel-check 2>&1 | tee "$RUNNER_TEMP/castui-evidence/accel-check.txt"
+
+      - name: Create Android TV AVD
+        env:
+          IMAGE: ${{ steps.inventory.outputs.image }}
+          PROFILE: ${{ steps.inventory.outputs.profile }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$SDK"
+          mkdir -p "$ANDROID_AVD_HOME"
+          printf 'no\n' | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name "$AVD_NAME" --package "$IMAGE" --device "$PROFILE" --force
+          "$SDK/cmdline-tools/latest/bin/avdmanager" list avd \
+            | tee "$RUNNER_TEMP/castui-evidence/avdmanager-avds.txt"
+
+      - name: Boot AVD and assert Android TV characteristics
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          started=$(date +%s)
+          nohup "$SDK/emulator/emulator" -avd "$AVD_NAME" -no-window -no-audio \
+            -no-boot-anim -no-snapshot -wipe-data -accel on \
+            -gpu swiftshader_indirect > "$RUNNER_TEMP/castui-evidence/emulator.log" 2>&1 &
+          timeout 90 adb wait-for-device
+          booted=0
+          for _ in $(seq 1 180); do
+            if [ "$(timeout 15 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+              booted=1
+              break
+            fi
+            sleep 5
+          done
+          test "$booted" = 1
+          elapsed=$(( $(date +%s) - started ))
+          echo "boot_seconds=$elapsed" | tee "$RUNNER_TEMP/castui-evidence/boot.txt"
+          adb devices -l | tee "$RUNNER_TEMP/castui-evidence/adb-devices.txt"
+          adb shell getprop ro.build.characteristics | tee "$RUNNER_TEMP/castui-evidence/build-characteristics.txt"
+          adb shell pm list features | tee "$RUNNER_TEMP/castui-evidence/features.txt"
+          adb shell getprop | tee "$RUNNER_TEMP/castui-evidence/getprop.txt"
+          grep -Eqi 'tv|television' "$RUNNER_TEMP/castui-evidence/build-characteristics.txt"
+          grep -q 'android.software.leanback' "$RUNNER_TEMP/castui-evidence/features.txt"
+
+      - name: Inspect Cast receiver and network paths
+        id: receiver
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          evidence="$RUNNER_TEMP/castui-evidence"
+          adb shell pm list packages -f | tee "$evidence/packages.txt"
+          adb shell service list | tee "$evidence/services.txt"
+          adb shell dumpsys package com.google.android.gms > "$evidence/google-play-services.txt" 2>&1 || true
+          adb shell toybox nc -z -w 3 127.0.0.1 8009 > "$evidence/guest-tcp-8009.txt" 2>&1
+          guest_port=$?
+          adb forward tcp:18009 tcp:8009 | tee "$evidence/adb-forward.txt"
+          timeout 5 bash -c '</dev/tcp/127.0.0.1/18009' > "$evidence/host-forward-tcp-8009.txt" 2>&1
+          host_port=$?
+          echo "guest_tcp_8009_exit=$guest_port host_forward_tcp_8009_exit=$host_port" | tee "$evidence/tcp-8009-result.txt"
+          if [ "$host_port" -eq 0 ]; then
+            echo 'tcp8009=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'tcp8009=false' >> "$GITHUB_OUTPUT"
+          fi
+          timeout 25 go run ./cmd/castui --list-devices > "$evidence/castui-discovery.txt" 2>&1
+          discover_status=$?
+          echo "castui_discovery_exit=$discover_status" | tee "$evidence/mdns-result.txt"
+          grep -qi '\[cast\]' "$evidence/castui-discovery.txt"
+          echo "mdns_cast_found=$?" >> "$GITHUB_OUTPUT"
+
+      - name: Attempt Cast v2 and Default Media Receiver playback
+        if: steps.receiver.outputs.tcp8009 == 'true'
+        continue-on-error: true
+        env:
+          CAST_AVD_ENDPOINT: 127.0.0.1:18009
+          CAST_AVD_MEDIA_HOST: 10.0.2.2
+        run: |
+          set -o pipefail
+          go test ./internal/cast -run '^TestAndroidTVAVDReceiverPlayback$' -count=1 -v \
+            2>&1 | tee "$RUNNER_TEMP/castui-evidence/cast-receiver-test.txt"
+
+      - name: Run all Go tests
+        run: |
+          set -euo pipefail
+          go test ./... 2>&1 | tee "$RUNNER_TEMP/castui-evidence/go-test.txt"
+
+      - name: Collect failure diagnostics
+        if: always()
+        run: |
+          set -uo pipefail
+          evidence="$RUNNER_TEMP/castui-evidence"
+          mkdir -p "$evidence"
+          timeout 30 adb devices -l > "$evidence/adb-devices-final.txt" 2>&1 || true
+          timeout 45 adb shell getprop > "$evidence/getprop-final.txt" 2>&1 || true
+          timeout 60 adb logcat -d > "$evidence/logcat.txt" 2>&1 || true
+          timeout 30 adb shell pm list packages -f > "$evidence/packages-final.txt" 2>&1 || true
+          timeout 30 adb shell service list > "$evidence/services-final.txt" 2>&1 || true
+
+      - name: Upload emulator and Cast evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: castui-android-tv-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/castui-evidence/
+          if-no-files-found: warn
+          retention-days: 14
