@@ -811,3 +811,7 @@ recovery.
 - No terminal emulator, ffmpeg installation, TV, Cast receiver, or physical
   device was used. Real-terminal graphics and all device interoperability
   remain pending; see the reproducible physical checklist in `docs/BLOCKERS.md`.
+- A version-stamped native binary was built into `/tmp` from this source
+  checkpoint with the repository's `packaging/version.sh`; running its
+  `--version` returned `CastUI 0.0.0.r20261230.g6b39b988ea73 (commit
+  6b39b988ea736e2551e73d5be6d2ed27971b3117)`. No system install was changed.
