@@ -1,0 +1,17 @@
+castui
+Copyright (c) 2026 Leonisauro
+Licencia MIT (ver LICENSE).
+
+Este producto incluye código adaptado de proyectos de terceros:
+
+- movcaster (https://github.com/juliocesar/movcaster)
+  Copyright (c) Julio César
+  Licencia MIT.
+  El protocolo Cast v2 de internal/cast (codec protobuf a mano, framing,
+  conexión TLS, canales receiver/media y sesión con el Default Media Receiver)
+  es una adaptación simplificada de internal/engine/googlecast de movcaster,
+  reducida a una sola app y ampliada con un bus de eventos y descubrimiento
+  propio.
+
+Las licencias MIT de esos componentes permiten su uso, copia, modificación y
+distribución conservando este aviso.

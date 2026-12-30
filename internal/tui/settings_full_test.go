@@ -1,0 +1,175 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/device"
+)
+
+func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
+	m, _ := newTestModel(t)
+
+	update(t, m, key("C"))
+	if !m.fullSettingsOpen || m.settingsOpen {
+		t.Fatalf("C must open the full settings screen only: full=%v align=%v", m.fullSettingsOpen, m.settingsOpen)
+	}
+	v := m.View()
+	for _, want := range []string{"ajustes", "Apariencia", "Teclas", "Dispositivos", "Alineación", "state.json"} {
+		if !strings.Contains(v, want) {
+			t.Errorf("full settings view missing %q:\n%s", want, v)
+		}
+	}
+	update(t, m, key("esc"))
+	if m.fullSettingsOpen {
+		t.Fatal("esc did not close full settings")
+	}
+
+	update(t, m, key("o"))
+	if !m.settingsOpen || m.fullSettingsOpen {
+		t.Fatalf("o must open the alignment overlay only: align=%v full=%v", m.settingsOpen, m.fullSettingsOpen)
+	}
+	if !strings.Contains(m.View(), "alineación del contenido") {
+		t.Fatalf("alignment overlay view changed unexpectedly:\n%s", m.View())
+	}
+	update(t, m, key("esc"))
+}
+
+func TestFullSettingsAppearancePersists(t *testing.T) {
+	m, _ := newTestModel(t)
+	update(t, m, key("C"))
+	if got := m.currentImageBackend(); got != "auto" {
+		t.Fatalf("default backend = %q, want auto", got)
+	}
+	update(t, m, key("right"))
+	if got := m.cfgAppearance.ImageBackend; got != "none" {
+		t.Fatalf("backend after right == %q, want none", got)
+	}
+	st, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Appearance.ImageBackend != "none" {
+		t.Fatalf("persisted backend = %q, want none", st.Appearance.ImageBackend)
+	}
+}
+
+func TestFullSettingsKeybindingCaptureConflictAndReset(t *testing.T) {
+	m, _ := newTestModel(t)
+	update(t, m, key("C"))
+	update(t, m, key("2")) // keybindings tab
+	if m.fullSettingsTab != fullTabKeybindings {
+		t.Fatalf("tab = %d, want keybindings", m.fullSettingsTab)
+	}
+
+	// Row 0 is quit (default q): capture a new key.
+	update(t, m, key("enter"))
+	if !m.fullSettingsCapture {
+		t.Fatal("enter on a keybinding row must start key capture")
+	}
+	update(t, m, key("x"))
+	if m.fullSettingsCapture {
+		t.Fatal("capture must end after a key")
+	}
+	if got := m.effectiveKey(config.KeyQuit); got != "x" {
+		t.Fatalf("quit key = %q, want x", got)
+	}
+	st, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Keybindings[config.KeyQuit] != "x" {
+		t.Fatalf("persisted quit binding = %q, want x", st.Keybindings[config.KeyQuit])
+	}
+
+	// Row 1 is open_remote (default k): binding it to x conflicts with quit.
+	update(t, m, key("down"))
+	update(t, m, key("enter"))
+	update(t, m, key("x"))
+	if got := m.effectiveKey(config.KeyOpenRemote); got != "k" {
+		t.Fatalf("conflicting binding changed open_remote to %q", got)
+	}
+	if !strings.Contains(m.fullSettingsErr, "en uso") {
+		t.Fatalf("expected conflict error, got %q", m.fullSettingsErr)
+	}
+
+	// Back to quit row; backspace resets the override to the default.
+	update(t, m, key("up"))
+	update(t, m, key("backspace"))
+	if got := m.effectiveKey(config.KeyQuit); got != "q" {
+		t.Fatalf("quit key after reset = %q, want q", got)
+	}
+}
+
+func TestFullSettingsDevicesRemovalPersists(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := New(context.Background(), Options{
+		State: &config.State{Devices: []config.RegisteredDevice{
+			{ID: "dev-1", DisplayName: "TV salón", Model: "Chromecast"},
+		}},
+		Debugf: func(string, ...any) {},
+	})
+	t.Cleanup(func() { m.Shutdown() })
+
+	update(t, m, key("C"))
+	update(t, m, key("3")) // devices tab
+	if m.fullSettingsTab != fullTabDevices {
+		t.Fatalf("tab = %d, want devices", m.fullSettingsTab)
+	}
+	if !strings.Contains(m.View(), "TV salón") {
+		t.Fatalf("registered device missing from settings:\n%s", m.View())
+	}
+	update(t, m, key("x"))
+	if len(m.cfgDevices) != 0 {
+		t.Fatalf("device not removed: %v", m.cfgDevices)
+	}
+	st, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Devices) != 0 {
+		t.Fatalf("persisted devices = %v, want none", st.Devices)
+	}
+}
+
+func TestFullSettingsAlignmentGroupPersists(t *testing.T) {
+	m, _ := newTestModel(t)
+	update(t, m, key("C"))
+	update(t, m, key("4")) // alignment tab
+	if m.fullSettingsTab != fullTabAlignment {
+		t.Fatalf("tab = %d, want alignment", m.fullSettingsTab)
+	}
+	update(t, m, key("right"))
+	if m.alignment != config.AlignTopCenter {
+		t.Fatalf("alignment = %q, want top-center", m.alignment)
+	}
+	st, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Alignment != config.AlignTopCenter {
+		t.Fatalf("persisted alignment = %q, want top-center", st.Alignment)
+	}
+}
+
+func TestFullSettingsOpensFromPicker(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m := New(context.Background(), Options{
+		Devices: []device.Device{{Kind: device.KindCast, Name: "TV", Host: "192.0.2.10", Port: 8009}},
+		Debugf:  func(string, ...any) {},
+	})
+	t.Cleanup(func() { m.Shutdown() })
+	if !m.picker {
+		t.Fatal("expected picker")
+	}
+	update(t, m, key("C"))
+	if !m.fullSettingsOpen {
+		t.Fatal("C in the picker must open full settings")
+	}
+	update(t, m, key("esc"))
+	if m.fullSettingsOpen || !m.picker {
+		t.Fatalf("closing full settings must return to picker: open=%v picker=%v", m.fullSettingsOpen, m.picker)
+	}
+}

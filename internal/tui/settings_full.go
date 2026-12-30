@@ -1,0 +1,436 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+
+	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/termimage"
+)
+
+// Full settings screen (key "C"). It edits the real v2 configuration fields
+// the model already loads and persists through saveConfig: appearance image
+// backend, keybindings, registered devices and alignment. It is distinct from
+// the legacy "o" alignment overlay, which remains a quick alignment editor.
+//
+// Navigation: ↑/↓ (or k/j) move rows · ←/→/enter/space change value ·
+// tab/shift+tab switch group · 1..4 jump to group · enter on a keybinding
+// captures the next key · backspace/delete resets/resets-to-default/removes ·
+// esc or C closes (q quits) · all changes persist immediately via saveConfig.
+
+const (
+	fullTabAppearance = iota
+	fullTabKeybindings
+	fullTabDevices
+	fullTabAlignment
+	fullTabCount
+)
+
+var fullSettingsTabs = []string{"Apariencia", "Teclas", "Dispositivos", "Alineación"}
+
+// keybindingActions is the display order of editable actions. Every entry is
+// a real config.Keybindings key resolved by effectiveKey.
+var keybindingActions = []string{
+	config.KeyQuit,
+	config.KeyOpenRemote,
+	config.KeyToggleRemote,
+	config.KeyQueue,
+	config.KeyBrowser,
+	config.KeyURL,
+	config.KeyDevicePicker,
+	config.KeyHelp,
+	config.KeyOpenSettings,
+	config.KeyAlignment,
+}
+
+func keybindingLabel(action string) string {
+	switch action {
+	case config.KeyQuit:
+		return "salir"
+	case config.KeyOpenRemote:
+		return "abrir mando"
+	case config.KeyToggleRemote:
+		return "remoto en línea"
+	case config.KeyQueue:
+		return "cola"
+	case config.KeyBrowser:
+		return "archivos"
+	case config.KeyURL:
+		return "URL"
+	case config.KeyDevicePicker:
+		return "elegir dispositivo"
+	case config.KeyHelp:
+		return "ayuda"
+	case config.KeyOpenSettings:
+		return "ajustes completos"
+	case config.KeyAlignment:
+		return "alineación"
+	}
+	return action
+}
+
+var imageBackends = []string{"auto", "none", "unicode", "sixel", "kitty"}
+
+func (m *Model) currentImageBackend() string {
+	b := m.cfgAppearance.ImageBackend
+	if b == "" {
+		return "auto"
+	}
+	return b
+}
+
+func cycleImageBackend(cur string, delta int) string {
+	idx := 0
+	for i, v := range imageBackends {
+		if v == cur {
+			idx = i
+			break
+		}
+	}
+	idx = ((idx+delta)%len(imageBackends) + len(imageBackends)) % len(imageBackends)
+	return imageBackends[idx]
+}
+
+func (m *Model) openFullSettings() {
+	m.fullSettingsOpen = true
+	m.fullSettingsTab = 0
+	m.fullSettingsIdx = 0
+	m.fullSettingsErr = ""
+	m.fullSettingsMsg = ""
+	m.fullSettingsCapture = false
+	m.fullSettingsAction = ""
+}
+
+func (m *Model) closeFullSettings() {
+	m.fullSettingsOpen = false
+	m.fullSettingsCapture = false
+	m.fullSettingsAction = ""
+	m.fullSettingsErr = ""
+	m.fullSettingsMsg = ""
+}
+
+// fullSettingsRowCount returns the number of selectable rows in the active
+// group.
+func (m *Model) fullSettingsRowCount() int {
+	switch m.fullSettingsTab {
+	case fullTabAppearance:
+		return 1
+	case fullTabKeybindings:
+		return len(keybindingActions)
+	case fullTabDevices:
+		if len(m.cfgDevices) == 0 {
+			return 1 // placeholder row so navigation never points nowhere
+		}
+		return len(m.cfgDevices)
+	case fullTabAlignment:
+		return settingsRowCount()
+	}
+	return 1
+}
+
+func (m *Model) clampFullSettingsIdx() {
+	n := m.fullSettingsRowCount()
+	if m.fullSettingsIdx < 0 {
+		m.fullSettingsIdx = 0
+	}
+	if m.fullSettingsIdx >= n {
+		m.fullSettingsIdx = n - 1
+	}
+	if m.fullSettingsIdx < 0 {
+		m.fullSettingsIdx = 0
+	}
+}
+
+func (m *Model) switchFullSettingsTab(delta int) {
+	m.fullSettingsTab = ((m.fullSettingsTab+delta)%fullTabCount + fullTabCount) % fullTabCount
+	m.fullSettingsIdx = 0
+	m.fullSettingsErr = ""
+	m.fullSettingsMsg = ""
+}
+
+func (m *Model) fullSettingsAdjust(delta int) {
+	switch m.fullSettingsTab {
+	case fullTabAppearance:
+		next := cycleImageBackend(m.currentImageBackend(), delta)
+		m.cfgAppearance.ImageBackend = next
+		m.fullSettingsMsg = "backend de imágenes: " + next
+		m.saveConfig()
+		if m.fullSettingsErr != "" {
+			m.fullSettingsMsg = ""
+		}
+	case fullTabAlignment:
+		m.settingsSet(m.fullSettingsIdx, cycleAlignment(m.settingsCurrent(m.fullSettingsIdx), delta))
+	}
+}
+
+func (m *Model) fullSettingsResetRow() {
+	switch m.fullSettingsTab {
+	case fullTabAlignment:
+		m.settingsResetRow(m.fullSettingsIdx)
+		m.fullSettingsMsg = "alineación restablecida"
+		if m.fullSettingsErr != "" {
+			m.fullSettingsMsg = ""
+		}
+	case fullTabKeybindings:
+		if m.fullSettingsIdx < 0 || m.fullSettingsIdx >= len(keybindingActions) {
+			return
+		}
+		action := keybindingActions[m.fullSettingsIdx]
+		if m.cfgKeybindings != nil {
+			delete(m.cfgKeybindings, action)
+		}
+		m.fullSettingsMsg = keybindingLabel(action) + " restablecido"
+		m.saveConfig()
+		if m.fullSettingsErr != "" {
+			m.fullSettingsMsg = ""
+		}
+	}
+}
+
+func (m *Model) fullSettingsRemoveDevice() {
+	if m.fullSettingsTab != fullTabDevices || len(m.cfgDevices) == 0 {
+		return
+	}
+	if m.fullSettingsIdx < 0 || m.fullSettingsIdx >= len(m.cfgDevices) {
+		return
+	}
+	id := m.cfgDevices[m.fullSettingsIdx].ID
+	m.forgetDevice(id)
+	m.fullSettingsMsg = "dispositivo eliminado: " + id
+	m.saveConfig()
+	if m.fullSettingsErr != "" {
+		m.fullSettingsMsg = ""
+	}
+	m.clampFullSettingsIdx()
+}
+
+// applyKeybinding validates and stores a new key for one action. Conflict or
+// reserved-key errors leave the stored binding untouched.
+func (m *Model) applyKeybinding(action, key string) {
+	key = strings.TrimSpace(key)
+	if key == "" {
+		m.fullSettingsErr = "tecla vacía: no se cambió nada"
+		return
+	}
+	if key == "ctrl+c" {
+		m.fullSettingsErr = "ctrl+c está reservado para salir"
+		return
+	}
+	for _, other := range keybindingActions {
+		if other == action {
+			continue
+		}
+		if m.effectiveKey(other) == key {
+			m.fullSettingsErr = "tecla en uso por " + keybindingLabel(other)
+			return
+		}
+	}
+	if m.cfgKeybindings == nil {
+		m.cfgKeybindings = config.DefaultKeybindings()
+	}
+	m.cfgKeybindings[action] = key
+	m.fullSettingsErr = ""
+	m.fullSettingsMsg = keybindingLabel(action) + " → " + key
+	m.saveConfig()
+	if m.fullSettingsErr != "" {
+		m.fullSettingsMsg = ""
+	}
+}
+
+func (m *Model) fullSettingsKey(key string) (tea.Model, tea.Cmd) {
+	if m.fullSettingsCapture {
+		if key == "esc" {
+			m.fullSettingsCapture = false
+			m.fullSettingsAction = ""
+			m.fullSettingsMsg = "captura de tecla cancelada"
+			return m, nil
+		}
+		action := m.fullSettingsAction
+		m.fullSettingsCapture = false
+		m.fullSettingsAction = ""
+		m.applyKeybinding(action, key)
+		return m, nil
+	}
+	switch key {
+	case "esc", "C":
+		m.closeFullSettings()
+		return m, nil
+	case "?":
+		m.closeFullSettings()
+		return m, nil
+	case "q":
+		return m.quit()
+	case "tab":
+		m.switchFullSettingsTab(1)
+		return m, nil
+	case "shift+tab":
+		m.switchFullSettingsTab(-1)
+		return m, nil
+	case "1", "2", "3", "4":
+		idx := int(key[0] - '1')
+		if idx >= 0 && idx < fullTabCount {
+			m.fullSettingsTab = idx
+			m.fullSettingsIdx = 0
+			m.fullSettingsErr = ""
+			m.fullSettingsMsg = ""
+		}
+		return m, nil
+	case "up", "k":
+		if m.fullSettingsIdx > 0 {
+			m.fullSettingsIdx--
+		}
+		return m, nil
+	case "down", "j":
+		if m.fullSettingsIdx < m.fullSettingsRowCount()-1 {
+			m.fullSettingsIdx++
+		}
+		return m, nil
+	case "left", "h":
+		m.fullSettingsAdjust(-1)
+		return m, nil
+	case "right", "l":
+		m.fullSettingsAdjust(+1)
+		return m, nil
+	case "enter", " ":
+		switch m.fullSettingsTab {
+		case fullTabKeybindings:
+			if m.fullSettingsIdx >= 0 && m.fullSettingsIdx < len(keybindingActions) {
+				m.fullSettingsCapture = true
+				m.fullSettingsAction = keybindingActions[m.fullSettingsIdx]
+				m.fullSettingsErr = ""
+				m.fullSettingsMsg = ""
+			}
+		default:
+			m.fullSettingsAdjust(+1)
+		}
+		return m, nil
+	case "backspace", "delete":
+		m.fullSettingsResetRow()
+		return m, nil
+	case "x":
+		m.fullSettingsRemoveDevice()
+		return m, nil
+	}
+	return m, nil
+}
+
+// fullSettingsRow renders one selectable row with left label and right value.
+func (m *Model) fullSettingsRow(selected bool, label, value string, inner int) string {
+	lineW := inner - 2
+	if lineW < 12 {
+		lineW = 12
+	}
+	val := m.truncate(value, max(8, lineW/2))
+	nameW := lineW - lipgloss.Width(val) - 2
+	if nameW < 8 {
+		nameW = 8
+	}
+	lbl := m.truncate(label, nameW)
+	line := lbl + strings.Repeat(" ", max(0, nameW-lipgloss.Width(lbl))) + "  " + val
+	if selected {
+		return selectedStyle.Render(padTo("> "+line, inner))
+	}
+	return "  " + line
+}
+
+func (m *Model) fullSettingsRows(inner int) []string {
+	var rows []string
+	switch m.fullSettingsTab {
+	case fullTabAppearance:
+		rows = append(rows, m.fullSettingsRow(true, "backend de imágenes", m.currentImageBackend(), inner))
+		det := termimage.Detect()
+		rows = append(rows, mutedStyle.Render(m.truncate(fmt.Sprintf("detectado en esta terminal: %s (%s)", det.Backend, det.Source), inner)))
+		rows = append(rows, mutedStyle.Render(m.truncate("preferencia guardada en state.json; el render de imágenes aún no está implementado", inner)))
+	case fullTabKeybindings:
+		for i, action := range keybindingActions {
+			val := m.effectiveKey(action)
+			rows = append(rows, m.fullSettingsRow(i == m.fullSettingsIdx, keybindingLabel(action), val, inner))
+		}
+	case fullTabDevices:
+		if len(m.cfgDevices) == 0 {
+			rows = append(rows, m.fullSettingsRow(true, "sin dispositivos registrados", "", inner))
+		} else {
+			for i, d := range m.cfgDevices {
+				label := d.DisplayName
+				if label == "" {
+					label = d.ID
+				}
+				meta := d.Model
+				if meta == "" && len(d.Endpoints) > 0 {
+					meta = fmt.Sprintf("%s · %s", d.Endpoints[0].Protocol, d.Endpoints[0].Host)
+				}
+				if meta == "" {
+					meta = d.ID
+				}
+				rows = append(rows, m.fullSettingsRow(i == m.fullSettingsIdx, label, meta, inner))
+			}
+		}
+	case fullTabAlignment:
+		for row := 0; row < settingsRowCount(); row++ {
+			screen := settingsRowScreen(row)
+			label := "todas las pantallas"
+			if screen != "" {
+				label = screenLabel(screen)
+			}
+			val := m.alignLabel(m.settingsCurrent(row))
+			if screen != "" && !m.settingsHasOverride(row) {
+				val += " (global)"
+			}
+			rows = append(rows, m.fullSettingsRow(row == m.fullSettingsIdx, label, val, inner))
+		}
+	}
+	return rows
+}
+
+func (m *Model) fullSettingsHint() string {
+	if m.fullSettingsCapture {
+		if m.isASCII() {
+			return "pulsa una tecla para " + keybindingLabel(m.fullSettingsAction) + " - esc cancela"
+		}
+		return "pulsa una tecla para " + keybindingLabel(m.fullSettingsAction) + " · esc cancela"
+	}
+	if m.isASCII() {
+		return "up/down mover - left/right/enter cambiar - tab pestana - esc cerrar"
+	}
+	return "↑/↓ mover · ←/→/enter cambiar · tab pestaña · esc cerrar"
+}
+
+func (m *Model) fullSettingsView() string {
+	cardW := m.pickerCardWidth()
+	if cardW < 52 && m.width >= 52 {
+		cardW = 52
+	}
+	inner := cardW - 4
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("castui") + mutedStyle.Render("  ajustes") + "\n")
+
+	var parts []string
+	for i, t := range fullSettingsTabs {
+		if i == m.fullSettingsTab {
+			parts = append(parts, selectedStyle.Render("["+t+"]"))
+		} else {
+			parts = append(parts, mutedStyle.Render(t))
+		}
+	}
+	b.WriteString(m.truncate(strings.Join(parts, "  "), cardW) + "\n")
+	b.WriteString(mutedStyle.Render(m.truncate("configuración v2 · los cambios se guardan al instante", cardW)) + "\n\n")
+
+	rows := m.fullSettingsRows(inner)
+	b.WriteString(m.panelStyle(false).Width(cardW).Render(strings.Join(rows, "\n")) + "\n")
+
+	if m.fullSettingsErr != "" {
+		b.WriteString(errorStyle.Render("! "+m.fullSettingsErr) + "\n")
+	}
+	if m.fullSettingsMsg != "" {
+		b.WriteString(infoStyle.Render(m.fullSettingsMsg) + "\n")
+	}
+	if m.fullSettingsCapture {
+		b.WriteString(infoStyle.Render(m.truncate(m.fullSettingsHint(), cardW)) + "\n")
+	}
+	b.WriteString(mutedStyle.Render(m.truncate(config.Path()+" · se guarda solo", cardW)) + "\n")
+	b.WriteString(footerStyle.Render(m.truncate(m.fullSettingsHint(), cardW)))
+	return b.String()
+}

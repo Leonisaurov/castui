@@ -1,0 +1,435 @@
+// Command castui is a small sender for Cast receivers and Rokus: it discovers
+// devices on the LAN, serves a local media file over HTTP and drives playback
+// from a Bubble Tea interface.
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+
+	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/devicesvc"
+	"github.com/leonisauro/castui/internal/media"
+	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/remote/androidtvadapter"
+	"github.com/leonisauro/castui/internal/remote/androidtvremote"
+	"github.com/leonisauro/castui/internal/remote/credential"
+	"github.com/leonisauro/castui/internal/remote/lgadapter"
+	"github.com/leonisauro/castui/internal/remote/rokuadapter"
+	"github.com/leonisauro/castui/internal/roku"
+	"github.com/leonisauro/castui/internal/tui"
+)
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintln(os.Stderr, "castui:", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	debug := flag.Bool("debug", false, "escribe un log de depuración en ~/.cache/castui/castui.log")
+	target := flag.String("d", "", "dispositivo: nombre, IP o host:puerto")
+	listDevices := flag.Bool("list-devices", false, "lista los dispositivos y sale (no castea)")
+	flag.Usage = func() {
+		out := flag.CommandLine.Output()
+		fmt.Fprintf(out, "uso: castui [-d dispositivo] [--debug] [--list-devices] [archivo]\n\n")
+		fmt.Fprintf(out, "  -d              nombre, IP o host:puerto (Cast o Roku); si falta, se elige en la TUI\n")
+		fmt.Fprintf(out, "  --debug         log de frames Cast/ECP y peticiones HTTP en ~/.cache/castui/castui.log\n")
+		fmt.Fprintf(out, "  --list-devices  imprime los dispositivos descubiertos y sale\n\n")
+		flag.PrintDefaults()
+	}
+	flag.Parse()
+	if flag.NArg() > 1 {
+		return fmt.Errorf("solo se acepta un archivo (recibidos %d argumentos)", flag.NArg())
+	}
+	file := ""
+	if flag.NArg() == 1 {
+		file = flag.Arg(0)
+	}
+	debugOn := *debug || os.Getenv("CASTUI_DEBUG") == "1"
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	logger, closeLog, err := openDebugLog(debugOn)
+	if err != nil {
+		return fmt.Errorf("abrir log de depuración: %w", err)
+	}
+	defer closeLog()
+	debugf := func(format string, args ...any) {
+		if logger != nil {
+			logger.Printf(format, args...)
+		}
+	}
+	if logger != nil {
+		cast.SetDebug(logger.Printf)
+		roku.SetDebug(logger.Printf)
+		logger.Printf("=== castui start args=%q ===", os.Args[1:])
+	}
+
+	if *listDevices {
+		devices, err := device.Discover(ctx)
+		if err != nil {
+			return fmt.Errorf("descubrir dispositivos: %w", err)
+		}
+		debugf("DISCOVER found %d devices", len(devices))
+		for _, d := range devices {
+			debugf("DISCOVER device kind=%s name=%q host=%s model=%q id=%q hint=%q", d.Kind, d.Name, d.Addr(), d.Model, d.ID, d.Hint)
+			line := fmt.Sprintf("[%s] %s", d.Kind, d.String())
+			if d.Hint != "" {
+				line += "  ↳ " + d.Hint
+			}
+			fmt.Println(line)
+		}
+		if len(devices) == 0 {
+			fmt.Fprintln(os.Stderr, "castui: no se encontraron dispositivos Cast ni Roku")
+		}
+		return nil
+	}
+
+	if file != "" {
+		fi, err := os.Stat(file)
+		if err != nil {
+			return fmt.Errorf("archivo: %w", err)
+		}
+		if !fi.Mode().IsRegular() {
+			return fmt.Errorf("archivo %q no es un fichero regular", file)
+		}
+		if fi.Size() == 0 {
+			return fmt.Errorf("archivo %q está vacío", file)
+		}
+	}
+
+	var devices []device.Device
+	var selected *device.Device
+	if *target != "" {
+		dev, err := device.Resolve(ctx, *target)
+		if err != nil {
+			// A failed resolution is best reported with what was actually found.
+			found, _ := device.Discover(ctx)
+			return fmt.Errorf("no se pudo resolver %q: %w%s", *target, err, deviceListSuffix(found))
+		}
+		debugf("RESOLVE target=%q -> [%s] %s", *target, dev.Kind, dev.String())
+		selected = &dev
+	} else {
+		devices, err = device.Discover(ctx)
+		if err != nil {
+			return fmt.Errorf("descubrir dispositivos: %w", err)
+		}
+		debugf("DISCOVER found %d devices", len(devices))
+		for _, d := range devices {
+			debugf("DISCOVER device kind=%s name=%q host=%s model=%q id=%q hint=%q", d.Kind, d.Name, d.Addr(), d.Model, d.ID, d.Hint)
+		}
+	}
+
+	connect := func(ctx context.Context, dev device.Device) (tui.Target, error) {
+		sess, err := newStreamingSession(ctx, dev)
+		if err != nil {
+			return tui.Target{}, err
+		}
+		ms, err := media.New(dev.Host)
+		if err != nil {
+			if cerr := sess.Close(); cerr != nil && logger != nil {
+				logger.Printf("CONNECT session close after media failure: %v", cerr)
+			}
+			return tui.Target{}, err
+		}
+		if logger != nil {
+			ms.SetDebug(logger.Printf)
+		}
+		return tui.Target{Session: sess, Media: ms, ServerURL: ms.URL()}, nil
+	}
+	scan := func(ctx context.Context) ([]device.Device, error) { return device.Discover(ctx) }
+
+	if !isTerminal(os.Stdout) {
+		return runHeadless(ctx, selected, devices, file, logger)
+	}
+
+	// Universal device service: registers physical devices discovered so
+	// far and opens autonomous remote sessions, keyed by endpoint protocol
+	// (Roku ECP, Android TV ADB, LG webOS SSAP; future adapters register
+	// their protocol here without touching the service or the TUI). It is
+	// independent from the per-tab streaming sessions below.
+	rokuConn := rokuadapter.NewConnector()
+	svc := devicesvc.New(map[string]devicesvc.RemoteConnector{
+		rokuadapter.ProtocolName: func(ctx context.Context, deviceID string, ep device.Endpoint) (remote.Session, error) {
+			return rokuConn.Connect(ctx, deviceID, ep.Host, ep.Port)
+		},
+	})
+	// Credential infrastructure: protocol-independent secure storage only.
+	// There is deliberately no in-memory or plaintext fallback: when the
+	// platform backend is unavailable, pairing-capable transports report
+	// ErrAuthRequired with an explicit "almacén no disponible" explanation
+	// and the cleanup hook is not registered. A future platform backend
+	// only needs to implement credential.Backend and be returned by
+	// credential.PlatformBackend; connectors stay unchanged.
+	var creds remote.CredentialProvider
+	if backend, berr := credential.PlatformBackend(); berr != nil {
+		debugf("REMOTE almacén de credenciales seguro no disponible: %v", berr)
+	} else if p, perr := credential.NewPersistent(backend); perr != nil {
+		debugf("REMOTE almacén de credenciales seguro no disponible: %v", perr)
+	} else {
+		creds = p
+	}
+	if err := svc.RegisterConnector(androidtvadapter.ProtocolName,
+		androidtvadapter.NewConnector(androidtvadapter.Options{})); err != nil {
+		debugf("REMOTE register androidtv-adb connector failed: %v", err)
+	}
+	if err := svc.RegisterConnector(androidtvremote.ProtocolName,
+		androidtvremote.NewConnector(androidtvremote.Options{Credentials: creds})); err != nil {
+		debugf("REMOTE register androidtv-remote-v2 connector failed: %v", err)
+	}
+	if err := svc.RegisterConnector(lgadapter.ProtocolName,
+		lgadapter.NewConnector(lgadapter.Options{Credentials: creds})); err != nil {
+		debugf("REMOTE register lg-ssap connector failed: %v", err)
+	}
+	svc.SetCredentialCleanup(credential.CleanupHook(creds))
+	// Initial registrations are discovery observations (same contract as
+	// later scans): provenance + freshness stamped, useful from t=0 for
+	// endpoint lifecycle. The source names mirror device.discoverySources.
+	at := time.Now()
+	for _, d := range devices {
+		registerObservationObj(svc, d, at, debugf)
+	}
+	if selected != nil {
+		registerObservationObj(svc, *selected, at, debugf)
+	}
+	svc.SetDebugf(debugf)
+	defer func() {
+		if err := svc.CloseAll(); err != nil {
+			debugf("REMOTE close all failed: %v", err)
+		}
+	}()
+
+	opts := tui.Options{
+		Devices:    devices,
+		Device:     selected,
+		FilePath:   file,
+		Connect:    connect,
+		Scan:       scan,
+		Debugf:     debugf,
+		DevicesSvc: svc,
+	}
+	m := tui.New(ctx, opts)
+	defer m.Shutdown()
+
+	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		// SIGTERM (or SIGINT before the TUI owns the terminal) must not leave
+		// the program running: ask Bubble Tea to quit; the deferred Shutdown
+		// performs the teardown.
+		select {
+		case <-ctx.Done():
+			p.Send(tea.Quit())
+		case <-done:
+		}
+	}()
+	if _, err := p.Run(); err != nil {
+		return err
+	}
+	return nil
+}
+
+// newStreamingSession is the single streaming-session factory shared by
+// the TUI connect path and headless: protocol dispatch on the legacy
+// Kind lives here only (composition root), never in the TUI.
+func newStreamingSession(ctx context.Context, dev device.Device) (tui.Session, error) {
+	switch dev.Kind {
+	case device.KindRoku:
+		return roku.NewSession(ctx, dev.Host)
+	case device.KindAndroidTV:
+		// ADB discovery is a remote-control endpoint only; Cast streaming
+		// for an Android TV arrives as its own Cast observation/capability.
+		return nil, fmt.Errorf("%s solo expone mando remoto (androidtv-adb); no hay sesión de streaming", dev.String())
+	default:
+		return cast.NewSession(ctx, cast.Device{
+			Name: dev.Name, Host: dev.Host, Port: dev.Port, Model: dev.Model, ID: dev.ID,
+		})
+	}
+}
+
+// runHeadless is the non-TTY behaviour: with -d it can cast and wait; without
+// a target it just lists what discovery found (there is no picker).
+func runHeadless(ctx context.Context, selected *device.Device, devices []device.Device, file string, logger *log.Logger) error {
+	if selected == nil {
+		if len(devices) == 0 {
+			return fmt.Errorf("no se encontraron dispositivos Cast ni Roku")
+		}
+		fmt.Println("dispositivos encontrados:")
+		for _, d := range devices {
+			fmt.Printf("  [%s] %s\n", d.Kind, d.String())
+		}
+		fmt.Println("elige uno con -d <nombre|ip>")
+		return nil
+	}
+	dev := *selected
+
+	sess, err := newStreamingSession(ctx, dev)
+	if err != nil {
+		return fmt.Errorf("conectar a %s: %w", dev.String(), err)
+	}
+	defer func() {
+		if err := sess.Close(); err != nil && logger != nil {
+			logger.Printf("headless session close: %v", err)
+		}
+	}()
+	fmt.Printf("dispositivo: [%s] %s\n", dev.Kind, dev.String())
+
+	// Remember the device for the next run (the TUI does the same on connect).
+	// Load migrates v1 in memory; a corrupt file returns ErrCorrupt and is
+	// preserved (never overwritten with defaults): surface it instead.
+	if st, err := config.Load(); err == nil {
+		st.LastDevice, st.LastHost, st.LastDeviceID = dev.Name, dev.Host, dev.Physical().ID
+		st.UpsertDevice(config.RegisteredDevice{
+			ID:          dev.Physical().ID,
+			DisplayName: dev.Name,
+			Model:       dev.Model,
+			Endpoints:   []config.DeviceEndpoint{{Protocol: headlessProtocol(dev), Host: dev.Host, Port: devPortOf(dev)}},
+		}) // Manufacturer intentionally left empty: legacy Device carries none; never invented.
+		if serr := config.Save(st); serr != nil && logger != nil {
+			// Never silently discard a headless save failure.
+			logger.Printf("CONFIG save failed: %v", serr)
+		}
+	} else if logger != nil {
+		logger.Printf("CONFIG load failed (file preserved): %v", err)
+	}
+
+	if file != "" {
+		ms, err := media.New(dev.Host)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			if cerr := ms.Close(); cerr != nil && logger != nil {
+				logger.Printf("headless media close: %v", cerr)
+			}
+		}()
+		if logger != nil {
+			ms.SetDebug(logger.Printf)
+		}
+		url, mime, err := ms.SetFile(file)
+		if err != nil {
+			return err
+		}
+		if err := sess.Load(ctx, cast.Media{URL: url, MIME: mime, Title: filepath.Base(file)}); err != nil {
+			return err
+		}
+		fmt.Printf("reproduciendo %s en %s\nservidor: %s\nesperando Ctrl+C para parar…\n", file, dev.Name, ms.URL())
+		<-ctx.Done()
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		if serr := sess.Stop(stopCtx); serr != nil && logger != nil {
+			logger.Printf("headless stop: %v", serr)
+		}
+		return nil
+	}
+
+	st, err := sess.Status(ctx)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("estado: %s idleReason=%q posición=%s duración=%s\n",
+		st.PlayerState, st.IdleReason, st.Position.Round(time.Second), st.Duration.Round(time.Second))
+	return nil
+}
+
+// isTerminal reports whether f is a character device (a TTY), without pulling
+// in a terminal package.
+func isTerminal(f *os.File) bool {
+	fi, err := f.Stat()
+	return err == nil && fi.Mode()&os.ModeCharDevice != 0
+}
+
+func openDebugLog(on bool) (*log.Logger, func(), error) {
+	if !on {
+		return nil, func() {}, nil
+	}
+	path := os.Getenv("CASTUI_LOG")
+	if path == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, nil, err
+		}
+		path = filepath.Join(home, ".cache", "castui", "castui.log")
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, nil, err
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	if err != nil {
+		return nil, nil, err
+	}
+	lg := log.New(f, "", log.LstdFlags|log.Lmicroseconds)
+	return lg, func() { _ = f.Close() }, nil
+}
+
+// headlessProtocol/headless port for the persisted endpoint hint mirror
+// the Physical() capability the device actually exposes.
+func headlessProtocol(dev device.Device) string {
+	// Same canonical rule as Device.ProtocolLabel: the primary
+	// capability's protocol, never a Kind-based guess.
+	return dev.ProtocolLabel()
+}
+
+func devPortOf(dev device.Device) int {
+	if dev.Port != 0 {
+		return dev.Port
+	}
+	if c, ok := dev.Physical().PrimaryEndpoint(); ok && c.Endpoint.Port != 0 {
+		return c.Endpoint.Port
+	}
+	if dev.IsRoku() {
+		return device.RokuPort
+	}
+	return device.CastPort
+}
+
+// registerObservationObj is the single initial-registration path shared
+// by the discovered list and the -d target (provenance + freshness).
+func registerObservationObj(svc *devicesvc.Service, d device.Device, at time.Time, debugf func(string, ...any)) {
+	source := d.Source
+	if source == "" {
+		source = "cast-mdns"
+		switch d.ProtocolLabel() {
+		case "roku-ecp":
+			source = "roku-ssdp+sweep"
+		case "androidtv-adb":
+			source = device.AndroidTVDiscoveryName
+		}
+	}
+	if _, err := svc.RegisterObservation(device.Observation{
+		Source: source, Device: d.Physical(), ObservedAt: at,
+	}); err != nil {
+		debugf("REGISTER device=%s failed: %v", d.String(), err)
+	}
+}
+
+func deviceListSuffix(devices []device.Device) string {
+	if len(devices) == 0 {
+		return " (no se encontraron dispositivos Cast ni Roku)"
+	}
+	var b strings.Builder
+	b.WriteString("\ndispositivos encontrados:")
+	for _, d := range devices {
+		b.WriteString(fmt.Sprintf("\n  [%s] %s", d.Kind, d.String()))
+		if d.Hint != "" {
+			b.WriteString("  ↳ " + d.Hint)
+		}
+	}
+	return b.String()
+}
