@@ -1,0 +1,11 @@
+/bin/
+*.log
+.gocache/
+.gopath/
+screenshots/*.png
+__pycache__/
+.gotmp/
+
+# local visual-check artifacts
+.shots/
+.chrome-shot/

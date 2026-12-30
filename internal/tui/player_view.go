@@ -1,0 +1,336 @@
+package tui
+
+import (
+	"fmt"
+	"strings"
+
+	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
+)
+
+// ---------------------------------------------------------------------------
+// Main-screen player panel.
+//
+// Rebuilt to read as a media player, not a dashboard:
+//
+//	┌─ REPRODUCIENDO ─────────────── ▶ PLAYING ─┐
+//	│ ▓▓▓▓  movie.mkv                    1080p  │
+//	│ ▓▓▓▓  /media/videos/movie.mkv    HEVC    │
+//	│ ▓▓▓▓  24:10 ━━━●──────── 1:36:00 · -1:11:50│
+//	│ ▓▓▓▓  [◀◀] [▶/❚❚] [▶▶]   vol ▂▄▆ 42%  🔇  │
+//	│        siguiente: song.flac (2/5)         │
+//	└──────────────────────────────────────────┘
+//
+// Honesty rules: artwork is a generated "cover" tile from the title's
+// extension/kind only (no fabricated image); metadata (codec/resolution)
+// comes from ffprobe via probeInfo and is omitted when unknown; the
+// remaining time is derived from receiver position + duration. When
+// nothing is loaded, the panel offers the real next actions (l archivos,
+// u URL, g remoto) instead of a bare "(sin medio cargado)".
+// ---------------------------------------------------------------------------
+
+// mainSeekGeom is the drawn main-screen seek bar of the latest render.
+type mainSeekGeom struct {
+	lineY      int // absolute frame line of the bar row
+	barX0      int // frame x of first bar cell
+	barX1      int // frame x of last bar cell (inclusive)
+	borderOffX int // 0 in narrow (no panel), else panel border+padding offset
+}
+
+func (g *mainSeekGeom) percentAt(x int) (int, bool) {
+	if g == nil || x < g.barX0 || x > g.barX1 {
+		return 0, false
+	}
+	w := g.barX1 - g.barX0 + 1
+	if w <= 1 {
+		return 0, true
+	}
+	pct := (x - g.barX0) * 100 / (w - 1)
+	if pct < 0 {
+		pct = 0
+	}
+	if pct > 100 {
+		pct = 100
+	}
+	return pct, true
+}
+
+// handleMainSeekMouse seeks when a press lands on the drawn main bar.
+func (m *Model) handleMainSeekMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+		return m, nil
+	}
+	tb := m.tab()
+	if tb == nil || m.mainSeek == nil {
+		return m, nil
+	}
+	if msg.Y != m.mainSeek.lineY {
+		return m, nil
+	}
+	pct, ok := m.mainSeek.percentAt(msg.X)
+	if !ok {
+		return m, nil
+	}
+	return m, m.seekToPercent(tb, pct)
+}
+
+// coverTile renders the artwork fallback: a block of cells tinted by kind
+// with the kind glyph centred. Height 4 lines, width 8 cells.
+func (m *Model) coverTile(kind mediaKind) string {
+	g := m.glyphs()
+	glyph := g.play
+	bg := lipgloss.AdaptiveColor{Light: "#9ca3af", Dark: "#6b7280"}
+	switch kind {
+	case kindVideo:
+		glyph = g.play
+		bg = lipgloss.AdaptiveColor{Light: "#0f766e", Dark: "#2dd4bf"}
+	case kindAudio:
+		glyph = g.note
+		bg = lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#f59e0b"}
+	case kindImage:
+		glyph = "@"
+		bg = lipgloss.AdaptiveColor{Light: "#a21caf", Dark: "#e879f9"}
+	case kindPlaylist:
+		glyph = "#"
+		bg = collColor()
+	}
+	if m.isASCII() {
+		switch kind {
+		case kindVideo:
+			glyph = ">"
+		case kindAudio:
+			glyph = "~"
+		}
+	}
+	st := lipgloss.NewStyle().Width(8).Height(4).Background(bg).
+		Foreground(lipgloss.Color("0")).Align(lipgloss.Center, lipgloss.Center).Bold(true)
+	if kind == kindNone() {
+		return st.Render(mutedStyle.Render("( )"))
+	}
+	return st.Render(glyph)
+}
+
+func kindNone() mediaKind { return mediaKind(-1) }
+
+func collColor() lipgloss.AdaptiveColor {
+	return lipgloss.AdaptiveColor{Light: "#155e75", Dark: "#22d3ee"}
+}
+
+// kindOfTab classifies the currently loaded media (honest: from the file
+// path/mime we actually loaded; external playback has none).
+func kindOfTab(tb *tab) mediaKind {
+	if tb == nil || tb.mediaURL == "" {
+		return kindNone()
+	}
+	if tb.filePath != "" {
+		return classifyPath(tb.filePath)
+	}
+	// URL-loaded media: we don't retain an extension reliably; probe
+	// container hints at video. Default to video only if probe says so.
+	if tb.probeInfo.VideoCodec != "" {
+		return kindVideo
+	}
+	return kindNone()
+}
+
+// volumeBar renders a 10-cell volume meter (same glyphs as the remote).
+func (m *Model) volumeBar(tb *tab) string {
+	g := m.glyphs()
+	switch {
+	case tb.relVol != nil:
+		if tb.muted {
+			return mutedStyle.Render("vol sistema · mute")
+		}
+		return mutedStyle.Render("vol sistema " + g.up + g.down)
+	case tb.volumeKnown:
+		w := 10
+		filled := clamp(tb.volume*w/100, 0, w)
+		bar := lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Render(strings.Repeat(g.volFull, filled)) +
+			mutedStyle.Render(strings.Repeat(g.volEmpty, w-filled))
+		s := fmt.Sprintf("vol %d%%", tb.volume)
+		if tb.muted {
+			s = "mute"
+		}
+		return s + " " + bar
+	default:
+		if tb.volumeCtl == nil && tb.relVol == nil {
+			return ""
+		}
+		return "vol ?"
+	}
+}
+
+// nowPlayingNew is the rebuilt player panel (used by mainView2).
+func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
+	g := m.glyphs()
+	dur := m.duration(tb)
+	pos := tb.state.Position
+	title := tb.mediaTitle
+	if title == "" {
+		title = "(sin medio cargado)"
+	}
+	// Header line: label left, state badge right.
+	head := labelStyle.Render("REPRODUCIENDO")
+	badge := m.badge(tb)
+	headLine := head
+	if gap := innerW - lipgloss.Width(headLine) - lipgloss.Width(badge); gap > 1 {
+		headLine += strings.Repeat(" ", gap) + badge
+	}
+
+	kind := kindOfTab(tb)
+	tileW := 10 // tile(8) + gap(2)
+	if innerW < 30 {
+		tileW = 0
+	}
+	var tile string
+	if tileW > 0 {
+		tile = m.coverTile(kind)
+	} else {
+		tile = ""
+	}
+
+	// Text column
+	var tc []string
+	tc = append(tc, titleStyle.Render(m.truncate(title, max(8, innerW-tileW))))
+	// Subtitle: honest metadata only.
+	sub := m.playerSubline(tb)
+	if sub != "" {
+		tc = append(tc, mutedStyle.Render(m.truncate(sub, max(8, innerW-tileW))))
+	}
+	// Times: elapsed / duration · remaining (derived, not fabricated)
+	times := formatDuration(pos) + " / " + formatDurationOrDash(dur)
+	if dur > 0 {
+		rem := dur - pos
+		if rem < 0 {
+			rem = 0
+		}
+		times += "  ·  -" + formatDuration(rem)
+	}
+	tc = append(tc, mutedStyle.Render(times))
+
+	barW := innerW - tileW
+	if barW < 8 {
+		barW = 8
+	}
+	if barW > 48 {
+		barW = 48
+	}
+	// At very narrow widths the text column itself is < innerW-tileW: shrink
+	// the tile gap contribution by capping to what fits the panel.
+	if barW < 6 {
+		barW = 6
+	}
+	bar := m.progressBar(pos, dur, barW)
+	tc = append(tc, bar)
+
+	// Transport line: glyph buttons with key hints + volume meter.
+	// The volume joins the same line only when it fits whole; truncating
+	// here would cut the meter mid-bar (seen in screenshots), so when it
+	// does not fit it goes on its own line instead.
+	vol := m.volumeBar(tb)
+	trans := m.transportLine(tb, g, innerW-tileW)
+	tline := trans
+	if vol != "" {
+		gap := (innerW - tileW) - lipgloss.Width(tline) - lipgloss.Width(vol)
+		if gap >= 2 {
+			tline += strings.Repeat(" ", gap) + vol
+		} else {
+			tc = append(tc, trans)
+			tc = append(tc, vol)
+			tline = ""
+		}
+	}
+	if tline != "" {
+		tc = append(tc, tline)
+	}
+
+	// Stored for mouse seek: filled in by caller (needs frame line).
+	// Geometry is relative to the text column start; the caller adds the
+	// panel border/padding and tile offset (recorded in borderOffX).
+	m.pendingSeek = &mainSeekGeom{barX0: 0, barX1: barW - 1, borderOffX: tileW}
+
+	// Next-up / queue line
+	if qline := m.nextUpLine(tb); qline != "" {
+		tc = append(tc, mutedStyle.Render(m.truncate(qline, max(8, innerW-tileW))))
+	}
+
+	var body string
+	if tileW > 0 {
+		body = lipgloss.JoinHorizontal(lipgloss.Top, tile, "  ", strings.Join(tc, "\n"))
+	} else {
+		body = strings.Join(tc, "\n")
+	}
+	lines := []string{headLine, body}
+	if warn := tb.probeInfo.Warning(); warn != "" {
+		lines = append(lines, warnStyle.Render("! "+warn))
+	}
+	if tb.hintBanner != "" {
+		lines = append(lines, warnStyle.Render("! Roku: "+tb.hintBanner))
+	}
+	return strings.Join(lines, "\n")
+}
+
+// playerSubline: path (local) or probe summary — only what we know.
+func (m *Model) playerSubline(tb *tab) string {
+	if tb.filePath != "" && tb.mediaURL != "" {
+		return tb.filePath
+	}
+	if s := tb.probeInfo.Summary(); s != "" {
+		return s
+	}
+	if s := tb.probeInfo.Resolution(); s != "" {
+		return s
+	}
+	return ""
+}
+
+func (m *Model) transportLine(tb *tab, g glyphs, textW int) string {
+	// state-aware main action
+	pp := g.play + g.pause
+	switch tb.state.PlayerState {
+	case "PLAYING":
+		pp = g.pause
+	case "PAUSED":
+		pp = g.play
+	}
+	key := func(s string) string { return "[" + s + "]" }
+	// Full labels when they fit whole; compact glyph-only form otherwise.
+	// Wrapping/clipping a fixed button row mid-button reads as broken,
+	// so the form is chosen by the available text width (keys remain in
+	// the footer).
+	full := []string{
+		key(g.rew + " -10s"),
+		key(pp + " espacio"),
+		key(g.fwd + " +10s"),
+	}
+	if tb.ownsActiveMedia() {
+		full = append(full, key(g.stop+" s"))
+	}
+	if joined := strings.Join(full, " "); lipgloss.Width(joined) <= textW {
+		return joined
+	}
+	compact := []string{
+		key(g.rew + " 10"),
+		key(pp),
+		key(g.fwd + " 10"),
+	}
+	if tb.ownsActiveMedia() {
+		compact = append(compact, key(g.stop))
+	}
+	return strings.Join(compact, " ")
+}
+
+func (m *Model) nextUpLine(tb *tab) string {
+	n := tb.q.Len()
+	if n == 0 {
+		return "cola vacía · l archivos para añadir"
+	}
+	idx := tb.q.Index()
+	s := fmt.Sprintf("cola %d/%d", idx+1, n)
+	if it, ok := tb.q.At(idx + 1); ok {
+		s += " · siguiente: " + it.Title
+	} else if n > 1 {
+		s += " · fin de la cola"
+	}
+	return s
+}

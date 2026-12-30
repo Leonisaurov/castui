@@ -1,0 +1,405 @@
+// Package dlna implements native UPnP AVTransport discovery and playback.
+package dlna
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	Protocol                                   = "upnp-avtransport"
+	MediaRendererDeviceType                    = "urn:schemas-upnp-org:device:MediaRenderer:1"
+	AVTransportServiceType                     = "urn:schemas-upnp-org:service:AVTransport:1"
+	ConnectionManagerServiceType               = "urn:schemas-upnp-org:service:ConnectionManager:1"
+	MetadataLocation                           = "location"
+	MetadataAVTransportServiceType             = "avtransport_service_type"
+	MetadataAVTransportControlURL              = "avtransport_control_url"
+	MetadataConnectionManagerServiceType       = "connection_manager_service_type"
+	MetadataConnectionManagerControlURL        = "connection_manager_control_url"
+	ssdpAddress                                = "239.255.255.250:1900"
+	ssdpSearchTimeout                          = 2 * time.Second
+	descriptionTimeout                         = 3 * time.Second
+	descriptionBudget                          = 5 * time.Second
+	maxDescriptionBytes                  int64 = 1 << 20
+	maxSSDPResponses                           = 64
+	maxDescriptionWorkers                      = 8
+)
+
+// Device is a discovered UPnP AV renderer. The UDN is the persistent identity;
+// service control URLs are retained rather than inferred from the model or IP.
+type Device struct {
+	UDN                          string
+	Name                         string
+	Manufacturer                 string
+	Model                        string
+	Host                         string
+	Port                         int
+	Location                     string
+	AVTransportServiceType       string
+	AVTransportControlURL        string
+	ConnectionManagerServiceType string
+	ConnectionManagerControlURL  string
+}
+
+// SSDPResponse is the useful, validated subset of one M-SEARCH response.
+type SSDPResponse struct {
+	Location   string
+	SourceHost string
+}
+
+type deviceDescription struct {
+	URLBase string `xml:"URLBase"`
+	Device  struct {
+		DeviceType   string `xml:"deviceType"`
+		FriendlyName string `xml:"friendlyName"`
+		Manufacturer string `xml:"manufacturer"`
+		ModelName    string `xml:"modelName"`
+		UDN          string `xml:"UDN"`
+		Services     []struct {
+			ServiceType string `xml:"serviceType"`
+			ControlURL  string `xml:"controlURL"`
+		} `xml:"serviceList>service"`
+	} `xml:"device"`
+}
+
+type descriptionResult struct {
+	device Device
+	err    error
+}
+
+// Discover searches for MediaRenderer devices and loads their descriptions.
+// The network search is bounded and is only invoked by an explicit discovery
+// request from the application.
+func Discover(ctx context.Context) ([]Device, error) {
+	responses, err := searchSSDP(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return DiscoverWithResponses(ctx, responses, nil)
+}
+
+// DiscoverWithResponses resolves descriptions from supplied SSDP responses.
+// It is exported for isolated tests and callers that provide their own search.
+func DiscoverWithResponses(ctx context.Context, responses []SSDPResponse, client *http.Client) ([]Device, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, descriptionBudget)
+	defer cancel()
+	if client == nil {
+		client = &http.Client{}
+	}
+	clientCopy := *client
+	if clientCopy.Timeout <= 0 {
+		clientCopy.Timeout = descriptionTimeout
+	}
+	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+
+	truncated := len(responses) > maxSSDPResponses
+	if truncated {
+		responses = responses[:maxSSDPResponses]
+	}
+	results := make([]descriptionResult, len(responses))
+	semaphore := make(chan struct{}, maxDescriptionWorkers)
+	var workers sync.WaitGroup
+	for i, response := range responses {
+		workers.Add(1)
+		go func(i int, response SSDPResponse) {
+			defer workers.Done()
+			select {
+			case semaphore <- struct{}{}:
+			case <-ctx.Done():
+				results[i].err = ctx.Err()
+				return
+			}
+			defer func() { <-semaphore }()
+			results[i] = fetchDescription(ctx, response, &clientCopy)
+		}(i, response)
+	}
+	workers.Wait()
+
+	seen := make(map[string]bool)
+	devices := make([]Device, 0, len(results))
+	var failures []string
+	for _, result := range results {
+		if result.err != nil {
+			failures = append(failures, result.err.Error())
+			continue
+		}
+		dev := result.device
+		if dev.UDN == "" {
+			continue
+		}
+		if seen[dev.UDN] {
+			continue
+		}
+		seen[dev.UDN] = true
+		devices = append(devices, dev)
+	}
+	if truncated && len(devices) == 0 {
+		failures = append(failures, fmt.Sprintf("SSDP response limit exceeded (%d)", maxSSDPResponses))
+	}
+	if len(devices) == 0 && len(failures) > 0 {
+		return nil, fmt.Errorf("UPnP discovery: %s", strings.Join(failures, "; "))
+	}
+	return devices, nil
+}
+
+func fetchDescription(ctx context.Context, response SSDPResponse, client *http.Client) descriptionResult {
+	location, err := validatedLocation(response.Location, response.SourceHost)
+	if err != nil {
+		return descriptionResult{err: err}
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, descriptionTimeout)
+	req, err := http.NewRequestWithContext(requestCtx, http.MethodGet, location.String(), nil)
+	if err != nil {
+		cancel()
+		return descriptionResult{err: fmt.Errorf("description URL %q: %w", response.Location, err)}
+	}
+	resp, requestErr := client.Do(req)
+	if requestErr != nil {
+		cancel()
+		return descriptionResult{err: fmt.Errorf("description %s: %w", location, requestErr)}
+	}
+	if resp.StatusCode != http.StatusOK {
+		_ = resp.Body.Close()
+		cancel()
+		return descriptionResult{err: fmt.Errorf("description %s: HTTP %d", location, resp.StatusCode)}
+	}
+	data, readErr := io.ReadAll(io.LimitReader(resp.Body, maxDescriptionBytes+1))
+	_ = resp.Body.Close()
+	cancel()
+	if readErr != nil {
+		return descriptionResult{err: fmt.Errorf("description %s: %w", location, readErr)}
+	}
+	if int64(len(data)) > maxDescriptionBytes {
+		return descriptionResult{err: fmt.Errorf("description %s exceeds %d bytes", location, maxDescriptionBytes)}
+	}
+	dev, parseErr := ParseDescription(location.String(), data)
+	if parseErr != nil {
+		return descriptionResult{err: fmt.Errorf("description %s: %w", location, parseErr)}
+	}
+	return descriptionResult{device: dev}
+}
+
+// ParseDescription validates a UPnP description and resolves its service URLs.
+func ParseDescription(location string, data []byte) (Device, error) {
+	if int64(len(data)) > maxDescriptionBytes {
+		return Device{}, fmt.Errorf("description exceeds %d bytes", maxDescriptionBytes)
+	}
+	locationURL, err := validatedLocation(location, "")
+	if err != nil {
+		return Device{}, err
+	}
+	var description deviceDescription
+	decoder := xml.NewDecoder(bytes.NewReader(data))
+	decoder.Strict = true
+	if err := decoder.Decode(&description); err != nil {
+		return Device{}, fmt.Errorf("decode UPnP description: %w", err)
+	}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(description.Device.DeviceType)), "urn:schemas-upnp-org:device:mediarenderer:") {
+		return Device{}, errors.New("UPnP description is not a MediaRenderer")
+	}
+	udn := strings.TrimSpace(description.Device.UDN)
+	if udn == "" {
+		return Device{}, errors.New("UPnP MediaRenderer has no UDN")
+	}
+	baseURL := locationURL
+	if raw := strings.TrimSpace(description.URLBase); raw != "" {
+		parsed, err := url.Parse(raw)
+		if err != nil {
+			return Device{}, fmt.Errorf("invalid UPnP URLBase: %w", err)
+		}
+		baseURL = locationURL.ResolveReference(parsed)
+		if err := validateResolvedURL(baseURL, locationURL); err != nil {
+			return Device{}, fmt.Errorf("invalid UPnP URLBase: %w", err)
+		}
+	}
+	var avTransport, connectionManager string
+	var avTransportType, connectionManagerType string
+	for _, service := range description.Device.Services {
+		typ := strings.ToLower(strings.TrimSpace(service.ServiceType))
+		switch {
+		case strings.HasPrefix(typ, "urn:schemas-upnp-org:service:avtransport:"):
+			if avTransport == "" {
+				avTransport, err = resolveControlURL(baseURL, locationURL, service.ControlURL)
+				avTransportType = strings.TrimSpace(service.ServiceType)
+			}
+		case strings.HasPrefix(typ, "urn:schemas-upnp-org:service:connectionmanager:"):
+			if connectionManager == "" {
+				connectionManager, err = resolveControlURL(baseURL, locationURL, service.ControlURL)
+				connectionManagerType = strings.TrimSpace(service.ServiceType)
+			}
+		}
+		if err != nil {
+			return Device{}, err
+		}
+	}
+	if avTransport == "" {
+		return Device{}, errors.New("UPnP MediaRenderer has no AVTransport control URL")
+	}
+	if connectionManager == "" {
+		return Device{}, errors.New("UPnP MediaRenderer has no ConnectionManager control URL")
+	}
+	if _, err := validateServiceType(avTransportType, "AVTransport", AVTransportServiceType); err != nil {
+		return Device{}, err
+	}
+	if _, err := validateServiceType(connectionManagerType, "ConnectionManager", ConnectionManagerServiceType); err != nil {
+		return Device{}, err
+	}
+	port, err := effectivePort(locationURL)
+	if err != nil {
+		return Device{}, err
+	}
+	name := strings.TrimSpace(description.Device.FriendlyName)
+	if name == "" {
+		name = udn
+	}
+	return Device{
+		UDN:                          udn,
+		Name:                         name,
+		Manufacturer:                 strings.TrimSpace(description.Device.Manufacturer),
+		Model:                        strings.TrimSpace(description.Device.ModelName),
+		Host:                         locationURL.Hostname(),
+		Port:                         port,
+		Location:                     locationURL.String(),
+		AVTransportServiceType:       avTransportType,
+		AVTransportControlURL:        avTransport,
+		ConnectionManagerServiceType: connectionManagerType,
+		ConnectionManagerControlURL:  connectionManager,
+	}, nil
+}
+
+func resolveControlURL(baseURL, locationURL *url.URL, raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", errors.New("UPnP service has an empty control URL")
+	}
+	rel, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid UPnP control URL: %w", err)
+	}
+	resolved := baseURL.ResolveReference(rel)
+	if err := validateResolvedURL(resolved, locationURL); err != nil {
+		return "", fmt.Errorf("invalid UPnP control URL: %w", err)
+	}
+	return resolved.String(), nil
+}
+
+func validatedLocation(raw, sourceHost string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return nil, fmt.Errorf("invalid SSDP location %q", raw)
+	}
+	if sourceHost != "" {
+		if host, _, err := net.SplitHostPort(sourceHost); err == nil {
+			sourceHost = host
+		}
+		if !strings.EqualFold(strings.Trim(sourceHost, "[]"), strings.Trim(u.Hostname(), "[]")) {
+			return nil, fmt.Errorf("SSDP location host %q does not match source host %q", u.Hostname(), sourceHost)
+		}
+	}
+	return u, nil
+}
+
+func validateResolvedURL(resolved, location *url.URL) error {
+	if resolved == nil || resolved.Hostname() == "" || resolved.User != nil ||
+		(resolved.Scheme != "http" && resolved.Scheme != "https") {
+		return errors.New("URL must be absolute HTTP(S) without user information")
+	}
+	if !strings.EqualFold(resolved.Hostname(), location.Hostname()) {
+		return fmt.Errorf("URL host %q differs from description host %q", resolved.Hostname(), location.Hostname())
+	}
+	return nil
+}
+
+func effectivePort(u *url.URL) (int, error) {
+	if raw := u.Port(); raw != "" {
+		port, err := strconv.Atoi(raw)
+		if err != nil || port < 1 || port > 65535 {
+			return 0, fmt.Errorf("invalid UPnP port %q", raw)
+		}
+		return port, nil
+	}
+	if u.Scheme == "https" {
+		return 443, nil
+	}
+	return 80, nil
+}
+
+func searchSSDP(ctx context.Context) ([]SSDPResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
+	if err != nil {
+		return nil, fmt.Errorf("listen for SSDP: %w", err)
+	}
+	defer conn.Close()
+	deadline := time.Now().Add(ssdpSearchTimeout)
+	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
+		deadline = ctxDeadline
+	}
+	_ = conn.SetDeadline(deadline)
+	message := "M-SEARCH * HTTP/1.1\r\n" +
+		"HOST: " + ssdpAddress + "\r\n" +
+		"MAN: \"ssdp:discover\"\r\n" +
+		"MX: 2\r\n" +
+		"ST: " + MediaRendererDeviceType + "\r\n\r\n"
+	destination, _ := net.ResolveUDPAddr("udp4", ssdpAddress)
+	if _, err := conn.WriteToUDP([]byte(message), destination); err != nil {
+		return nil, fmt.Errorf("send SSDP M-SEARCH: %w", err)
+	}
+	var responses []SSDPResponse
+	buffer := make([]byte, 8192)
+	for {
+		if err := ctx.Err(); err != nil {
+			return responses, err
+		}
+		n, source, err := conn.ReadFromUDP(buffer)
+		if err != nil {
+			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+				return responses, nil
+			}
+			return responses, fmt.Errorf("read SSDP response: %w", err)
+		}
+		response, ok := parseSSDPResponse(buffer[:n], source.IP.String())
+		if ok {
+			responses = append(responses, response)
+			if len(responses) >= maxSSDPResponses {
+				return responses, nil
+			}
+		}
+	}
+}
+
+func parseSSDPResponse(data []byte, sourceHost string) (SSDPResponse, bool) {
+	reader := bufio.NewScanner(bytes.NewReader(data))
+	if !reader.Scan() || !strings.Contains(reader.Text(), " 200 ") {
+		return SSDPResponse{}, false
+	}
+	var location string
+	for reader.Scan() {
+		line := reader.Text()
+		key, value, ok := strings.Cut(line, ":")
+		if ok && strings.EqualFold(strings.TrimSpace(key), "location") {
+			location = strings.TrimSpace(value)
+		}
+	}
+	if location == "" {
+		return SSDPResponse{}, false
+	}
+	return SSDPResponse{Location: location, SourceHost: sourceHost}, true
+}

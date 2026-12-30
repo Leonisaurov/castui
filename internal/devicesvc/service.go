@@ -1,0 +1,1386 @@
+// Package devicesvc is the composition-level device service: it owns
+// physical devices, their remote sessions and (existing) streaming
+// sessions, and routes commands strictly by capability kind.
+//
+// Independence invariant (docs/architecture.md):
+//   - A remote command is routed only to a remote.Session. It can never
+//     fall through to a Cast/streaming session, even when both belong to
+//     the same physical device.
+//   - A streaming session is created/destroyed independently; closing it
+//     never closes a remote session, and vice versa.
+//   - Multiple physical devices coexist; there is no global "the TV".
+//
+// Cast streaming stays in internal/cast + internal/tui's Session; this
+// service does not reimplement it. It only guarantees the two lifecycles
+// are separate and keyed by stable physical-device identity.
+//
+// Connector selection is protocol-keyed: New takes a map from remote
+// endpoint protocol (e.g. "roku-ecp") to the connector that opens sessions
+// for it. A missing protocol is an explicit ErrUnsupported, never a guess
+// at another adapter.
+package devicesvc
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/remote"
+)
+
+// RemoteConnector opens a remote session for one capability endpoint.
+type RemoteConnector func(ctx context.Context, deviceID string, ep device.Endpoint) (remote.Session, error)
+
+// CredentialProviderForDevice is invoked when a device record is removed
+// (Remove / ExpireOlderThan) so per-device pairing material never
+// outlives the identity it belongs to. Optional (nil = no-op). It must
+// be safe to call without holding the service lock and must never log
+// material.
+type CredentialProviderForDevice func(deviceID string)
+
+// connectorFunc adapts a plain RemoteConnector func to remote.Connector
+// so any connector can be registered as an object (and, when the object
+// also implements remote.Pairer, pairing is reachable via PairRemote).
+type connectorFunc struct {
+	fn RemoteConnector
+}
+
+func (c connectorFunc) Connect(ctx context.Context, deviceID string, host string, port int) (remote.Session, error) {
+	if c.fn == nil {
+		return nil, remote.Unsupported("", remote.CmdUp)
+	}
+	return c.fn(ctx, deviceID, device.Endpoint{Host: host, Port: port})
+}
+
+type remoteKey struct {
+	deviceID string
+	protocol string
+}
+
+// Service is the process-wide (injected, not global-variable) registry of
+// physical devices and their autonomous remote sessions. One physical
+// device may have several independent remote sessions (one per transport
+// protocol); selected records which transport the default API targets.
+type Service struct {
+	mu           sync.Mutex
+	debugf       func(format string, args ...any)  // optional; internal close failures are logged here, never discarded
+	devices      map[string]*device.PhysicalDevice // by stable ID
+	remotes      map[remoteKey]remote.Session      // by (stable ID, protocol), remote-only
+	remoteEp     map[remoteKey]device.Endpoint     // endpoint each open remote session targets
+	selected     map[string]string                 // deviceID -> selected protocol for default API
+	connectors   map[string]remote.Connector       // by remote endpoint protocol
+	creds        CredentialProviderForDevice       // optional; nil = no credential store wired
+	closed       bool
+	lastCloseErr error
+}
+
+// New returns a Service using conn for remote sessions, keyed by endpoint
+// protocol ("roku-ecp", future: "androidtv-adb", ...). An empty/nil map
+// means remote control is unavailable; streaming still works. Additional
+// connectors can be registered later with RegisterConnector.
+func New(connectors map[string]RemoteConnector) *Service {
+	cp := make(map[string]remote.Connector, len(connectors))
+	for k, v := range connectors {
+		if v != nil {
+			cp[k] = connectorFunc{fn: v}
+		}
+	}
+	return &Service{
+		devices:    map[string]*device.PhysicalDevice{},
+		remotes:    map[remoteKey]remote.Session{},
+		remoteEp:   map[remoteKey]device.Endpoint{},
+		selected:   map[string]string{},
+		connectors: cp,
+	}
+}
+
+// cloneDevice deep-copies via the model's single Clone rule.
+func cloneDevice(d device.PhysicalDevice) device.PhysicalDevice { return d.Clone() }
+
+// hardwareIDOf returns the protocol-independent hardware identifier
+// published in metadata, if any (see device.HardwareIDMetadataKey).
+func hardwareIDOf(d device.PhysicalDevice) string {
+	if d.HardwareID != "" {
+		return d.HardwareID
+	}
+	if d.Metadata != nil {
+		return d.Metadata[device.HardwareIDMetadataKey]
+	}
+	for _, c := range d.Capabilities {
+		if c.Metadata != nil && c.Metadata[device.HardwareIDMetadataKey] != "" {
+			return c.Metadata[device.HardwareIDMetadataKey]
+		}
+	}
+	return ""
+}
+
+// Register upserts a physical device observation. It never opens sessions;
+// if a re-registration changes the endpoint an open remote session targets,
+// that session is closed (it must not keep talking to a stale endpoint).
+//
+// Reconciliation (conservative, see docs/architecture.md §2.1): an
+// observation merges into an EXISTING record only when identity evidence
+// matches — same ID, or a shared hardware identifier
+// (HardwareIDMetadataKey) actually provided by the protocol. Name, model,
+// manufacturer and IP/endpoint host never merge records, and there is no
+// provisional→persistent promotion: a provisional (endpoint-derived)
+// record is never merged into a persistent record on host evidence alone,
+// because two physical devices can share or reuse an IP address. A
+// provisional record therefore stays a separate, distinguishable record
+// until a protocol supplies real shared hardware evidence; the persistent
+// ID is authoritative and wins when both exist. Cross-protocol records
+// without shared hardware evidence stay separate devices (documented
+// limitation — see docs/architecture.md for the production producers that
+// currently do and do not supply hardware_id), never guessed together.
+//
+// On a successful merge the returned value is a copy; callers must not
+// retain pointers into service state.
+func (s *Service) Register(dev device.PhysicalDevice) (*device.PhysicalDevice, error) {
+	if err := dev.Validate(); err != nil {
+		return nil, err
+	}
+	obs := cloneDevice(dev)
+	if obs.IdentityKind == "" {
+		obs.IdentityKind = device.IDKindOf(obs.ID)
+	}
+
+	s.mu.Lock()
+	if s.devices == nil {
+		s.devices = map[string]*device.PhysicalDevice{}
+	}
+	if s.remotes == nil {
+		s.remotes = map[remoteKey]remote.Session{}
+	}
+
+	// Same-ID merge. Capture the post-merge remote endpoint as an
+	// immutable snapshot while still holding mu; nothing mutable escapes.
+	if cur, ok := s.devices[obs.ID]; ok {
+		s.mergeInto(cur, obs)
+		cp := cloneDevice(*cur)
+		ep, hasEp := remoteEndpointSnapshot(cur)
+		s.mu.Unlock()
+		s.evictStaleRemote(obs.ID, ep, hasEp)
+		return &cp, nil
+	}
+
+	// Cross-protocol reconciliation by shared hardware identifier only:
+	// real cross-protocol evidence, never host/name/model. When a
+	// persistent observation reconciles with a provisional record this
+	// way, the persistent ID becomes the record key (persistent
+	// identifiers are authoritative) and any session open under the old
+	// provisional ID is closed below — a session is never moved across
+	// an identity change, because its immutable DeviceID would no
+	// longer match the new key.
+	if hw := hardwareIDOf(obs); hw != "" {
+		// Deterministic candidate order: map iteration order must never
+		// decide which record a hardware-ID observation merges into.
+		candidates := make([]string, 0, len(s.devices))
+		for id := range s.devices {
+			candidates = append(candidates, id)
+		}
+		sort.Strings(candidates)
+		for _, id := range candidates {
+			cur := s.devices[id]
+			if hardwareIDOf(*cur) == hw {
+				if cur.Provisional() && obs.Kind() == device.IdentityPersistent && id != obs.ID {
+					merged := cloneDevice(*cur)
+					merged.ID = obs.ID
+					merged.IdentityKind = device.IdentityPersistent
+					s.mergeInto(&merged, obs)
+					delete(s.devices, id)
+					s.devices[obs.ID] = &merged
+					cp := cloneDevice(merged)
+					ep, hasEp := remoteEndpointSnapshot(&merged)
+					s.mu.Unlock()
+					if err := s.CloseRemote(id); err != nil {
+						s.logf("REMOTE identity-change close dev=%s: %v", id, err)
+					} // never move a session across identities
+					s.evictStaleRemote(obs.ID, ep, hasEp)
+					return &cp, nil
+				}
+				s.mergeInto(cur, obs)
+				cp := cloneDevice(*cur)
+				ep, hasEp := remoteEndpointSnapshot(cur)
+				s.mu.Unlock()
+				s.evictStaleRemote(id, ep, hasEp)
+				return &cp, nil
+			}
+		}
+	}
+
+	if obs.LastSeen.IsZero() {
+		obs.LastSeen = time.Now()
+	}
+	s.devices[obs.ID] = &obs
+	cp := cloneDevice(obs)
+	s.mu.Unlock()
+	return &cp, nil
+}
+
+// RegisterObservation registers one discovery observation through the
+// same conservative reconciliation as Register, additionally stamping
+// source provenance and observation time onto the stored record:
+//   - Source is recorded in device metadata ("discovery_source") as the
+//     last mechanism that observed it (provenance, never identity);
+//   - ObservedAt (when present) becomes each capability's endpoint
+//     freshness, so per-endpoint expiry reflects when a source actually
+//     saw that endpoint, not when some other source re-registered;
+//   - LastSeen uses the observation time when provided.
+//
+// Duplicate observations (same device, same or different sources) merge
+// deterministically via Register's rules; concurrent registrations are
+// serialized by the service lock.
+func (s *Service) RegisterObservation(obs device.Observation) (*device.PhysicalDevice, error) {
+	// Clone first: stamping ObservedAt/Source below mutates slices and
+	// maps that belong to the caller (CollectSources result slots,
+	// discovery adapters); the service must never alias caller state.
+	dev := obs.Device.Clone()
+	if obs.ObservedAt.IsZero() && len(dev.Capabilities) > 0 {
+		// Keep producers' own ObservedAt where set; otherwise the
+		// registry merge stamps freshness at merge time.
+	} else if !obs.ObservedAt.IsZero() {
+		for i := range dev.Capabilities {
+			dev.Capabilities[i].ObservedAt = obs.ObservedAt
+		}
+		dev.LastSeen = obs.ObservedAt
+	}
+	if obs.Source != "" {
+		if dev.Metadata == nil {
+			dev.Metadata = map[string]string{}
+		} else {
+			m := make(map[string]string, len(dev.Metadata)+1)
+			for k, v := range dev.Metadata {
+				m[k] = v
+			}
+			dev.Metadata = m
+		}
+		dev.Metadata["discovery_source"] = obs.Source
+	}
+	return s.Register(dev)
+}
+
+// cloneCap copies one capability's metadata map (the model's Clone
+// handles whole devices; MergeObserved callers need per-cap copies).
+func cloneCap(c device.EndpointCapability) device.EndpointCapability {
+	if c.Metadata != nil {
+		m := make(map[string]string, len(c.Metadata))
+		for k, v := range c.Metadata {
+			m[k] = v
+		}
+		c.Metadata = m
+	}
+	return c
+}
+
+// mergeInto folds obs into cur (mu held): identity fields prefer the
+// observation, capabilities merge via MergeObserved (monotonic within
+// an endpoint, re-verifying on endpoint change), metadata unions
+// (observation keys overwrite; absence never deletes evidence such as
+// hardware_id), persistent identity kind wins.
+func (s *Service) mergeInto(cur *device.PhysicalDevice, obs device.PhysicalDevice) {
+	for k, v := range obs.Metadata {
+		if cur.Metadata == nil {
+			cur.Metadata = map[string]string{}
+		}
+		cur.Metadata[k] = v
+	}
+	for _, c := range obs.Capabilities {
+		cur.MergeObserved(cloneCap(c))
+	}
+	if obs.DisplayName != "" {
+		cur.DisplayName = obs.DisplayName
+	}
+	if obs.Model != "" {
+		cur.Model = obs.Model
+	}
+	if obs.Manufacturer != "" {
+		cur.Manufacturer = obs.Manufacturer
+	}
+	if obs.Type != "" && obs.Type != device.TypeUnknown {
+		cur.Type = obs.Type
+	}
+	if obs.HardwareID != "" {
+		cur.HardwareID = obs.HardwareID
+	}
+	if obs.Kind() == device.IdentityPersistent {
+		cur.IdentityKind = device.IdentityPersistent
+	}
+	if !obs.LastSeen.IsZero() {
+		cur.LastSeen = obs.LastSeen
+	}
+}
+
+// remoteEndpointSnapshot captures cur's remote endpoint capability as an
+// immutable value. Must be called with mu held; the result is safe to use
+// after unlocking — no mutable service state escapes.
+func remoteEndpointSnapshot(cur *device.PhysicalDevice) (device.EndpointCapability, bool) {
+	if cur == nil {
+		return device.EndpointCapability{}, false
+	}
+	ep, ok := cur.RemoteEndpoint()
+	if !ok {
+		return device.EndpointCapability{}, false
+	}
+	return cloneCap(ep), true
+}
+
+// evictStaleRemote closes an open remote session whose target endpoint no
+// longer matches the endpoint snapshot captured under mu at merge time.
+// It takes values only: no pointer into service state, so a concurrent
+// registration/endpoint update cannot change the cleanup decision midway.
+func (s *Service) evictStaleRemote(deviceID string, ep device.EndpointCapability, hasEp bool) {
+	s.mu.Lock()
+	dev, hasDev := s.devices[deviceID]
+	var toClose []remoteKey
+	var sessions []remote.Session
+	if hasDev {
+		for key := range s.remotes {
+			if key.deviceID != deviceID {
+				continue
+			}
+			curEp, ok := dev.RemoteEndpointFor(key.protocol)
+			stale := !ok || curEp.Endpoint != s.remoteEp[key] ||
+				(!hasEp && key.protocol == ep.Protocol)
+			if hasEp && key.protocol == ep.Protocol && curEp.Endpoint != ep.Endpoint {
+				stale = true
+			}
+			if stale {
+				toClose = append(toClose, key)
+			}
+		}
+		for _, key := range toClose {
+			sessions = append(sessions, s.remotes[key])
+			delete(s.remotes, key)
+			delete(s.remoteEp, key)
+			if s.selected[deviceID] == key.protocol {
+				delete(s.selected, deviceID)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range sessions {
+		s.closeSession(sess, "stale endpoint eviction")
+	}
+}
+
+// RegisterConnector adds (or replaces) the connector object for one
+// endpoint protocol. It is the explicit extension point for manufacturer
+// adapters: the composition root registers each protocol once; reopening
+// an already open session is unaffected (existing sessions keep their
+// session object). Registering an empty protocol or a nil connector is
+// rejected rather than silently ignored. A connector that also
+// implements remote.Pairer becomes reachable via PairRemote under the
+// same protocol key; a plain RemoteConnector func can be adapted with
+// ConnectorFuncFor, or registered via New's map (no pairing then).
+func (s *Service) RegisterConnector(protocol string, conn remote.Connector) error {
+	if protocol == "" {
+		return fmt.Errorf("%w: protocolo vacío", remote.ErrInvalid)
+	}
+	if conn == nil {
+		return fmt.Errorf("%w: conector nulo para %s", remote.ErrInvalid, protocol)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.connectors == nil {
+		s.connectors = map[string]remote.Connector{}
+	}
+	s.connectors[protocol] = conn
+	return nil
+}
+
+// ConnectorFuncFor adapts a plain RemoteConnector func to a
+// remote.Connector object for RegisterConnector.
+func ConnectorFuncFor(fn RemoteConnector) remote.Connector {
+	return connectorFunc{fn: fn}
+}
+
+// SetDebugf installs the service logger (optional). Internal close
+// failures (session eviction, stale-session replacement, duplicate-open
+// races) are reported here instead of being discarded.
+func (s *Service) SetDebugf(fn func(format string, args ...any)) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.debugf = fn
+}
+
+func (s *Service) logf(format string, args ...any) {
+	s.mu.Lock()
+	fn := s.debugf
+	s.mu.Unlock()
+	if fn != nil {
+		fn(format, args...)
+	}
+}
+
+// closeSession closes a session the service decided to discard and logs
+// any failure (the close decision itself never fails the caller).
+func (s *Service) closeSession(sess remote.Session, why string) {
+	if sess == nil {
+		return
+	}
+	if err := sess.Close(); err != nil {
+		s.logf("REMOTE close (%s) session=%s: %v", why, sess.DeviceID(), err)
+	}
+}
+
+// SetCredentialCleanup installs the credential-provider cleanup hook
+// invoked on device removal (nil clears it). The hook receives only the
+// device ID — never material — and runs outside the service lock.
+func (s *Service) SetCredentialCleanup(fn CredentialProviderForDevice) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.creds = fn
+}
+
+// protocolRank defines the deterministic automatic transport preference.
+// Conventional native remote control outranks advanced/debug transports.
+func protocolRank(protocol string) int {
+	switch protocol {
+	case "androidtv-remote-v2":
+		return 0
+	case "roku-ecp":
+		return 10
+	case "androidtv-adb":
+		return 20
+	case "lg-ssap":
+		return 30
+	default:
+		return 50
+	}
+}
+
+// selectRemoteProtocol implements deterministic automatic transport
+// selection: verified endpoints with a registered connector win, then
+// protocolRank, then protocol name. It never guesses at a missing adapter.
+func (s *Service) selectRemoteProtocol(dev *device.PhysicalDevice) string {
+	if dev == nil {
+		return ""
+	}
+	type cand struct {
+		protocol string
+		verified bool
+		rank     int
+	}
+	var cands []cand
+	for _, ep := range dev.RemoteEndpoints() {
+		if s.connectors[ep.Protocol] == nil {
+			continue
+		}
+		cands = append(cands, cand{protocol: ep.Protocol, verified: ep.Verified, rank: protocolRank(ep.Protocol)})
+	}
+	if len(cands) == 0 {
+		return ""
+	}
+	sort.Slice(cands, func(i, j int) bool {
+		if cands[i].verified != cands[j].verified {
+			return cands[i].verified
+		}
+		if cands[i].rank != cands[j].rank {
+			return cands[i].rank < cands[j].rank
+		}
+		return cands[i].protocol < cands[j].protocol
+	})
+	return cands[0].protocol
+}
+
+// VerifyRemote performs an explicit, non-session endpoint verification for
+// the device's preferred remote transport. Use VerifyRemoteTransport to
+// verify a specific transport explicitly.
+func (s *Service) VerifyRemote(ctx context.Context, deviceID string) (*device.PhysicalDevice, error) {
+	s.mu.Lock()
+	dev, ok := s.devices[deviceID]
+	protocol := ""
+	if ok {
+		protocol = s.selected[deviceID]
+		if protocol == "" {
+			protocol = s.selectRemoteProtocol(dev)
+		}
+		if _, has := dev.RemoteEndpointFor(protocol); !has {
+			if first, has2 := dev.RemoteEndpoint(); has2 {
+				protocol = first.Protocol
+			}
+		}
+	}
+	s.mu.Unlock()
+	if !ok {
+		return nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+	}
+	return s.VerifyRemoteTransport(ctx, deviceID, protocol)
+}
+
+// VerifyRemoteTransport verifies one specific transport endpoint. It marks
+// only that protocol+kind+endpoint capability verified and records a
+// protocol persistent ID when returned. ErrAuthRequired still identifies
+// the endpoint as the protocol's device so pairing can proceed.
+func (s *Service) VerifyRemoteTransport(ctx context.Context, deviceID string, protocol string) (*device.PhysicalDevice, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: protocol,
+			Err: fmt.Errorf("%w: service cerrado", remote.ErrNotConnected)}
+	}
+	dev, ok := s.devices[deviceID]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+	}
+	snapshot := cloneDevice(*dev)
+	var ep device.EndpointCapability
+	var hasCap bool
+	if protocol != "" {
+		ep, hasCap = snapshot.RemoteEndpointFor(protocol)
+	} else {
+		ep, hasCap = snapshot.RemoteEndpoint()
+		protocol = ep.Protocol
+	}
+	if !hasCap {
+		s.mu.Unlock()
+		return nil, remote.Unsupported(protocol, remote.CmdUp)
+	}
+	if ep.Verified {
+		s.mu.Unlock()
+		return &snapshot, nil
+	}
+	conn := s.connectors[ep.Protocol]
+	s.mu.Unlock()
+
+	verifier, ok := conn.(remote.EndpointVerifier)
+	if !ok || conn == nil {
+		return nil, remote.Unverified(ep.Protocol)
+	}
+	persistentID, verr := verifier.VerifyEndpoint(ctx, ep.Endpoint.Host, ep.Endpoint.Port)
+	if verr != nil && !errors.Is(verr, remote.ErrAuthRequired) {
+		return nil, verr
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	persistentID = strings.TrimSpace(persistentID)
+	if verr == nil && persistentID != "" && strings.HasPrefix(deviceID, ep.Protocol+":") && !device.IsProvisionalID(deviceID) {
+		if device.StableID(ep.Protocol, persistentID, ep.Endpoint.Host) != deviceID {
+			return nil, &remote.KindError{Kind: "invalid", Protocol: ep.Protocol,
+				Err: fmt.Errorf("%w: el endpoint responde con una identidad persistente distinta", remote.ErrInvalid)}
+		}
+	}
+	now := time.Now()
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: ep.Protocol,
+			Err: fmt.Errorf("%w: service cerrado", remote.ErrNotConnected)}
+	}
+	cur, ok := s.devices[deviceID]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+	}
+	curEp, hasNow := cur.RemoteEndpointFor(ep.Protocol)
+	if !hasNow || curEp.Protocol != ep.Protocol || curEp.Endpoint != ep.Endpoint {
+		s.mu.Unlock()
+		return nil, &remote.KindError{Kind: "invalid", Protocol: ep.Protocol,
+			Err: fmt.Errorf("%w: el endpoint cambió durante la verificación", remote.ErrInvalid)}
+	}
+	marked := false
+	for i := range cur.Capabilities {
+		c := &cur.Capabilities[i]
+		if c.Protocol != ep.Protocol || c.Kind != ep.Kind || c.Endpoint != ep.Endpoint {
+			continue
+		}
+		c.Verified = true
+		c.ObservedAt = now
+		if persistentID != "" {
+			if c.Metadata == nil {
+				c.Metadata = map[string]string{}
+			}
+			c.Metadata[device.SerialMetadataKey] = persistentID
+		}
+		marked = true
+		break
+	}
+	if !marked {
+		s.mu.Unlock()
+		return nil, remote.Unverified(ep.Protocol)
+	}
+	cur.LastSeen = now
+	cp := cloneDevice(*cur)
+	s.mu.Unlock()
+	if verr != nil {
+		return nil, verr
+	}
+	return &cp, nil
+}
+
+// pairTarget snapshots the pairing endpoint + connector for the selected
+// (or explicitly requested) remote transport, outside the service lock.
+func (s *Service) pairTarget(deviceID string, protocol string) (device.EndpointCapability, remote.Connector, error) {
+	s.mu.Lock()
+	dev, ok := s.devices[deviceID]
+	var snapshot device.PhysicalDevice
+	if ok {
+		snapshot = cloneDevice(*dev)
+		if protocol == "" {
+			protocol = s.selected[deviceID]
+		}
+		if protocol == "" {
+			protocol = s.selectRemoteProtocol(&snapshot)
+		}
+		if protocol == "" {
+			if first, has := snapshot.RemoteEndpoint(); has {
+				protocol = first.Protocol
+			}
+		}
+	}
+	var conn remote.Connector
+	var capEp device.EndpointCapability
+	var hasCap bool
+	if ok {
+		capEp, hasCap = snapshot.RemoteEndpointFor(protocol)
+		if hasCap {
+			conn = s.connectors[capEp.Protocol]
+		}
+	}
+	s.mu.Unlock()
+	if !ok {
+		return device.EndpointCapability{}, nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+	}
+	if !hasCap {
+		return device.EndpointCapability{}, nil, remote.Unsupported(protocol, remote.CmdUp)
+	}
+	if !capEp.Verified {
+		return device.EndpointCapability{}, nil, remote.Unverified(capEp.Protocol)
+	}
+	if conn == nil {
+		return device.EndpointCapability{}, nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	return capEp, conn, nil
+}
+
+// PairFields returns the adapter-specific pairing inputs for the selected
+// remote transport. A protocol that pairs without extra input returns an
+// empty slice; a protocol with no pairing capability returns ErrUnsupported.
+func (s *Service) PairFields(deviceID string) ([]remote.PairField, error) {
+	return s.PairFieldsFor(deviceID, "")
+}
+
+// PairFieldsFor returns pairing inputs for an explicit transport protocol.
+func (s *Service) PairFieldsFor(deviceID string, protocol string) ([]remote.PairField, error) {
+	capEp, conn, err := s.pairTarget(deviceID, protocol)
+	if err != nil {
+		return nil, err
+	}
+	if ip, ok := conn.(remote.InputPairer); ok {
+		fields := ip.PairFields()
+		out := make([]remote.PairField, len(fields))
+		copy(out, fields)
+		return out, nil
+	}
+	if _, ok := conn.(remote.Pairer); ok {
+		return nil, nil
+	}
+	return nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+}
+
+// StartPairSession begins an interactive pairing handshake for a connector
+// implementing remote.PairSessionStarter (protocols whose code appears only
+// after the request is sent). The returned session must be Finish'ed or
+// Close'd by the caller. Connectors without this extension return
+// ErrUnsupported and callers use the PairFields/PairRemoteWithInput flow.
+func (s *Service) StartPairSession(ctx context.Context, deviceID string) (remote.PairSession, []remote.PairField, error) {
+	return s.StartPairSessionFor(ctx, deviceID, "")
+}
+
+// StartPairSessionFor begins interactive pairing on an explicit transport.
+func (s *Service) StartPairSessionFor(ctx context.Context, deviceID string, protocol string) (remote.PairSession, []remote.PairField, error) {
+	capEp, conn, err := s.pairTarget(deviceID, protocol)
+	if err != nil {
+		return nil, nil, err
+	}
+	starter, ok := conn.(remote.PairSessionStarter)
+	if !ok {
+		return nil, nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	ps, fields, err := starter.StartPair(ctx, remote.PairRequest{
+		DeviceID: deviceID,
+		Host:     capEp.Endpoint.Host,
+		Port:     capEp.Endpoint.Port,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	if ps == nil {
+		return nil, nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	out := make([]remote.PairField, len(fields))
+	copy(out, fields)
+	return ps, out, nil
+}
+
+// PairRemote runs the protocol's pairing step for one registered device.
+func (s *Service) PairRemote(ctx context.Context, deviceID string) error {
+	return s.PairRemoteWithInput(ctx, deviceID, nil)
+}
+
+// PairRemoteWithInput runs pairing with values keyed by PairField.ID.
+func (s *Service) PairRemoteWithInput(ctx context.Context, deviceID string, input map[string]string) error {
+	return s.PairRemoteWithInputFor(ctx, deviceID, "", input)
+}
+
+// PairRemoteWithInputFor runs pairing for an explicit transport protocol.
+func (s *Service) PairRemoteWithInputFor(ctx context.Context, deviceID string, protocol string, input map[string]string) error {
+	capEp, conn, err := s.pairTarget(deviceID, protocol)
+	if err != nil {
+		return err
+	}
+	if ip, ok := conn.(remote.InputPairer); ok {
+		values := make(map[string]string, len(input))
+		for k, v := range input {
+			values[k] = v
+		}
+		if err := ip.PairWithInput(ctx, remote.PairRequest{
+			DeviceID: deviceID,
+			Host:     capEp.Endpoint.Host,
+			Port:     capEp.Endpoint.Port,
+			Input:    values,
+		}); err != nil {
+			return err
+		}
+		s.evictRemoteIfUnusable(deviceID)
+		return nil
+	}
+	pairer, ok := conn.(remote.Pairer)
+	if !ok {
+		return remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	if len(input) > 0 {
+		return fmt.Errorf("%w: el protocolo %s no acepta entradas de emparejamiento",
+			remote.ErrInvalid, capEp.Protocol)
+	}
+	if err := pairer.Pair(ctx, deviceID, capEp.Endpoint.Host, capEp.Endpoint.Port); err != nil {
+		return err
+	}
+	s.evictRemoteIfUnusable(deviceID)
+	return nil
+}
+
+// evictRemoteIfUnusable drops errored/disconnected sessions after pairing or
+// credential rotation, never touching a live usable session.
+func (s *Service) evictRemoteIfUnusable(deviceID string) {
+	s.mu.Lock()
+	var dead []remoteKey
+	var sessions []remote.Session
+	for key, sess := range s.remotes {
+		if key.deviceID != deviceID {
+			continue
+		}
+		if sess == nil || !sess.State().Usable() {
+			dead = append(dead, key)
+			if sess != nil {
+				sessions = append(sessions, sess)
+			}
+		}
+	}
+	for _, key := range dead {
+		delete(s.remotes, key)
+		delete(s.remoteEp, key)
+		if s.selected[deviceID] == key.protocol {
+			delete(s.selected, deviceID)
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range sessions {
+		s.closeSession(sess, "unusable session after pairing")
+	}
+}
+
+// ExpireEndpointsOlderThan drops capabilities (endpoints) not observed
+// since cutoff — per protocol+kind — while keeping the physical device
+// record. An open remote session targeting a dropped endpoint is closed.
+func (s *Service) ExpireEndpointsOlderThan(cutoff time.Time) int {
+	s.mu.Lock()
+	dropped := 0
+	for _, d := range s.devices {
+		kept := make([]device.EndpointCapability, 0, len(d.Capabilities))
+		for _, c := range d.Capabilities {
+			if c.ObservedAt.IsZero() || !c.ObservedAt.Before(cutoff) {
+				kept = append(kept, c)
+				continue
+			}
+			dropped++
+		}
+		// Actually drop the expired capabilities (previously kept was
+		// computed but never assigned, leaving stale endpoints — and the
+		// sessions targeting them — alive forever).
+		d.Capabilities = kept
+	}
+	// Close sessions whose endpoint capability disappeared.
+	var sessions []remote.Session
+	for key, sess := range s.remotes {
+		dev, ok := s.devices[key.deviceID]
+		if !ok {
+			continue
+		}
+		if _, has := dev.RemoteEndpointFor(key.protocol); !has {
+			sessions = append(sessions, sess)
+			delete(s.remotes, key)
+			delete(s.remoteEp, key)
+			if s.selected[key.deviceID] == key.protocol {
+				delete(s.selected, key.deviceID)
+			}
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range sessions {
+		s.closeSession(sess, "endpoint expiry")
+	}
+	return dropped
+}
+
+// Device returns a copy of the physical device by stable ID.
+func (s *Service) Device(id string) (*device.PhysicalDevice, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	d, ok := s.devices[id]
+	if !ok {
+		return nil, false
+	}
+	cp := cloneDevice(*d)
+	return &cp, true
+}
+
+// RemoteTransport describes one transport of a logical device for UI
+// transport selection and an advanced capabilities view.
+type RemoteTransport struct {
+	Protocol  string
+	Endpoint  device.Endpoint
+	Verified  bool
+	Selected  bool
+	Connected bool
+	State     remote.SessionState
+	Caps      remote.Caps
+}
+
+// RemoteTransports lists the device's remote transports with live session
+// state, deterministically ordered by rank then protocol.
+func (s *Service) RemoteTransports(deviceID string) ([]RemoteTransport, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dev, ok := s.devices[deviceID]
+	if !ok {
+		return nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+	}
+	eps := dev.RemoteEndpoints()
+	out := make([]RemoteTransport, 0, len(eps))
+	for _, ep := range eps {
+		rt := RemoteTransport{
+			Protocol: ep.Protocol,
+			Endpoint: ep.Endpoint,
+			Verified: ep.Verified,
+			Selected: s.selected[deviceID] == ep.Protocol,
+		}
+		if sess, ok2 := s.remotes[remoteKey{deviceID: deviceID, protocol: ep.Protocol}]; ok2 && sess != nil {
+			rt.Connected = sess.State().Usable()
+			rt.State = sess.State()
+			rt.Caps = sess.Caps()
+		}
+		out = append(out, rt)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		ri, rj := protocolRank(out[i].Protocol), protocolRank(out[j].Protocol)
+		if ri != rj {
+			return ri < rj
+		}
+		return out[i].Protocol < out[j].Protocol
+	})
+	return out, nil
+}
+
+// OpenRemote opens (or returns) the preferred remote session for a device.
+// It is independent of any streaming session.
+func (s *Service) OpenRemote(ctx context.Context, deviceID string) (remote.Session, error) {
+	s.mu.Lock()
+	dev, ok := s.devices[deviceID]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+	}
+	protocol := s.selected[deviceID]
+	if protocol == "" {
+		protocol = s.selectRemoteProtocol(dev)
+		if protocol == "" {
+			if ep, has := dev.RemoteEndpoint(); has {
+				protocol = ep.Protocol
+			}
+		}
+	}
+	s.mu.Unlock()
+	if protocol == "" {
+		return nil, remote.Unsupported("", remote.CmdUp)
+	}
+	return s.openRemoteProtocol(ctx, deviceID, protocol, 0)
+}
+
+// OpenRemoteTransport opens (or returns) the remote session for one
+// explicit transport protocol. Sessions for other transports of the same
+// device are untouched.
+func (s *Service) OpenRemoteTransport(ctx context.Context, deviceID string, protocol string) (remote.Session, error) {
+	if protocol == "" {
+		return s.OpenRemote(ctx, deviceID)
+	}
+	return s.openRemoteProtocol(ctx, deviceID, protocol, 0)
+}
+
+const maxOpenRemoteAttempts = 3
+
+func (s *Service) openRemoteProtocol(ctx context.Context, deviceID string, protocol string, attempt int) (remote.Session, error) {
+	key := remoteKey{deviceID: deviceID, protocol: protocol}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: protocol, Err: fmt.Errorf("%w: service cerrado", remote.ErrNotConnected)}
+	}
+	dev, ok := s.devices[deviceID]
+	if !ok {
+		s.mu.Unlock()
+		return nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+	}
+	snapshot := cloneDevice(*dev)
+	capEp, hasCap := snapshot.RemoteEndpointFor(protocol)
+	if !hasCap {
+		// The device lost this remote capability/endpoint.
+		sess := s.remotes[key]
+		delete(s.remotes, key)
+		delete(s.remoteEp, key)
+		if s.selected[deviceID] == protocol {
+			delete(s.selected, deviceID)
+		}
+		s.mu.Unlock()
+		s.closeSession(sess, "remote capability gone")
+		return nil, remote.Unsupported(protocol, remote.CmdUp)
+	}
+	if sess, open := s.remotes[key]; open && sess != nil {
+		target := s.remoteEp[key]
+		if sess.Protocol() != capEp.Protocol || target != capEp.Endpoint {
+			delete(s.remotes, key)
+			delete(s.remoteEp, key)
+			s.mu.Unlock()
+			s.closeSession(sess, "endpoint changed before open")
+			if attempt >= maxOpenRemoteAttempts {
+				return nil, &remote.KindError{Kind: "invalid", Protocol: capEp.Protocol,
+					Err: fmt.Errorf("%w: el endpoint remoto cambia continuamente", remote.ErrInvalid)}
+			}
+			return s.openRemoteProtocol(ctx, deviceID, protocol, attempt+1)
+		}
+		if !sess.State().Usable() {
+			delete(s.remotes, key)
+			delete(s.remoteEp, key)
+			s.selected[deviceID] = protocol
+			s.mu.Unlock()
+			s.closeSession(sess, "unusable session before reopen")
+			if attempt >= maxOpenRemoteAttempts {
+				return nil, &remote.KindError{Kind: "not_connected", Protocol: capEp.Protocol,
+					Err: remote.ErrNotConnected}
+			}
+			return s.openRemoteProtocol(ctx, deviceID, protocol, attempt+1)
+		}
+		s.selected[deviceID] = protocol
+		s.mu.Unlock()
+		return sess, nil
+	}
+	s.mu.Unlock()
+
+	if !capEp.Verified {
+		if _, err := s.VerifyRemoteTransport(ctx, deviceID, protocol); err != nil {
+			return nil, err
+		}
+		if attempt >= maxOpenRemoteAttempts {
+			return nil, &remote.KindError{Kind: "invalid", Protocol: capEp.Protocol,
+				Err: fmt.Errorf("%w: la verificación del endpoint no se estabiliza", remote.ErrInvalid)}
+		}
+		return s.openRemoteProtocol(ctx, deviceID, protocol, attempt+1)
+	}
+	s.mu.Lock()
+	conn, ok := s.connectors[capEp.Protocol]
+	s.mu.Unlock()
+	if !ok || conn == nil {
+		return nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	sess, err := conn.Connect(ctx, deviceID, capEp.Endpoint.Host, capEp.Endpoint.Port)
+	if err != nil {
+		return nil, err
+	}
+	if sess == nil {
+		return nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	if sess.DeviceID() != deviceID {
+		s.closeSession(sess, "session device mismatch")
+		return nil, &remote.KindError{Kind: "invalid", Protocol: capEp.Protocol,
+			Err: fmt.Errorf("%w: la sesión responde como %s", remote.ErrInvalid, sess.DeviceID())}
+	}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		s.closeSession(sess, "service closed while connecting")
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: capEp.Protocol, Err: fmt.Errorf("%w: service cerrado", remote.ErrNotConnected)}
+	}
+	if s.remotes == nil {
+		s.remotes = map[remoteKey]remote.Session{}
+	}
+	if s.remoteEp == nil {
+		s.remoteEp = map[remoteKey]device.Endpoint{}
+	}
+	changed := true
+	if cur, ok2 := s.devices[deviceID]; ok2 {
+		if nowEp, ok3 := cur.RemoteEndpointFor(protocol); ok3 {
+			changed = nowEp.Endpoint != capEp.Endpoint || nowEp.Protocol != capEp.Protocol
+		}
+	}
+	if changed {
+		s.mu.Unlock()
+		s.closeSession(sess, "endpoint changed while connecting")
+		if attempt >= maxOpenRemoteAttempts {
+			return nil, &remote.KindError{Kind: "invalid", Protocol: capEp.Protocol,
+				Err: fmt.Errorf("%w: el endpoint remoto cambia continuamente", remote.ErrInvalid)}
+		}
+		return s.openRemoteProtocol(ctx, deviceID, protocol, attempt+1)
+	}
+	if cur, dup := s.remotes[key]; dup && cur != nil {
+		s.mu.Unlock()
+		s.closeSession(sess, "duplicate open race: kept the first session")
+		return cur, nil
+	}
+	s.remotes[key] = sess
+	s.remoteEp[key] = capEp.Endpoint
+	s.selected[deviceID] = protocol
+	s.mu.Unlock()
+	return sess, nil
+}
+
+// RemoteSession returns the selected open remote session, if any. It never
+// creates a streaming session and never falls back to one.
+//
+// Selection order: the explicitly selected protocol when it has a usable
+// session; otherwise the best usable session by the same deterministic
+// preference used for automatic opening (verified endpoint, then
+// protocolRank, then protocol name) — never map iteration order, and never
+// a session in a non-usable state. A dead selected transport therefore
+// falls back to a healthy sibling transport instead of masking it, which
+// keeps one transport's failure from breaking the device's remote control.
+func (s *Service) RemoteSession(deviceID string) (remote.Session, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	dev := s.devices[deviceID]
+	usable := func(sess remote.Session) bool {
+		return sess != nil && sess.DeviceID() == deviceID && sess.State().Usable()
+	}
+	if protocol := s.selected[deviceID]; protocol != "" {
+		if sess, ok := s.remotes[remoteKey{deviceID: deviceID, protocol: protocol}]; ok && usable(sess) {
+			return sess, true
+		}
+	}
+	// Deterministic fallback over usable sessions only.
+	stillOpen := make(map[string]remote.Session)
+	for key, sess := range s.remotes {
+		if key.deviceID == deviceID && usable(sess) {
+			stillOpen[key.protocol] = sess
+		}
+	}
+	if len(stillOpen) == 0 {
+		return nil, false
+	}
+	if dev != nil {
+		if protocol := s.selectRemoteProtocol(dev); protocol != "" {
+			if sess, ok := stillOpen[protocol]; ok {
+				return sess, true
+			}
+		}
+	}
+	protocols := make([]string, 0, len(stillOpen))
+	for p := range stillOpen {
+		protocols = append(protocols, p)
+	}
+	sort.Slice(protocols, func(i, j int) bool {
+		ri, rj := protocolRank(protocols[i]), protocolRank(protocols[j])
+		if ri != rj {
+			return ri < rj
+		}
+		return protocols[i] < protocols[j]
+	})
+	return stillOpen[protocols[0]], true
+}
+
+// RemoteSessionFor returns the open session for one transport protocol.
+func (s *Service) RemoteSessionFor(deviceID string, protocol string) (remote.Session, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	sess, ok := s.remotes[remoteKey{deviceID: deviceID, protocol: protocol}]
+	return sess, ok
+}
+
+// SendRemote routes one command only to the device's selected remote session.
+func (s *Service) SendRemote(ctx context.Context, deviceID string, cmd remote.Command, arg string) error {
+	sess, ok := s.RemoteSession(deviceID)
+	return s.sendOnSession(ctx, deviceID, cmd, arg, sess, ok)
+}
+
+// SendRemoteTransport routes one command only to an explicit transport
+// session of the device.
+func (s *Service) SendRemoteTransport(ctx context.Context, deviceID string, protocol string, cmd remote.Command, arg string) error {
+	sess, ok := s.RemoteSessionFor(deviceID, protocol)
+	return s.sendOnSession(ctx, deviceID, cmd, arg, sess, ok)
+}
+
+func (s *Service) sendOnSession(ctx context.Context, deviceID string, cmd remote.Command, arg string, sess remote.Session, ok bool) error {
+	if !ok || sess == nil {
+		return &remote.KindError{Kind: "not_connected", Protocol: "", Err: fmt.Errorf("%w: sin sesión remota para %s", remote.ErrNotConnected, deviceID)}
+	}
+	if sess.DeviceID() != deviceID {
+		return &remote.KindError{Kind: "invalid", Protocol: sess.Protocol(),
+			Err: fmt.Errorf("%w: enrutado incorrecto (sesión %s para %s)", remote.ErrInvalid, sess.DeviceID(), deviceID)}
+	}
+	if !sess.State().Usable() {
+		return &remote.KindError{Kind: "not_connected", Protocol: sess.Protocol(),
+			Err: fmt.Errorf("%w: sesión %s en estado %s", remote.ErrNotConnected, deviceID, sess.State())}
+	}
+	if !sess.Caps().Supported(cmd) {
+		return remote.Unsupported(sess.Protocol(), cmd)
+	}
+	return sess.Send(ctx, cmd, arg)
+}
+
+// RemoteApps enumerates launchable apps for one device through its live
+// remote session.
+func (s *Service) RemoteApps(ctx context.Context, deviceID string) ([]remote.App, error) {
+	sess, ok := s.RemoteSession(deviceID)
+	if !ok || sess == nil {
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: "", Err: fmt.Errorf("%w: sin sesión remota para %s", remote.ErrNotConnected, deviceID)}
+	}
+	if sess.DeviceID() != deviceID {
+		return nil, &remote.KindError{Kind: "invalid", Protocol: sess.Protocol(),
+			Err: fmt.Errorf("%w: enrutado incorrecto (sesión %s para %s)", remote.ErrInvalid, sess.DeviceID(), deviceID)}
+	}
+	if !sess.State().Usable() {
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: sess.Protocol(),
+			Err: fmt.Errorf("%w: sesión %s en estado %s", remote.ErrNotConnected, deviceID, sess.State())}
+	}
+	if !sess.Caps().Supported(remote.CmdLaunchApp) {
+		return nil, remote.Unsupported(sess.Protocol(), remote.CmdLaunchApp)
+	}
+	lister, ok := sess.(remote.AppLister)
+	if !ok {
+		return nil, remote.Unsupported(sess.Protocol(), remote.CmdLaunchApp)
+	}
+	apps, err := lister.Apps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]remote.App, len(apps))
+	copy(out, apps)
+	return out, nil
+}
+
+// CloseRemote closes every remote session of one device. Streaming
+// sessions for the same device are unaffected.
+func (s *Service) CloseRemote(deviceID string) error {
+	s.mu.Lock()
+	var keys []remoteKey
+	for key := range s.remotes {
+		if key.deviceID == deviceID {
+			keys = append(keys, key)
+		}
+	}
+	sort.Slice(keys, func(i, j int) bool { return keys[i].protocol < keys[j].protocol })
+	var sessions []remote.Session
+	for _, key := range keys {
+		sessions = append(sessions, s.remotes[key])
+		delete(s.remotes, key)
+		delete(s.remoteEp, key)
+	}
+	delete(s.selected, deviceID)
+	s.mu.Unlock()
+	var firstErr error
+	for _, sess := range sessions {
+		if err := sess.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	return firstErr
+}
+
+// CloseRemoteTransport closes only the session of one transport protocol.
+func (s *Service) CloseRemoteTransport(deviceID string, protocol string) error {
+	key := remoteKey{deviceID: deviceID, protocol: protocol}
+	s.mu.Lock()
+	sess := s.remotes[key]
+	delete(s.remotes, key)
+	delete(s.remoteEp, key)
+	if s.selected[deviceID] == protocol {
+		delete(s.selected, deviceID)
+	}
+	s.mu.Unlock()
+	if sess == nil {
+		return nil
+	}
+	return sess.Close()
+}
+
+// CloseAll closes every remote session across all devices/transports.
+func (s *Service) CloseAll() error {
+	s.mu.Lock()
+	s.closed = true
+	keys := make([]remoteKey, 0, len(s.remotes))
+	for key := range s.remotes {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		if keys[i].deviceID != keys[j].deviceID {
+			return keys[i].deviceID < keys[j].deviceID
+		}
+		return keys[i].protocol < keys[j].protocol
+	})
+	all := make([]remote.Session, 0, len(keys))
+	for _, key := range keys {
+		all = append(all, s.remotes[key])
+	}
+	s.remotes = map[remoteKey]remote.Session{}
+	s.remoteEp = map[remoteKey]device.Endpoint{}
+	s.selected = map[string]string{}
+	s.mu.Unlock()
+	var firstErr error
+	for _, sess := range all {
+		if err := sess.Close(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	s.mu.Lock()
+	s.lastCloseErr = firstErr
+	s.mu.Unlock()
+	return firstErr
+}
+
+// FirstRemoteDeviceID returns the ID of a registered device with a remote
+// endpoint, deterministically ordered by display name then ID.
+func (s *Service) FirstRemoteDeviceID() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	ids := make([]string, 0, len(s.devices))
+	for id := range s.devices {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := s.devices[ids[i]], s.devices[ids[j]]
+		an, bn := a.PreferredName(), b.PreferredName()
+		if an != bn {
+			return an < bn
+		}
+		return ids[i] < ids[j]
+	})
+	for _, id := range ids {
+		for _, capEp := range s.devices[id].RemoteEndpoints() {
+			if capEp.Verified && s.connectors[capEp.Protocol] != nil {
+				return id
+			}
+		}
+	}
+	for _, id := range ids {
+		for _, capEp := range s.devices[id].RemoteEndpoints() {
+			if !capEp.Verified && s.connectors[capEp.Protocol] != nil {
+				if _, canVerify := s.connectors[capEp.Protocol].(remote.EndpointVerifier); canVerify {
+					return id
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// List returns copies of all registered devices, ordered by display name
+// then stable ID (deterministic).
+func (s *Service) List() []*device.PhysicalDevice {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]*device.PhysicalDevice, 0, len(s.devices))
+	for _, d := range s.devices {
+		cp := cloneDevice(*d)
+		out = append(out, &cp)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		a, b := out[i].PreferredName(), out[j].PreferredName()
+		if a != b {
+			return a < b
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+func (s *Service) credentialHook() CredentialProviderForDevice {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.creds
+}
+
+// Remove deletes a device record and closes all its remote sessions.
+func (s *Service) Remove(deviceID string) bool {
+	s.mu.Lock()
+	_, existed := s.devices[deviceID]
+	if existed {
+		delete(s.devices, deviceID)
+	}
+	s.mu.Unlock()
+	if existed {
+		if err := s.CloseRemote(deviceID); err != nil {
+			s.logf("REMOTE remove close dev=%s: %v", deviceID, err)
+		}
+		if hook := s.credentialHook(); hook != nil {
+			hook(deviceID)
+		}
+	}
+	return existed
+}
+
+// ExpireOlderThan removes devices not seen since cutoff and closes their
+// remote sessions. Devices with any open remote session are never expired.
+func (s *Service) ExpireOlderThan(cutoff time.Time) int {
+	s.mu.Lock()
+	open := map[string]bool{}
+	for key := range s.remotes {
+		open[key.deviceID] = true
+	}
+	var expired []string
+	for id, d := range s.devices {
+		if !d.LastSeen.IsZero() && !d.LastSeen.Before(cutoff) {
+			continue
+		}
+		if open[id] {
+			continue
+		}
+		expired = append(expired, id)
+	}
+	for _, id := range expired {
+		delete(s.devices, id)
+	}
+	s.mu.Unlock()
+	hook := s.credentialHook()
+	for _, id := range expired {
+		if err := s.CloseRemote(id); err != nil {
+			s.logf("REMOTE expire close dev=%s: %v", id, err)
+		}
+		if hook != nil {
+			hook(id)
+		}
+	}
+	return len(expired)
+}
+
+// LastCloseErr returns the first error reported by CloseAll, if any.
+func (s *Service) LastCloseErr() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastCloseErr
+}

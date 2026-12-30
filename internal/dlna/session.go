@@ -1,0 +1,780 @@
+package dlna
+
+import (
+	"context"
+	"encoding/xml"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/leonisauro/castui/internal/streaming"
+)
+
+const (
+	soapNamespace = "http://schemas.xmlsoap.org/soap/envelope/"
+	soapTimeout   = 5 * time.Second
+	soapBodyLimit = 1 << 20
+)
+
+// SessionConfig configures a renderer session. Service types and control URLs
+// come from its validated UPnP description; Client and PollInterval are test seams.
+type SessionConfig struct {
+	AVTransportServiceType       string
+	AVTransportControlURL        string
+	ConnectionManagerServiceType string
+	ConnectionManagerControlURL  string
+	Client                       *http.Client
+	PollInterval                 time.Duration
+}
+
+// Session controls one renderer's AVTransport service.
+type Session struct {
+	avTransportURL               string
+	avTransportServiceType       string
+	connectionManagerURL         string
+	connectionManagerServiceType string
+	client                       *http.Client
+	protocolInfo                 []string
+	caps                         streaming.Capabilities
+	pollInterval                 time.Duration
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+	events chan streaming.Event
+
+	opMu             sync.Mutex
+	mu               sync.Mutex
+	state            streaming.State
+	closed           bool
+	ownedURI         string
+	ownsPlayback     bool
+	lastDisconnected bool
+}
+
+type soapArgument struct {
+	Name  string
+	Value string
+}
+
+type soapFault struct {
+	FaultString string `xml:"faultstring"`
+	Detail      struct {
+		UPnPError struct {
+			Description string `xml:"errorDescription"`
+		} `xml:"UPnPError"`
+	} `xml:"detail"`
+}
+
+// NewSession queries the renderer's sink protocol list before accepting media.
+func NewSession(ctx context.Context, config SessionConfig) (*Session, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	avTransportURL, err := validateControlURL(config.AVTransportControlURL)
+	if err != nil {
+		return nil, fmt.Errorf("AVTransport control URL: %w", err)
+	}
+	connectionManagerURL, err := validateControlURL(config.ConnectionManagerControlURL)
+	if err != nil {
+		return nil, fmt.Errorf("ConnectionManager control URL: %w", err)
+	}
+	avTransportType, err := validateServiceType(config.AVTransportServiceType, "AVTransport", AVTransportServiceType)
+	if err != nil {
+		return nil, err
+	}
+	connectionManagerType, err := validateServiceType(config.ConnectionManagerServiceType, "ConnectionManager", ConnectionManagerServiceType)
+	if err != nil {
+		return nil, err
+	}
+	client := config.Client
+	if client == nil {
+		client = &http.Client{}
+	}
+	clientCopy := *client
+	if clientCopy.Timeout <= 0 {
+		clientCopy.Timeout = soapTimeout
+	}
+	clientCopy.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	interval := config.PollInterval
+	if interval <= 0 {
+		interval = 2 * time.Second
+	}
+	sessionCtx, cancel := context.WithCancel(ctx)
+	s := &Session{
+		avTransportURL:               avTransportURL,
+		avTransportServiceType:       avTransportType,
+		connectionManagerURL:         connectionManagerURL,
+		connectionManagerServiceType: connectionManagerType,
+		client:                       &clientCopy,
+		pollInterval:                 interval,
+		ctx:                          sessionCtx,
+		cancel:                       cancel,
+		done:                         make(chan struct{}),
+		events:                       make(chan streaming.Event, 16),
+		state:                        streaming.State{PlayerState: "IDLE", UpdatedAt: time.Now()},
+	}
+	values, err := s.soap(ctx, connectionManagerURL, connectionManagerType, "GetProtocolInfo", nil)
+	if err != nil {
+		cancel()
+		return nil, fmt.Errorf("ConnectionManager GetProtocolInfo: %w", err)
+	}
+	s.protocolInfo = parseSinkProtocolInfo(values["Sink"])
+	if len(s.protocolInfo) == 0 {
+		cancel()
+		return nil, errors.New("renderer advertised no HTTP media sink protocols")
+	}
+	s.caps = streaming.Capabilities{
+		LoadLocal:           true,
+		LoadURL:             true,
+		Play:                true,
+		Pause:               true,
+		Stop:                true,
+		Seek:                true,
+		Status:              true,
+		PushStatus:          true,
+		DLNAContentFeatures: true,
+		SupportedMIMETypes:  supportedMIMETypes(s.protocolInfo),
+	}
+	go s.pollLoop()
+	return s, nil
+}
+
+func validateServiceType(raw, name, fallback string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fallback, nil
+	}
+	prefix := "urn:schemas-upnp-org:service:" + name + ":"
+	lower := strings.ToLower(raw)
+	if !strings.HasPrefix(lower, strings.ToLower(prefix)) {
+		return "", fmt.Errorf("invalid UPnP service type %q", raw)
+	}
+	version := lower[len(prefix):]
+	if version == "" {
+		return "", fmt.Errorf("invalid UPnP service type %q", raw)
+	}
+	for _, char := range version {
+		if char < '0' || char > '9' {
+			return "", fmt.Errorf("invalid UPnP service type %q", raw)
+		}
+	}
+	parsed, err := strconv.Atoi(version)
+	if err != nil || parsed < 1 {
+		return "", fmt.Errorf("invalid UPnP service type %q", raw)
+	}
+	return raw, nil
+}
+
+func validateControlURL(raw string) (string, error) {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return "", fmt.Errorf("expected absolute HTTP(S) URL without user information")
+	}
+	return u.String(), nil
+}
+
+func (s *Session) Protocol() string { return Protocol }
+
+func (s *Session) Capabilities() streaming.Capabilities {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	caps := s.caps
+	caps.SupportedMIMETypes = append([]string(nil), caps.SupportedMIMETypes...)
+	return caps
+}
+
+func (s *Session) Events() <-chan streaming.Event { return s.events }
+
+func (s *Session) SupportsMedia(media streaming.Media) bool {
+	if !s.Capabilities().SupportsMedia(media) {
+		return false
+	}
+	return s.supportsMIME(media.MIME)
+}
+
+func (s *Session) supportsMIME(mimeType string) bool {
+	mimeType = normalizeMIME(mimeType)
+	for _, entry := range s.protocolInfo {
+		parts := strings.SplitN(entry, ":", 4)
+		if len(parts) != 4 || !strings.EqualFold(parts[0], "http-get") {
+			continue
+		}
+		sinkMIME := strings.ToLower(strings.TrimSpace(parts[2]))
+		if sinkMIME == "*" || sinkMIME == mimeType ||
+			strings.HasSuffix(sinkMIME, "/*") && strings.HasPrefix(mimeType, strings.TrimSuffix(sinkMIME, "*")) {
+			return true
+		}
+	}
+	return false
+}
+
+func (s *Session) Load(ctx context.Context, media streaming.Media) error {
+	if err := s.ensureOpen(); err != nil {
+		return err
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if !s.SupportsMedia(media) {
+		return fmt.Errorf("renderer sink protocol info has not advertised %q", normalizeMIME(media.MIME))
+	}
+	if err := validateMediaURL(media.URL); err != nil {
+		return err
+	}
+	protocolInfo := "http-get:*:" + normalizeMIME(media.MIME) + ":*"
+	metadata := buildDIDL(media, protocolInfo)
+	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "SetAVTransportURI", []soapArgument{
+		{Name: "InstanceID", Value: "0"},
+		{Name: "CurrentURI", Value: media.URL},
+		{Name: "CurrentURIMetaData", Value: metadata},
+	}); err != nil {
+		return fmt.Errorf("AVTransport SetAVTransportURI: %w", err)
+	}
+	s.mu.Lock()
+	s.ownedURI = media.URL
+	s.ownsPlayback = true
+	s.state = streaming.State{PlayerState: "BUFFERING", Duration: media.Duration, UpdatedAt: time.Now()}
+	s.mu.Unlock()
+	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Play", []soapArgument{
+		{Name: "InstanceID", Value: "0"},
+		{Name: "Speed", Value: "1"},
+	}); err != nil {
+		stopCtx, cancel := context.WithTimeout(context.Background(), 2*soapTimeout)
+		stopped, stopErr := s.stopIfOwnedLocked(stopCtx)
+		cancel()
+		s.mu.Lock()
+		if stopped {
+			s.ownsPlayback = false
+			s.ownedURI = ""
+		}
+		s.state = streaming.State{PlayerState: "IDLE", IdleReason: "ERROR", UpdatedAt: time.Now()}
+		state := s.state
+		s.mu.Unlock()
+		s.emit(streaming.Event{Type: streaming.EventStatus, State: state})
+		return errors.Join(fmt.Errorf("AVTransport Play: %w", err), wrapSOAPError("cleanup Stop", stopErr))
+	}
+	s.emit(streaming.Event{Type: streaming.EventStatus, State: s.Snapshot(time.Now())})
+	return nil
+}
+
+func (s *Session) Play(ctx context.Context) error {
+	return s.transportAction(ctx, "Play", streaming.State{PlayerState: "BUFFERING"})
+}
+
+func (s *Session) Pause(ctx context.Context) error {
+	return s.transportAction(ctx, "Pause", streaming.State{PlayerState: "PAUSED"})
+}
+
+func (s *Session) Stop(ctx context.Context) error {
+	return s.transportAction(ctx, "Stop", streaming.State{PlayerState: "IDLE", IdleReason: "CANCELLED"})
+}
+
+func (s *Session) transportAction(ctx context.Context, action string, state streaming.State) error {
+	if err := s.ensureOpen(); err != nil {
+		return err
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, action, []soapArgument{{Name: "InstanceID", Value: "0"}}); err != nil {
+		return fmt.Errorf("AVTransport %s: %w", action, err)
+	}
+	s.mu.Lock()
+	state.Duration = s.state.Duration
+	state.Position = s.state.Position
+	state.UpdatedAt = time.Now()
+	s.state = state
+	if action == "Stop" {
+		s.ownsPlayback = false
+		s.ownedURI = ""
+	}
+	s.mu.Unlock()
+	s.emit(streaming.Event{Type: streaming.EventStatus, State: s.Snapshot(time.Now())})
+	return nil
+}
+
+func (s *Session) Seek(ctx context.Context, position time.Duration) error {
+	if err := s.ensureOpen(); err != nil {
+		return err
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if position < 0 {
+		position = 0
+	}
+	target := formatUPnPTime(position)
+	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Seek", []soapArgument{
+		{Name: "InstanceID", Value: "0"},
+		{Name: "Unit", Value: "REL_TIME"},
+		{Name: "Target", Value: target},
+	}); err != nil {
+		return fmt.Errorf("AVTransport Seek: %w", err)
+	}
+	s.mu.Lock()
+	s.state.Position = position
+	s.state.UpdatedAt = time.Now()
+	state := s.state
+	s.mu.Unlock()
+	s.emit(streaming.Event{Type: streaming.EventStatus, State: state})
+	return nil
+}
+
+func (s *Session) Status(ctx context.Context) (streaming.State, error) {
+	if err := s.ensureOpen(); err != nil {
+		return streaming.State{}, err
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return streaming.State{}, err
+	}
+	transport, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetTransportInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
+	if err != nil {
+		return streaming.State{}, fmt.Errorf("AVTransport GetTransportInfo: %w", err)
+	}
+	position, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetPositionInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
+	if err != nil {
+		return streaming.State{}, fmt.Errorf("AVTransport GetPositionInfo: %w", err)
+	}
+	mediaInfo, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetMediaInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
+	if err != nil {
+		return streaming.State{}, fmt.Errorf("AVTransport GetMediaInfo: %w", err)
+	}
+	state := streaming.State{
+		PlayerState: mapTransportState(transport["CurrentTransportState"]),
+		Position:    parseUPnPTime(position["RelTime"]),
+		Duration:    parseUPnPTime(position["TrackDuration"]),
+		UpdatedAt:   time.Now(),
+	}
+	s.mu.Lock()
+	if state.Duration <= 0 {
+		state.Duration = parseUPnPTime(mediaInfo["MediaDuration"])
+		if state.Duration <= 0 {
+			state.Duration = s.state.Duration
+		}
+	}
+	if state.Position == 0 && state.PlayerState == "PLAYING" && s.state.Position > 0 {
+		state.Position = s.state.Position
+	}
+	if state.PlayerState == "IDLE" {
+		state.IdleReason = "CANCELLED"
+	}
+	if s.ownedURI != "" {
+		s.ownsPlayback = mediaInfo["CurrentURI"] == s.ownedURI
+		if !s.ownsPlayback {
+			s.ownedURI = ""
+		}
+	}
+	s.state = state
+	s.lastDisconnected = false
+	s.mu.Unlock()
+	return state, nil
+}
+
+func (s *Session) Snapshot(now time.Time) streaming.State {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	state := s.state
+	if state.PlayerState == "PLAYING" && !state.UpdatedAt.IsZero() {
+		state.Position += now.Sub(state.UpdatedAt)
+		if state.Duration > 0 && state.Position > state.Duration {
+			state.Position = state.Duration
+		}
+	}
+	return state
+}
+
+// OwnsPlayback is consumed by the TUI's stop-if-owned policy.
+func (s *Session) OwnsPlayback() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ownsPlayback
+}
+
+// StopIfOwned rechecks the receiver's CurrentURI immediately before stopping,
+// so teardown declines to stop a URI already observed to be external. UPnP
+// exposes the recheck and Stop as separate actions, so another controller can
+// still change the URI between them.
+func (s *Session) StopIfOwned(ctx context.Context) (bool, error) {
+	if err := s.ensureOpen(); err != nil {
+		return false, err
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	stopped, err := s.stopIfOwnedLocked(ctx)
+	if err != nil || !stopped {
+		return stopped, err
+	}
+	s.mu.Lock()
+	s.ownedURI = ""
+	s.ownsPlayback = false
+	s.state = streaming.State{PlayerState: "IDLE", IdleReason: "CANCELLED", UpdatedAt: time.Now()}
+	state := s.state
+	s.mu.Unlock()
+	s.emit(streaming.Event{Type: streaming.EventStatus, State: state})
+	return true, nil
+}
+
+// stopIfOwnedLocked revalidates CurrentURI immediately before Stop. The caller
+// holds opMu to exclude this session's own operations; UPnP has no atomic
+// compare-and-Stop, so an independent controller can still race in the gap.
+func (s *Session) stopIfOwnedLocked(ctx context.Context) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	s.mu.Lock()
+	ownedURI, owns := s.ownedURI, s.ownsPlayback
+	s.mu.Unlock()
+	if !owns || ownedURI == "" {
+		return false, nil
+	}
+	mediaInfo, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetMediaInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
+	if err != nil {
+		return false, fmt.Errorf("AVTransport GetMediaInfo before Stop: %w", err)
+	}
+	if mediaInfo["CurrentURI"] != ownedURI {
+		s.mu.Lock()
+		if s.ownedURI == ownedURI {
+			s.ownedURI = ""
+			s.ownsPlayback = false
+		}
+		s.mu.Unlock()
+		return false, nil
+	}
+	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Stop", []soapArgument{{Name: "InstanceID", Value: "0"}}); err != nil {
+		return false, fmt.Errorf("AVTransport Stop: %w", err)
+	}
+	return true, nil
+}
+
+// SetDuration records a known probe duration without requiring renderer data.
+func (s *Session) SetDuration(duration time.Duration) {
+	if duration <= 0 {
+		return
+	}
+	s.mu.Lock()
+	s.state.Duration = duration
+	s.mu.Unlock()
+}
+
+// Close cancels polling and releases local resources. It never sends Stop;
+// callers decide whether their owned playback should be stopped first.
+func (s *Session) Close() error {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	s.closed = true
+	s.mu.Unlock()
+	s.cancel()
+	<-s.done
+	return nil
+}
+
+func (s *Session) ensureOpen() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return errors.New("DLNA session closed")
+	}
+	return nil
+}
+
+func (s *Session) pollLoop() {
+	defer close(s.done)
+	ticker := time.NewTicker(s.pollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-s.ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		ctx, cancel := context.WithTimeout(s.ctx, soapTimeout*3)
+		_, err := s.Status(ctx)
+		cancel()
+		if err != nil {
+			s.mu.Lock()
+			if !s.lastDisconnected && !s.closed {
+				s.lastDisconnected = true
+				s.state.PlayerState = "IDLE"
+				s.state.IdleReason = "ERROR"
+				s.state.UpdatedAt = time.Now()
+				state := s.state
+				s.mu.Unlock()
+				s.emit(streaming.Event{Type: streaming.EventDisconnected, State: state, Err: err})
+			} else {
+				s.mu.Unlock()
+			}
+			continue
+		}
+		s.emit(streaming.Event{Type: streaming.EventStatus, State: s.Snapshot(time.Now())})
+	}
+}
+
+func (s *Session) emit(event streaming.Event) {
+	select {
+	case s.events <- event:
+		return
+	default:
+	}
+	if event.Type == streaming.EventStatus {
+		return
+	}
+	select {
+	case <-s.events:
+	default:
+	}
+	select {
+	case s.events <- event:
+	default:
+	}
+}
+
+func (s *Session) soap(ctx context.Context, endpoint, serviceType, action string, args []soapArgument) (map[string]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	body, err := marshalSOAP(serviceType, action, args)
+	if err != nil {
+		return nil, err
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(string(body)))
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Content-Type", `text/xml; charset="utf-8"`)
+	request.Header.Set("SOAPACTION", `"`+serviceType+"#"+action+`"`)
+	response, err := s.client.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	data, readErr := io.ReadAll(io.LimitReader(response.Body, soapBodyLimit+1))
+	_ = response.Body.Close()
+	if readErr != nil {
+		return nil, readErr
+	}
+	if len(data) > soapBodyLimit {
+		return nil, errors.New("SOAP response exceeds size limit")
+	}
+	values, fault, parseErr := parseSOAPResponse(data)
+	if parseErr != nil {
+		return nil, parseErr
+	}
+	if fault != nil {
+		description := fault.Detail.UPnPError.Description
+		if description == "" {
+			description = fault.FaultString
+		}
+		if description == "" {
+			description = "UPnP SOAP fault"
+		}
+		return nil, errors.New(description)
+	}
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return nil, fmt.Errorf("SOAP HTTP status %d", response.StatusCode)
+	}
+	return values, nil
+}
+
+func marshalSOAP(serviceType, action string, args []soapArgument) ([]byte, error) {
+	var body strings.Builder
+	body.WriteString(xml.Header)
+	body.WriteString(`<s:Envelope xmlns:s="` + soapNamespace + `" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:` + action + ` xmlns:u="` + serviceType + `">`)
+	for _, arg := range args {
+		body.WriteByte('<')
+		body.WriteString(arg.Name)
+		body.WriteByte('>')
+		if err := xml.EscapeText(&body, []byte(arg.Value)); err != nil {
+			return nil, err
+		}
+		body.WriteString(`</` + arg.Name + `>`)
+	}
+	body.WriteString(`</u:` + action + `></s:Body></s:Envelope>`)
+	return []byte(body.String()), nil
+}
+
+func parseSOAPResponse(data []byte) (map[string]string, *soapFault, error) {
+	decoder := xml.NewDecoder(strings.NewReader(string(data)))
+	values := make(map[string]string)
+	for {
+		token, err := decoder.Token()
+		if err == io.EOF {
+			return values, nil, nil
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("decode SOAP response: %w", err)
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		if start.Name.Local == "Fault" {
+			var fault soapFault
+			if err := decoder.DecodeElement(&fault, &start); err != nil {
+				return nil, nil, fmt.Errorf("decode SOAP fault: %w", err)
+			}
+			return nil, &fault, nil
+		}
+		if start.Name.Local == "Envelope" || start.Name.Local == "Body" || strings.HasSuffix(start.Name.Local, "Response") {
+			continue
+		}
+		var value string
+		if err := decoder.DecodeElement(&value, &start); err != nil {
+			return nil, nil, fmt.Errorf("decode SOAP field %s: %w", start.Name.Local, err)
+		}
+		values[start.Name.Local] = strings.TrimSpace(value)
+	}
+}
+
+func parseSinkProtocolInfo(raw string) []string {
+	var out []string
+	for _, entry := range strings.Split(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		parts := strings.SplitN(entry, ":", 4)
+		if len(parts) == 4 && strings.EqualFold(parts[0], "http-get") {
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+func supportedMIMETypes(protocolInfo []string) []string {
+	seen := make(map[string]bool)
+	var out []string
+	for _, entry := range protocolInfo {
+		parts := strings.SplitN(entry, ":", 4)
+		mimeType := normalizeMIME(parts[2])
+		if mimeType == "*" {
+			mimeType = "*/*"
+		}
+		if mimeType != "" && !seen[mimeType] {
+			seen[mimeType] = true
+			out = append(out, mimeType)
+		}
+	}
+	return out
+}
+
+func normalizeMIME(raw string) string {
+	return strings.ToLower(strings.TrimSpace(strings.SplitN(raw, ";", 2)[0]))
+}
+
+func validateMediaURL(raw string) error {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+		return errors.New("DLNA media URL must be an absolute HTTP(S) URL without user information")
+	}
+	return nil
+}
+
+func buildDIDL(media streaming.Media, protocolInfo string) string {
+	title := strings.TrimSpace(media.Title)
+	if title == "" {
+		title = "Media"
+	}
+	class := "object.item.videoItem"
+	if strings.HasPrefix(normalizeMIME(media.MIME), "audio/") {
+		class = "object.item.audioItem.musicTrack"
+	} else if strings.HasPrefix(normalizeMIME(media.MIME), "image/") {
+		class = "object.item.imageItem.photo"
+	}
+	var out strings.Builder
+	out.WriteString(`<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/"><item id="0" parentID="-1" restricted="1"><dc:title>`)
+	writeXMLEscaped(&out, title)
+	out.WriteString(`</dc:title><upnp:class>` + class + `</upnp:class><res protocolInfo="`)
+	writeXMLEscaped(&out, protocolInfo)
+	out.WriteByte('"')
+	if media.Size > 0 {
+		out.WriteString(` size="` + strconv.FormatInt(media.Size, 10) + `"`)
+	}
+	if media.Duration > 0 {
+		out.WriteString(` duration="` + formatUPnPTime(media.Duration) + `"`)
+	}
+	if media.Bitrate > 0 {
+		out.WriteString(` bitrate="` + strconv.FormatInt(media.Bitrate, 10) + `"`)
+	}
+	if media.Width > 0 && media.Height > 0 {
+		out.WriteString(` resolution="` + strconv.Itoa(media.Width) + "x" + strconv.Itoa(media.Height) + `"`)
+	}
+	out.WriteByte('>')
+	writeXMLEscaped(&out, media.URL)
+	out.WriteString(`</res></item></DIDL-Lite>`)
+	return out.String()
+}
+
+func writeXMLEscaped(out *strings.Builder, value string) {
+	_ = xml.EscapeText(out, []byte(value))
+}
+
+func formatUPnPTime(duration time.Duration) string {
+	if duration < 0 {
+		duration = 0
+	}
+	totalMillis := duration.Milliseconds()
+	hours := totalMillis / 3_600_000
+	minutes := totalMillis / 60_000 % 60
+	seconds := totalMillis / 1_000 % 60
+	millis := totalMillis % 1_000
+	return fmt.Sprintf("%02d:%02d:%02d.%03d", hours, minutes, seconds, millis)
+}
+
+func parseUPnPTime(raw string) time.Duration {
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) != 3 {
+		return 0
+	}
+	hours, err := strconv.ParseFloat(parts[0], 64)
+	if err != nil {
+		return 0
+	}
+	minutes, err := strconv.ParseFloat(parts[1], 64)
+	if err != nil {
+		return 0
+	}
+	seconds, err := strconv.ParseFloat(parts[2], 64)
+	if err != nil {
+		return 0
+	}
+	return time.Duration((hours*3600 + minutes*60 + seconds) * float64(time.Second))
+}
+
+func mapTransportState(raw string) string {
+	switch strings.ToUpper(strings.TrimSpace(raw)) {
+	case "PLAYING":
+		return "PLAYING"
+	case "PAUSED_PLAYBACK", "PAUSED_RECORDING":
+		return "PAUSED"
+	case "TRANSITIONING":
+		return "BUFFERING"
+	case "STOPPED", "NO_MEDIA_PRESENT", "RECORDING", "UNKNOWN":
+		return "IDLE"
+	default:
+		return strings.ToUpper(strings.TrimSpace(raw))
+	}
+}
+
+func wrapSOAPError(action string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%s: %w", action, err)
+}
