@@ -95,12 +95,14 @@ jobs:
             "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt" | sort -Vu \
             | tee "$RUNNER_TEMP/castui-evidence/compatible-tv-images.txt" || true
 
-          IMAGE=$(grep -oE 'system-images;android-[0-9]+(\.[0-9]+)?;(android-tv|google-tv);x86_64' \
+          IMAGE=$(grep -oE 'system-images;android-[0-9]+(\.[0-9]+)?;android-tv;x86_64' \
             "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt" | sort -Vu | tail -n 1 || true)
           if [ -z "$IMAGE" ]; then
             echo 'No official Android TV x86_64 SDK image was listed by sdkmanager.' | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
             exit 1
           fi
+          ALT_IMAGE=$(grep -Fx 'system-images;android-36;google-tv;x86_64' \
+            "$RUNNER_TEMP/castui-evidence/sdkmanager-list.txt" | head -n 1 || true)
           PROFILE=$(awk '
             /^id:/ {
               id=$0
@@ -119,17 +121,22 @@ jobs:
             echo 'No Android TV or Google TV hardware profile was listed by avdmanager.' | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
             exit 1
           fi
-          printf 'IMAGE=%s\nPROFILE=%s\n' "$IMAGE" "$PROFILE" | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
+          printf 'IMAGE=%s\nPROFILE=%s\nALT_IMAGE=%s\n' "$IMAGE" "$PROFILE" "$ALT_IMAGE" \
+            | tee "$RUNNER_TEMP/castui-evidence/selection.txt"
           echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
           echo "profile=$PROFILE" >> "$GITHUB_OUTPUT"
+          echo "alt_image=$ALT_IMAGE" >> "$GITHUB_OUTPUT"
 
       - name: Install selected emulator image
         env:
           IMAGE: ${{ steps.inventory.outputs.image }}
+          ALT_IMAGE: ${{ steps.inventory.outputs.alt_image }}
         run: |
           set -euo pipefail
           SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install platform-tools emulator "$IMAGE"
+          packages=(platform-tools emulator "$IMAGE")
+          if [ -n "$ALT_IMAGE" ]; then packages+=("$ALT_IMAGE"); fi
+          "$SDK/cmdline-tools/latest/bin/sdkmanager" --install "${packages[@]}"
           echo "$SDK/platform-tools" >> "$GITHUB_PATH"
           echo "$SDK/emulator" >> "$GITHUB_PATH"
           "$SDK/emulator/emulator" -version | tee "$RUNNER_TEMP/castui-evidence/emulator-version.txt"
@@ -224,6 +231,56 @@ jobs:
           set -o pipefail
           go test ./internal/cast -run '^TestAndroidTVAVDReceiverPlayback$' -count=1 -v \
             2>&1 | tee "$RUNNER_TEMP/castui-evidence/cast-receiver-test.txt"
+
+      - name: Compare Google TV API 36 image when receiver is unavailable
+        if: always() && (steps.receiver.outputs.tcp8009 != 'true' || steps.castplayback.outcome != 'success')
+        env:
+          ALT_IMAGE: ${{ steps.inventory.outputs.alt_image }}
+          PROFILE: ${{ steps.inventory.outputs.profile }}
+        run: |
+          set -uo pipefail
+          evidence="$RUNNER_TEMP/castui-evidence"
+          if [ -z "$ALT_IMAGE" ]; then
+            echo 'Google TV API 36 x86_64 alternative: NOT AVAILABLE in sdkmanager inventory' \
+              | tee "$evidence/google-tv-comparison.txt"
+            exit 0
+          fi
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          export ANDROID_HOME="$SDK"
+          export AVD_NAME=castui-google-tv-api36
+          printf 'no\n' | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
+            --name "$AVD_NAME" --package "$ALT_IMAGE" --device "$PROFILE" --force \
+            > "$evidence/google-tv-avd-create.txt" 2>&1
+          create_status=$?
+          echo "image=$ALT_IMAGE create_exit=$create_status" | tee "$evidence/google-tv-comparison.txt"
+          if [ "$create_status" -ne 0 ]; then exit 0; fi
+          nohup "$SDK/emulator/emulator" -avd "$AVD_NAME" -port 5556 -no-window -no-audio \
+            -no-boot-anim -no-snapshot -wipe-data -accel on -gpu swiftshader_indirect \
+            > "$evidence/google-tv-emulator.log" 2>&1 &
+          timeout 120 adb -s emulator-5556 wait-for-device > "$evidence/google-tv-adb-wait.txt" 2>&1
+          adb_status=$?
+          booted=0
+          if [ "$adb_status" -eq 0 ]; then
+            for _ in $(seq 1 90); do
+              if [ "$(timeout 10 adb -s emulator-5556 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
+                booted=1
+                break
+              fi
+              sleep 5
+            done
+          fi
+          echo "adb_wait_exit=$adb_status boot_completed=$booted" | tee -a "$evidence/google-tv-comparison.txt"
+          if [ "$booted" -eq 1 ]; then
+            adb -s emulator-5556 shell getprop ro.build.characteristics | tee "$evidence/google-tv-build-characteristics.txt"
+            adb -s emulator-5556 shell pm list features | tee "$evidence/google-tv-features.txt"
+            adb -s emulator-5556 shell pm list packages -f | tee "$evidence/google-tv-packages.txt"
+            adb -s emulator-5556 shell service list | tee "$evidence/google-tv-services.txt"
+            adb -s emulator-5556 shell toybox nc -z -w 3 127.0.0.1 8009 > "$evidence/google-tv-tcp-8009.txt" 2>&1
+            echo "guest_tcp8009_exit=$?" | tee -a "$evidence/google-tv-comparison.txt"
+            adb -s emulator-5556 emu kill >/dev/null 2>&1 || true
+          else
+            echo 'Google TV image did not boot; receiver comparison NOT TESTED' | tee -a "$evidence/google-tv-comparison.txt"
+          fi
 
       - name: Report and enforce receiver qualification gates
         if: always()
