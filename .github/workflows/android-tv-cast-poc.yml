@@ -161,7 +161,7 @@ jobs:
           nohup "$SDK/emulator/emulator" -avd "$AVD_NAME" -no-window -no-audio \
             -no-boot-anim -no-snapshot -wipe-data -accel on \
             -gpu swiftshader_indirect > "$RUNNER_TEMP/castui-evidence/emulator.log" 2>&1 &
-          timeout 90 adb wait-for-device
+          timeout 150 adb wait-for-device
           booted=0
           for _ in $(seq 1 180); do
             if [ "$(timeout 15 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = 1 ]; then
@@ -193,6 +193,8 @@ jobs:
           adb shell pm list packages -f | tee "$evidence/packages.txt"
           adb shell service list | tee "$evidence/services.txt"
           adb shell dumpsys package com.google.android.gms > "$evidence/google-play-services.txt" 2>&1 || true
+          adb shell dumpsys package com.google.android.apps.mediashell > "$evidence/android-media-shell.txt" 2>&1 || true
+          adb shell ps -A | grep -Ei 'cast|mediashell' > "$evidence/cast-processes.txt" || true
           adb shell toybox nc -z -w 3 127.0.0.1 8009 > "$evidence/guest-tcp-8009.txt" 2>&1
           guest_port=$?
           adb forward tcp:18009 tcp:8009 | tee "$evidence/adb-forward.txt"
@@ -281,6 +283,10 @@ jobs:
             adb -s emulator-5556 shell pm list features | tee "$evidence/google-tv-features.txt"
             adb -s emulator-5556 shell pm list packages -f | tee "$evidence/google-tv-packages.txt"
             adb -s emulator-5556 shell service list | tee "$evidence/google-tv-services.txt"
+            adb -s emulator-5556 shell dumpsys package com.google.android.apps.mediashell \
+              > "$evidence/google-tv-android-media-shell.txt" 2>&1 || true
+            adb -s emulator-5556 shell ps -A | grep -Ei 'cast|mediashell' \
+              > "$evidence/google-tv-cast-processes.txt" || true
             adb -s emulator-5556 exec-out screencap -p > "$evidence/google-tv-screenshot.png"
             adb -s emulator-5556 shell toybox nc -z -w 3 127.0.0.1 8009 > "$evidence/google-tv-tcp-8009.txt" 2>&1
             echo "guest_tcp8009_exit=$?" | tee -a "$evidence/google-tv-comparison.txt"

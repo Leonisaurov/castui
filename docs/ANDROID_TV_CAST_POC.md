@@ -66,32 +66,142 @@ logs. Emulation or mocks alone cannot establish physical-device compatibility.
 
 ## Hosted-runner evidence
 
-The branch-scoped push at `ce477b6cee644e66730470db92b7a4ce05c66abf`
-created run [52824668829](https://github.com/Leonisaurov/castui/actions/runs/52824668829),
-which GitHub rejected before creating a job. Local `actionlint` identified and
-fixed the invalid job-level `runner.temp` expression in the next commit.
+The branch-scoped workflow now has independent `android-tv` and `go-tests`
+jobs. The Android gate requires a selected `android-tv` or `google-tv`
+x86_64 SDK image, successful ADB boot, and the guest features
+`android.hardware.type.television`, `android.software.leanback`, and
+`android.software.leanback_only`. `ro.build.characteristics` is recorded as
+diagnostic evidence and does not qualify or disqualify a TV image. The receiver
+probes capture package/service inventories, guest TCP 8009, the ADB-forwarded
+host port, and CastUI mDNS discovery. If TCP 8009 is open, the opt-in real test
+is enabled with `CAST_AVD_ENDPOINT` and attempts Cast v2 session setup,
+`CC1AD845` launch, synthetic WAV playback, pause/resume, seek, and stop. Receiver
+probe failures fail the qualification job; the independent Go job still runs.
 
-The corrected workflow was tested at
-`62f671a3fde19ffbe4ee8c0d3160a1a682cf454e` in run
-[52824879684](https://github.com/Leonisaurov/castui/actions/runs/52824879684).
-GitHub created job `android-tv` but did not start a runner. Its annotation was:
-“The job was not started because recent account payments have failed or your
-spending limit needs to be increased. Please check the 'Billing & plans'
-section in your settings.” The job ended in 3 seconds; it has no job logs and
-no uploaded artifact. This is an account billing/spending-limit blocker, not an
-Android SDK, KVM, image, boot, or Cast receiver result.
+The existing `actions/checkout`, `actions/setup-go`, `actions/setup-java`, and
+`actions/upload-artifact` references remain pinned to full commit SHAs.
 
-After fixing AVD profile ID parsing, the current workflow revision
-`98168f00dab6abfc8018cd135f36212d93401bb2` was also pushed and triggered run
-[52825044284](https://github.com/Leonisaurov/castui/actions/runs/52825044284).
-GitHub again did not start its runner for the same billing/spending-limit
-reason; it ended in 3 seconds without logs or artifacts. The latest workflow
-revision therefore has not yet executed on a runner.
+### Run 52844673133
 
-Consequently there is no tested or pinned image/profile, KVM evidence, boot time,
-receiver package/service inventory, discovery result, TCP 8009 result, Cast
-session result, media result, or Go test result from GitHub Actions. The local
-`actionlint` check passed after the workflow fix. The real hosted-runner
-feasibility result remains pending a rerun after GitHub permits runner
-allocation. The push trigger is limited to this feature branch and relevant
-workflow/test files; no changes were made to `main` or repository settings.
+[GitHub Actions run 52844673133](https://github.com/Leonisaurov/castui/actions/runs/52844673133)
+used `system-images;android-36;google-tv;x86_64` and profile `tv_1080p`.
+KVM version 12 was installed and usable. AVD creation succeeded, but ADB did
+not attach within 90 seconds. Receiver tests were skipped and the workflow
+uploaded diagnostics. The independent Go job executed and found the two known
+TUI failures documented below.
+
+### Run 52845533227
+
+[GitHub Actions run 52845533227](https://github.com/Leonisaurov/castui/actions/runs/52845533227)
+selected `system-images;android-36;android-tv;x86_64`. KVM version 12 was
+usable, but ADB again did not attach within 90 seconds. Its Google TV image
+comparison was initially not attempted because the inventory parser did not
+extract that package ID. Receiver checks were skipped.
+
+### Run 52846336037
+
+[GitHub Actions run 52846336037](https://github.com/Leonisaurov/castui/actions/runs/52846336037)
+selected `system-images;android-36;android-tv;x86_64`, profile `tv_1080p`, and
+booted in 46 seconds with KVM version 12. The actual guest reported:
+
+```bash
+$ adb shell getprop ro.build.characteristics
+emulator
+
+$ adb shell pm list features
+feature:android.hardware.type.television
+feature:android.software.leanback
+feature:android.software.leanback_only
+```
+
+The strict TV image and feature gate passed despite the diagnostic
+`ro.build.characteristics` value `emulator`. The API 36 Google TV alternative
+`system-images;android-36;google-tv;x86_64` also installed and booted in the
+focused comparison. The receiver inspection reached the guest TCP probe, which
+returned a nonzero status; the step then stopped because GitHub's Bash
+implicitly enables `errexit`. Host forwarding, CastUI mDNS discovery, Cast v2,
+and media playback were not reached in this attempt.
+
+### Run 52847170365
+
+[GitHub Actions run 52847170365](https://github.com/Leonisaurov/castui/actions/runs/52847170365)
+again hit the intermittent 90-second ADB attach timeout on the Android TV
+primary. Its Google TV API 36 comparison completed successfully: the image
+installed, the AVD booted, and the actual guest TCP 8009 probe returned exit
+status 1. The guest advertises the Cast receiver feature and contains both
+Google Play services and Android Media Shell, but no process was listening on
+TCP 8009. Because the primary AVD did not boot, mDNS discovery and the Cast
+v2/playback test were not run in this attempt. The uploaded artifact includes
+the Google TV screenshot and package/service inventories.
+
+The relevant real guest output was:
+
+```bash
+$ adb -s emulator-5556 shell pm list features
+feature:android.hardware.type.television
+feature:android.software.leanback
+feature:android.software.leanback_only
+feature:com.google.android.software.cast_receiver
+
+$ adb -s emulator-5556 shell pm list packages -f
+package:/product/priv-app/PrebuiltGmsCorePano/PrebuiltGmsCorePano.apk=com.google.android.gms
+package:/product/priv-app/AndroidMediaShell/AndroidMediaShell.apk=com.google.android.apps.mediashell
+
+$ adb -s emulator-5556 shell toybox nc -z -w 3 127.0.0.1 8009
+exit status: 1
+```
+
+The API 36 Android TV AVD is therefore proven bootable and TV-qualified, and
+the API 36 Google TV AVD is also proven bootable and TV-qualified. The Google
+TV image declares a Cast receiver feature and contains the Cast-related Google
+packages, but the actual receiver endpoint is unavailable on TCP 8009. The
+Android TV image's guest TCP probe also returned nonzero. No positive Cast
+handshake, Default Media Receiver launch, or playback result has been observed.
+The next workflow revision makes all receiver probes run independently of
+shell `errexit`, captures receiver package/process diagnostics and emulator
+screenshots, and allows 150 seconds for the intermittent primary ADB attach.
+
+### Go test results
+
+The independent hosted command was `go test ./...`. Both the Cast unit package
+and other listed packages passed; the full command failed only in `internal/tui`
+with the previously known unrelated cases:
+
+```bash
+$ go test ./...
+--- FAIL: TestTabBarNeverOverflows
+    multitab_test.go:441: n=10 active=5 width=20: no truncation marker: "6 HabitaciónTest ●"
+--- FAIL: TestMainSeekGeometryWithinFrame
+    redesign_test.go:458: size 40x16 ascii=false: line too wide (45): "castui  Cast · CastTestReceiverA  ● conectado"
+FAIL	github.com/leonisauro/castui/internal/tui
+```
+
+These two failures are recorded and were not modified. The receiver test is
+opt-in in ordinary Go test runs; on hosted runs it is enabled only when the
+receiver endpoint is qualified. In runs without an open TCP 8009 endpoint, the
+Cast v2/launch/playback test is explicitly `NOT TESTED`.
+
+### Gate summary at run 52847170365
+
+| Gate | Result | Evidence |
+| --- | --- | --- |
+| Hosted KVM | PASS | KVM version 12 usable in each allocated runner |
+| API 36 Android TV image boot and TV features | PASS in run 52846336037; NOT TESTED in run 52847170365 | 46-second boot and required features in run 52846336037 |
+| API 36 Google TV image boot and TV features | PASS | Google TV comparison booted in runs 52846336037 and 52847170365 |
+| Android TV guest TCP 8009 | FAIL | Guest probe returned nonzero in run 52846336037 |
+| Google TV Cast feature and packages | PASS (present) | `com.google.android.software.cast_receiver`, `com.google.android.gms`, and `com.google.android.apps.mediashell` present in run 52847170365 |
+| Google TV guest TCP 8009 | FAIL | `adb -s emulator-5556 shell toybox nc -z -w 3 127.0.0.1 8009` returned exit status 1 in run 52847170365 |
+| Host-forwarded TCP 8009 | NOT TESTED | Earlier receiver probe stopped at guest TCP failure |
+| CastUI mDNS discovery | NOT TESTED | Earlier receiver probe stopped at guest TCP failure; later primary boot timed out |
+| Cast v2 handshake and `CC1AD845` launch | NOT TESTED | No qualified endpoint |
+| Media load/playback/pause/resume/seek/stop | NOT TESTED | No qualified endpoint |
+| `go test ./...` | FAIL | Only `TestTabBarNeverOverflows` and `TestMainSeekGeometryWithinFrame` failed |
+
+The receiver feature/package presence is not a functional receiver result: the
+TCP listener was absent, so handshake and media playback remain `NOT TESTED`.
+
+The branch remains isolated at `codex/android-tv-cast-poc`; no merge,
+release, or unrelated product/TUI change was made. The actions run artifacts
+retain SDK inventories, AVD and emulator logs, properties, features, package
+and service inventories, probe outputs, Go output, and screenshots where boot
+completed.
