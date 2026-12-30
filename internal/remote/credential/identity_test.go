@@ -6,15 +6,18 @@ import (
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
+	_ "embed"
 	"encoding/pem"
 	"errors"
 	"io"
 	"math/big"
-	"os"
 	"reflect"
 	"strings"
 	"testing"
 )
+
+//go:embed testdata/test-client-cert.pem
+var testClientCertPEM []byte
 
 type testSigner struct {
 	public *rsa.PublicKey
@@ -30,11 +33,7 @@ func (s *testSigner) Sign(_ io.Reader, _ []byte, _ crypto.SignerOpts) ([]byte, e
 
 func testIdentity(t *testing.T) ClientIdentity {
 	t.Helper()
-	data, err := os.ReadFile("testdata/test-client-cert.pem")
-	if err != nil {
-		t.Fatal(err)
-	}
-	block, _ := pem.Decode(data)
+	block, _ := pem.Decode(testClientCertPEM)
 	if block == nil || block.Type != "CERTIFICATE" {
 		t.Fatal("test certificate fixture is invalid")
 	}

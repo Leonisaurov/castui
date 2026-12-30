@@ -170,8 +170,7 @@ func TestPickerSelectionDoesNotStreamOrOpenRemote(t *testing.T) {
 	}
 	_ = update(t, m, key("esc")) // back to choose list
 
-	// Remote: opens the autonomous path (no connector registered -> the
-	// open fails honestly) and still creates no streaming tab.
+	// Remote: opens a dormant remote workspace without starting streaming.
 	for i, a := range m.deviceActionList {
 		if a.Kind == DeviceActionRemote {
 			m.deviceActionIdx = i
@@ -181,8 +180,8 @@ func TestPickerSelectionDoesNotStreamOrOpenRemote(t *testing.T) {
 	if m.deviceActionOpen {
 		t.Fatal("action step stayed open after choosing remote")
 	}
-	if len(m.tabs) != 0 {
-		t.Fatalf("remote choice created %d streaming tabs", len(m.tabs))
+	if len(m.tabs) != 1 || m.tab().session != nil || m.tab().workspace.mode != workspaceRemote {
+		t.Fatalf("remote choice workspace = tabs:%d session:%v mode:%v, want one dormant remote workspace", len(m.tabs), m.tab().session, m.tab().workspace.mode)
 	}
 	if m.remoteDeviceID != physID {
 		t.Fatalf("remote target = %q, want %q", m.remoteDeviceID, physID)

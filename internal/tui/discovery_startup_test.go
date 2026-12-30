@@ -185,7 +185,7 @@ func TestUnifiedDeviceShowsStreamingAndRemoteCapabilities(t *testing.T) {
 	if len(rows) != 2 || !strings.Contains(rows[0], "~") || !strings.Contains(rows[1], "~") {
 		t.Fatalf("unconfirmed same-address relationship was not marked in the picker: %v", rows)
 	}
-	if !strings.Contains(m.devicePickerDetail(streamEntry, 80), "identity unconfirmed") {
+	if !strings.Contains(m.devicePickerDetail(streamEntry, 80), "identidad no confirmada") {
 		t.Fatal("unconfirmed same-address relationship was not disclosed in device details")
 	}
 }

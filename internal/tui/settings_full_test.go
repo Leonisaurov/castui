@@ -15,8 +15,8 @@ func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
 	m, _ := newTestModel(t)
 
 	update(t, m, key("C"))
-	if !m.fullSettingsOpen || m.settingsOpen {
-		t.Fatalf("C must open the full settings screen only: full=%v align=%v", m.fullSettingsOpen, m.settingsOpen)
+	if m.tab().workspace.mode != workspaceSettings || m.settingsOpen {
+		t.Fatalf("C must open the Settings workspace only: mode=%v align=%v", m.tab().workspace.mode, m.settingsOpen)
 	}
 	v := m.View()
 	for _, want := range []string{"ajustes", "Apariencia", "Teclas", "Dispositivos", "Alineación", "state.json"} {
@@ -25,8 +25,8 @@ func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
 		}
 	}
 	update(t, m, key("esc"))
-	if m.fullSettingsOpen {
-		t.Fatal("esc did not close full settings")
+	if m.tab().workspace.mode != workspaceCast {
+		t.Fatal("esc did not return from Settings to Cast")
 	}
 
 	update(t, m, key("o"))
@@ -43,17 +43,17 @@ func TestRegisteredDeviceStatusKeepsUnavailableStateUnknown(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.fullSettingsTab = fullTabDevices
 	m.cfgDevices = []config.RegisteredDevice{{ID: "cast:saved", DisplayName: "Saved TV"}}
-	if got := strings.Join(m.fullSettingsRows(80), "\n"); !strings.Contains(got, "no visto; disponibilidad desconocida") {
+	if got := strings.Join(m.fullSettingsRows(120), "\n"); !strings.Contains(got, "no visto; disponibilidad desconocida") {
 		t.Fatalf("unseen saved device was not shown as unknown:\n%s", got)
 	}
 	m.scanning = true
-	if got := strings.Join(m.fullSettingsRows(80), "\n"); !strings.Contains(got, "comprobando") {
+	if got := strings.Join(m.fullSettingsRows(120), "\n"); !strings.Contains(got, "comprobando") {
 		t.Fatalf("saved device status did not indicate an active discovery:\n%s", got)
 	}
 	m.scanning = false
 	physical := device.PhysicalDevice{ID: "cast:saved"}
 	m.lastScanResults = []device.Device{{PhysicalDevice: &physical}}
-	if got := strings.Join(m.fullSettingsRows(80), "\n"); !strings.Contains(got, "visto en esta sesión") {
+	if got := strings.Join(m.fullSettingsRows(120), "\n"); !strings.Contains(got, "visto en esta sesión") {
 		t.Fatalf("discovered saved device was not shown as seen:\n%s", got)
 	}
 }

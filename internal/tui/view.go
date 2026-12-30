@@ -239,7 +239,7 @@ func (m *Model) tabSeg(i, nameMax int) string {
 	if name == "" {
 		name = tb.dev.Host
 	}
-	return fmt.Sprintf("%d %s %s", i+1, name, tabIndicator(tb))
+	return fmt.Sprintf("%d %s %s", i+1, name, m.tabIndicator(tb))
 }
 
 // windowParts renders a contiguous run of tabs with … on hidden sides.
@@ -299,7 +299,7 @@ func (m *Model) tabBarView() string {
 	// Very narrow: a minimal active marker that always fits.
 	if width < 6 {
 		text := fmt.Sprintf("%d", m.active+1)
-		if ind := tabIndicator(m.tabs[m.active]); lipgloss.Width(text+" "+ind) <= width {
+		if ind := m.tabIndicator(m.tabs[m.active]); lipgloss.Width(text+" "+ind) <= width {
 			text += " " + ind
 		}
 		return activeTabStyle.Render(truncateWidth(text, width))
@@ -404,21 +404,32 @@ func truncateWidthMode(s string, width int, unicode bool) string {
 }
 
 func tabIndicator(tb *tab) string {
+	return tabIndicatorGlyphs(tb, glyphSet(false))
+}
+
+func (m *Model) tabIndicator(tb *tab) string {
+	return tabIndicatorGlyphs(tb, m.glyphs())
+}
+
+func tabIndicatorGlyphs(tb *tab, g glyphs) string {
 	switch {
 	case tb.connecting:
-		return "…"
+		return g.ellipsis
 	case tb.connErr != nil:
 		return "!"
 	case !tb.connected:
-		return "·"
+		return g.dot
 	}
 	switch tb.state.PlayerState {
 	case "PLAYING", "BUFFERING":
-		return "▶"
+		return g.play
 	case "PAUSED":
+		if g.pause == "||" {
+			return g.pause
+		}
 		return "⏸"
 	default:
-		return "●"
+		return g.ledOn
 	}
 }
 

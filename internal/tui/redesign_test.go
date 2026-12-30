@@ -298,9 +298,11 @@ func TestBrowserMouseSelectAndOpen(t *testing.T) {
 		t.Fatal("pelicula.mp4 not in view")
 	}
 	rowOnScreen := idx - m.browserOffset // visible row (0-based in list)
-	y := 5 + rowOnScreen
+	_ = m.View()                         // browser includes workspace chrome and may be aligned in-frame
+	x := m.alignOffX + 5
+	y := m.alignOffY + 5 + m.workspaceChromeLineCount(m.tab()) + rowOnScreen
 	// click once -> select only
-	runCmd(t, update(t, m, tea.MouseMsg{X: 5, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
 	if sess.has("Load") {
 		t.Fatalf("single click must not play: %v", sess.calls)
 	}
@@ -308,7 +310,7 @@ func TestBrowserMouseSelectAndOpen(t *testing.T) {
 		t.Fatalf("click selected %q", e.name)
 	}
 	// click again -> play
-	runCmd(t, update(t, m, tea.MouseMsg{X: 5, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
 	if !sess.has("Load:pelicula.mp4") {
 		t.Fatalf("double click did not play: %v", sess.calls)
 	}

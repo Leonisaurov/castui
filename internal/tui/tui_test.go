@@ -763,7 +763,7 @@ func TestViewPicker(t *testing.T) {
 	}})
 	m.width = 100
 	view := m.View()
-	if !strings.Contains(view, "> ◎") && strings.Contains(view, "CastTestReceiverA") || !strings.Contains(view, "CastTestReceiverB") {
+	if !strings.Contains(view, "> ▶? CastTestReceiverA") || !strings.Contains(view, "CastTestReceiverB") || !strings.Contains(view, "no visto; disponibilidad desconocida") {
 		t.Fatalf("picker view:\n%s", view)
 	}
 	if strings.Contains(view, "PLAYING") {

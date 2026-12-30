@@ -389,7 +389,7 @@ func TestTabBarWidthsAndActiveTab(t *testing.T) {
 	// Help stays coherent with the tab keys.
 	m.showHelp = true
 	help := m.View()
-	for _, want := range []string{"tab / shift+tab", "ctrl+w", "1..9", "mando físico (Cast y Roku)"} {
+	for _, want := range []string{"tab / shift+tab", "ctrl+w", "1..9", "control completo (sin remapeo de comandos)"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help missing %q", want)
 		}

@@ -341,18 +341,19 @@ type Model struct {
 	queueOpen bool
 	queueIdx  int
 
-	browserOpen        bool
-	browserMode        browseMode
-	browserDir         string
-	libraryRootPath    string
-	browserEntries     []browserEntry // unfiltered, sorted directory listing
-	browserList        []browserEntry // entries after search + kind filter
-	browserIdx         int            // index into browserView
-	browserOffset      int
-	browserErr         string
-	libraryRename      bool
-	libraryRenamePath  string
-	libraryRenameInput string
+	browserOpen          bool
+	browserMode          browseMode
+	browserDir           string
+	libraryRootPath      string
+	browserEntries       []browserEntry // unfiltered, sorted directory listing
+	browserList          []browserEntry // entries after search + kind filter
+	browserIdx           int            // index into browserView
+	browserOffset        int
+	browserErr           string
+	libraryRename        bool
+	libraryRenamePath    string
+	libraryRenameInput   string
+	libraryRenameReplace bool
 
 	browserPreviewGen     uint64
 	browserPreviewTabID   int
@@ -1256,7 +1257,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.source == "device" {
 			m.deviceScanning = false
-			if m.remoteTargetOpen {
+			if m.remoteTargetOpen && msg.err == nil {
 				m.remoteTargetsStart()
 			}
 		} else {
@@ -1367,6 +1368,19 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 		tb.state = ev.State
 		m.noteExternal(tb)
 		m.syncOwnership(tb)
+		if ev.State.PlayerState == "IDLE" && !tb.advancing {
+			stillOwned := false
+			if reporter, ok := tb.session.(OwnershipReporter); ok {
+				stillOwned = reporter.OwnsPlayback()
+			}
+			if !stillOwned {
+				tb.mediaURL = ""
+				tb.filePath = ""
+				m.clearArtwork(tb)
+				tb.probePath = ""
+				tb.probeInfo = probe.Info{}
+			}
+		}
 	case cast.EventFinished:
 		tb.state = ev.State
 		m.noteExternal(tb)

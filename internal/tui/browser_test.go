@@ -278,7 +278,7 @@ func TestBrowserKeepsCurrentPlaybackVisibleInHeader(t *testing.T) {
 	tb.mediaTitle = "Current Movie"
 	tb.state = cast.State{PlayerState: "PLAYING"}
 	m.browserOpen = true
-	view := m.browserViewNew()
+	view := m.View()
 	if !strings.Contains(view, "Cast") || !strings.Contains(view, "Files") || !strings.Contains(view, "Library") || !strings.Contains(view, "Current Movie") {
 		t.Fatalf("browser header lost mode or active playback context:\n%s", view)
 	}

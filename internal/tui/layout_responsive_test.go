@@ -84,8 +84,9 @@ func TestInlineRemoteStacksVerticallyOnNarrowerTerminal(t *testing.T) {
 		t.Fatalf("inline remote should be centered when it fits: originX=%d", l.originX)
 	}
 	lines := strings.Split(v, "\n")
-	if len(lines) < 4 || !strings.Contains(lines[2], "╭") || !strings.Contains(lines[3], "REPRODUCIENDO") {
-		t.Fatalf("player panel should start at line 2:\n%q", lines)
+	panelTop := m.workspaceChromeLineCount(m.tab()) + 1 // browser/title strip follows workspace chrome
+	if len(lines) <= panelTop+1 || !strings.Contains(lines[panelTop], "╭") || !strings.Contains(lines[panelTop+1], "REPRODUC") {
+		t.Fatalf("player panel should follow %d workspace chrome lines:\n%q", panelTop, lines)
 	}
 	y, x, ok := cellOf(l, "playpause")
 	if !ok {
@@ -103,7 +104,7 @@ func TestStackedPlayerIsCentered(t *testing.T) {
 	lines := strings.Split(stripANSI(m.View()), "\n")
 	found := false
 	for _, ln := range lines {
-		if !strings.Contains(ln, "REPRODUCIENDO") {
+		if !strings.Contains(ln, "REPRODUC") {
 			continue
 		}
 		found = true
@@ -126,7 +127,7 @@ func TestShortTerminalDropsRailAndCompactsFooter(t *testing.T) {
 	if strings.Contains(v, "SERVIDOR") || strings.Contains(v, "DISPOSITIVO") {
 		t.Fatalf("short terminal must drop the device rail:\n%s", v)
 	}
-	if !strings.Contains(v, "REPRODUCIENDO") {
+	if !strings.Contains(v, "REPRODUC") {
 		t.Fatalf("player missing on a short terminal:\n%s", v)
 	}
 	if !strings.Contains(v, "? ayuda") {
@@ -145,7 +146,7 @@ func TestStackedShortTerminalDropsRail(t *testing.T) {
 	if strings.Contains(v, "SERVIDOR") {
 		t.Fatalf("short stacked terminal must drop the rail:\n%s", v)
 	}
-	if !strings.Contains(v, "REPRODUCIENDO") {
+	if !strings.Contains(v, "REPRODUC") {
 		t.Fatalf("player missing on a short terminal:\n%s", v)
 	}
 	if n := strings.Count(v, "\n") + 1; n > 16 {
@@ -160,8 +161,10 @@ func TestBrowserUnsupportedMouseClickExplains(t *testing.T) {
 	m.browserList = []browserEntry{{name: "notas.txt", path: "/tmp/notas.txt", kind: kindUnsupported}}
 	m.browserIdx = 0
 	m.browserOffset = 0
+	_ = m.View() // establish the actual workspace chrome and frame alignment
 	// A press on the already-selected row is the double-click open action.
-	runCmd(t, update(t, m, tea.MouseMsg{X: 1, Y: 5, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	chromeLines := m.workspaceChromeLineCount(m.tab())
+	runCmd(t, update(t, m, tea.MouseMsg{X: m.alignOffX + 1, Y: m.alignOffY + 5 + chromeLines, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
 	if !strings.Contains(m.notice, "formato no soportado") {
 		t.Fatalf("unsupported mouse click gave no feedback: notice=%q", m.notice)
 	}

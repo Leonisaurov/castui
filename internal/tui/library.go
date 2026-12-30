@@ -89,6 +89,7 @@ func (m *Model) beginLibraryRename() {
 			m.libraryRename = true
 			m.libraryRenamePath = folder.Path
 			m.libraryRenameInput = folder.Name
+			m.libraryRenameReplace = true
 			return
 		}
 	}
@@ -100,6 +101,7 @@ func (m *Model) libraryRenameKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.libraryRename = false
 		m.libraryRenamePath = ""
 		m.libraryRenameInput = ""
+		m.libraryRenameReplace = false
 	case "enter":
 		name := strings.TrimSpace(m.libraryRenameInput)
 		st := config.State{LibraryFolders: append([]config.LibraryFolder(nil), m.cfgLibraryFolders...)}
@@ -115,14 +117,22 @@ func (m *Model) libraryRenameKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		m.libraryRename = false
 		m.libraryRenamePath = ""
 		m.libraryRenameInput = ""
+		m.libraryRenameReplace = false
 	case "backspace", "ctrl+h":
+		m.libraryRenameReplace = false
 		if m.libraryRenameInput != "" {
 			_, size := utf8.DecodeLastRuneInString(m.libraryRenameInput)
 			m.libraryRenameInput = m.libraryRenameInput[:len(m.libraryRenameInput)-size]
 		}
 	default:
-		if k.Type == tea.KeyRunes && utf8.RuneCountInString(m.libraryRenameInput)+len(k.Runes) <= 64 {
-			m.libraryRenameInput += string(k.Runes)
+		if k.Type == tea.KeyRunes {
+			if m.libraryRenameReplace {
+				m.libraryRenameInput = ""
+				m.libraryRenameReplace = false
+			}
+			if utf8.RuneCountInString(m.libraryRenameInput)+len(k.Runes) <= 64 {
+				m.libraryRenameInput += string(k.Runes)
+			}
 		}
 	}
 	return m, nil

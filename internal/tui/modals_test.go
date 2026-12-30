@@ -145,7 +145,16 @@ func TestDeviceSelectorOpensAndFocusesTabs(t *testing.T) {
 
 	// Re-opening the selector and choosing an already open device focuses it
 	// instead of duplicating it.
+	// A newly opened Cast workspace owns its empty browser modal. Close that
+	// modal before using the device-picker shortcut, as a user must do too.
+	if !m.browserOpen {
+		t.Fatal("new Cast workspace should open its browser")
+	}
+	update(t, m, key("esc"))
 	cmd = update(t, m, key("t"))
+	if cmd == nil || !m.deviceOpen {
+		t.Fatalf("reopening device selector did not start its scan: cmd=%v open=%v browser=%v", cmd != nil, m.deviceOpen, m.browserOpen)
+	}
 	cmd = update(t, m, cmd())
 	update(t, m, key("up"))                            // back to CastTestReceiverA (index 0)
 	update(t, m, key("enter"))                         // open the action step

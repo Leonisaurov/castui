@@ -12,6 +12,13 @@ runtime_root="$(cd -- "$1" && pwd)"
 arch="$2"
 runtime_cli="$runtime_root/termux-runtime/termux"
 
+# This public, synthetic certificate is embedded into test binaries only.
+# Check the source fixture before cross-compiling so Runtime failures cannot
+# be confused with a missing or altered qualification asset.
+fixture="$repo_root/internal/remote/credential/testdata/test-client-cert.pem"
+test -s "$fixture"
+printf '%s  %s\n' '9c423be4e3c580f2adaaadcc5b01f751c469691a02b6d9cc1fae2eb831a9e3f3' "$fixture" | sha256sum --check
+
 : "${TERMUX_RUNTIME_STORE:?Set an isolated TERMUX_RUNTIME_STORE under the hosted runner temp directory}"
 : "${TMPDIR:?Set TMPDIR under the hosted runner temp directory}"
 

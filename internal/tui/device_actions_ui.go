@@ -252,10 +252,6 @@ func (m *Model) deviceActionStream() (tea.Model, tea.Cmd) {
 	m.initializeNewTabContent(tb)
 	m.picker = false
 	m.errLine = ""
-	if m.opts.FilePath != "" {
-		tb.q.Add(m.localItem(m.opts.FilePath))
-		tb.autoplay = true
-	}
 	return m, m.connectCmd(tb)
 }
 
