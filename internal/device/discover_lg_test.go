@@ -102,6 +102,10 @@ const lgRendererDescription = `<?xml version="1.0"?>
         <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
         <controlURL>/control</controlURL>
       </service>
+      <service>
+        <serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType>
+        <controlURL>/connection-manager</controlURL>
+      </service>
     </serviceList>
   </device>
 </root>`

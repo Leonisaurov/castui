@@ -409,6 +409,7 @@ func TestLoadPlayTimeoutKeepsAcceptedURIBuffering(t *testing.T) {
 	var mu sync.Mutex
 	var actions []string
 	currentURI := ""
+	playRelease := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		action := strings.Trim(r.Header.Get("SOAPACTION"), `"`)
 		action = action[strings.LastIndex(action, "#")+1:]
@@ -434,7 +435,7 @@ func TestLoadPlayTimeoutKeepsAcceptedURIBuffering(t *testing.T) {
 			mu.Unlock()
 			writeSOAPResponse(w, action, "")
 		case "Play":
-			<-r.Context().Done()
+			<-playRelease
 		case "GetMediaInfo":
 			mu.Lock()
 			uri := currentURI
@@ -447,6 +448,7 @@ func TestLoadPlayTimeoutKeepsAcceptedURIBuffering(t *testing.T) {
 		}
 	}))
 	defer server.Close()
+	defer close(playRelease)
 
 	client := &http.Client{Timeout: 100 * time.Millisecond}
 	session, err := NewSession(context.Background(), SessionConfig{

@@ -773,3 +773,41 @@ platform credential backend; Android/Termux now has an explicit fail-closed
 build backend, as do other unsupported platforms. Hardware
 qualification and the terminal UI in a real terminal were not part of that
 recovery.
+
+## Phase XXII — browser preview qualification (2026-12-30)
+
+- Continued on `work/product-maturation-distribution` from the verified remote
+  checkpoint `fffab21d0a9bc2c6d1e3cbbbbf52b7ec531ade4e`. The next queued matrix
+  item was preview qualification; no feature or merge was taken from another
+  workstream.
+- Added deterministic TUI regressions for the optional-`ffmpeg`-absent video
+  fallback (including no playback-queue mutation) and preview rendering across
+  60, 99 and 120 terminal columns. The existing `termimage` fixture verifies
+  that video extraction invokes only local `file,pipe` input and emits one
+  bounded frame. Preview selection remains independent from playback.
+- Reproduced and fixed two unrelated test-fixture blockers discovered by the
+  full suite: LG/DLNA description fixtures now advertise the required
+  ConnectionManager service; the DLNA Play-timeout fixture has an explicit
+  cleanup release so `httptest.Server.Close` cannot wait forever. No
+  production behavior changed for either correction.
+- Environment: the PATH `go` executable was a desktop Go board game. Go
+  1.24.0 was downloaded into `/tmp`, verified against the published SHA-256,
+  and used without changing system files. Focused preview tests, `go vet
+  ./...`, `go build ./...`, and the complete `internal/device` and
+  `internal/dlna` package tests passed. The full `go test ./...` remains FAIL
+  on nine reproducible TUI tests that also fail at the starting checkpoint:
+  `TestFilesAndLibraryModesRegisterFoldersWithoutChangingFilesOrPlayback`,
+  `TestBrowserKeepsCurrentPlaybackVisibleInHeader`,
+  `TestPickerSelectionDoesNotStreamOrOpenRemote`,
+  `TestUnifiedDeviceShowsStreamingAndRemoteCapabilities`,
+  `TestInlineRemoteStacksVerticallyOnNarrowerTerminal`,
+  `TestShortTerminalDropsRailAndCompactsFooter`,
+  `TestStackedShortTerminalDropsRail`,
+  `TestBrowserUnsupportedMouseClickExplains`, and
+  `TestDeviceSelectorOpensAndFocusesTabs` (nil-pointer panic). These are
+  outside this preview slice. The two specifically tracked baseline tests,
+  `TestTabBarNeverOverflows` and `TestMainSeekGeometryWithinFrame`, PASS when
+  run directly.
+- No terminal emulator, ffmpeg installation, TV, Cast receiver, or physical
+  device was used. Real-terminal graphics and all device interoperability
+  remain pending; see the reproducible physical checklist in `docs/BLOCKERS.md`.

@@ -565,3 +565,26 @@ with fixture-level changes only — no production behavior changed:
   pushed normally to `origin/main`; final checkpoint-only changes follow in a
   fast-forward. No CI workflows/runs were found. Physical qualification
   remains open and is not implied by the merge or local fixture results.
+
+## 12. Reproducible physical validation checklist — pending
+
+All items below are **NOT TESTED** by the Codex Cloud preview checkpoint.
+Mocks and local fixtures establish only deterministic software behavior.
+
+| Scenario | Reproducible method | Evidence required for PASS |
+| --- | --- | --- |
+| Photo/video preview on a real terminal | Open a local photo and a local video in Files. Repeat at 60, 99 and 120 columns and after terminal resize. With `ffmpeg` absent, select the video; then install/use `ffmpeg` and repeat. Do not press playback controls. Record the media SHA-256 before and after. | Preview/fallback is visible and bounded, resize clears old graphics, playback does not start, and source hashes are unchanged. Test Kitty, SIXEL or Unicode only where the terminal advertises/supports that backend. |
+| Cast discovery | Put CastUI and a receiver on the same LAN; run the existing device discovery and capture `_googlecast._tcp` PTR/SRV/TXT plus the resolved receiver endpoint. Do not use ADB port forwarding. | An actual Cast service resolves to its receiver endpoint; TV/Google TV features or an open local forwarded port do not count. |
+| Cast v2 receiver session | Against the discovered physical endpoint, run a real Cast v2 TLS connection and `CONNECT`; record receiver status and app session. Then launch Default Media Receiver app ID `CC1AD845`. | TLS/protobuf handshake succeeds, receiver session is reported by the device, and the app launch returns a receiver status. Report each gate separately. |
+| Cast media playback | Serve a small known local MP4 over the LAN, load it into the launched receiver, then query status while checking the TV display. Pause, resume and stop. | The device reports the expected content/state and the display shows the media. An HTTP 200, open port, launch ACK or CastUI mock alone is insufficient. |
+| Android TV Remote v2 | Discover a physical Google/Android TV; verify identity, complete on-screen code pairing, reconnect from a fresh CastUI process, then revoke. Capture visible outcomes for navigation, Back/Home, text, app link and long press where advertised. | Discovery/identity, pairing, persistence, reconnect, revocation and each visible command outcome are independently recorded. Keep Cast streaming separate. |
+| DLNA / UPnP AV | Discover a physical MediaRenderer over IPv4 SSDP, inspect its advertised AVTransport and ConnectionManager URLs, load a known LAN-hosted MP4, then test pause/resume/seek/stop and an external-controller URI change during cleanup. | Renderer advertises compatible sink MIME; playback/status are visible; cleanup does not stop a URI owned by another controller. Record any race limits. |
+| Roku | Discover a physical Roku, verify its ECP identity, run one supported remote command and one supported media path, then stop and check session cleanup. | Device-reported state/display confirms the operations. A mock ECP response remains protocol-fixture evidence only. |
+| Non-Linux credential backend | On each supported target OS, pair once, restart CastUI, verify reconnect, revoke and verify the secret is removed from the OS credential store. | Secret persists only through the OS backend, is not written to config/logs, and removal prevents reconnect. Unsupported platforms must remain fail-closed. |
+
+The Android TV/Google TV API 36 AVD results remain documented on the separate
+`codex/android-tv-cast-poc` branch in `docs/ANDROID_TV_CAST_POC.md` at
+`cbe2e5d65c7051580fc213e126afd85663873ac5`. Both guests booted with KVM but had
+no reachable Cast receiver on TCP 8009 and no mDNS Cast discovery. Handshake,
+Default Media Receiver launch and playback are NOT TESTED; the AVD result is
+not upgraded by this physical checklist.
