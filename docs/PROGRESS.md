@@ -1,5 +1,52 @@
 # CastUI — Master Roadmap Progress Record
 
+## Phase XXIII — product stabilization and Termux Runtime (2026-12-30)
+
+- Verified start ref `work/product-maturation-distribution` at
+  `6cfaff7024de972b262e0771b380e8231a570eb3`; implementation checkpoint
+  `7396979028ce78559d9603ac7b5ef7afe530092e` is pushed to that branch.
+  `main`, `refine/tui-ux` and `codex/android-tv-cast-poc` were not changed.
+- The nine reported TUI regressions now pass, including the device-selector
+  test panic. The panic was a nil command invocation in a test fixture while
+  the new Cast workspace's browser modal owned input; the test now closes that
+  modal before reopening the selector. No matching end-user crash was inferred.
+  The library rename now replaces the selected name on first text input;
+  preview/browser chrome, remote workspace and capability, Spanish text,
+  responsive layout and mouse fixtures now match the current UI. The two
+  geometry tests `TestTabBarNeverOverflows` and
+  `TestMainSeekGeometryWithinFrame` pass.
+- Full suite findings also fixed: initial file playback was added twice when
+  explicitly choosing Cast streaming; backend `IDLE` clears media ownership
+  unless a session still confirms ownership (preserving inconclusive DLNA
+  startup); remote-target refresh errors are retained; tab indicators honor
+  ASCII mode. Test assertions were updated only where the underlying UI
+  contract had changed.
+- Termux Runtime previously ran credential tests from a guest directory that
+  did not contain the package-relative PEM. The tracked public synthetic
+  certificate is now embedded by the test file only. The existing script
+  checks its source SHA-256
+  `9c423be4e3c580f2adaaadcc5b01f751c469691a02b6d9cc1fae2eb831a9e3f3` before
+  cross-compiling. The package payloads contain `castui`, README and LICENSE;
+  no testdata or certificate is shipped.
+- Toolchains: `go.mod` declares Go `1.24.0`; local full tests pass on Go
+  1.24.0 and `1.27.5`. GitHub Actions uses Go `1.27.5`. On `7396979`, CI
+  [52858870316](https://github.com/Leonisaurov/castui/actions/runs/52858870316)
+  passed full tests, selected race tests, local protocol fixtures, formatting,
+  vet, Linux build and smoke. Distribution
+  [52858870500](https://github.com/Leonisaurov/castui/actions/runs/52858870500)
+  passed Arch x86_64 plus all four Termux package jobs. Runtime
+  [52858870328](https://github.com/Leonisaurov/castui/actions/runs/52858870328)
+  passed aarch64, armv7, i686 and x86_64; all four logs show the fixture SHA
+  check and successful package/protocol smoke. [Package artifacts](https://github.com/Leonisaurov/castui/actions/runs/52858870500#artifacts)
+  are CI outputs, not release or physical-compatibility evidence.
+- No physical device, Chromecast, Android emulator, Kitty/SIXEL terminal or
+  actual media receiver was used. Cast discovery/session/playback and physical
+  Remote v2, DLNA and Roku interactions remain NOT TESTED. The previously
+  recorded Android TV/Google TV AVD boundary remains unchanged.
+- Roadmap order is preserved: optional persistent playlists, history and
+  explicit resume/restart are the next block. They were not started in this
+  stabilization checkpoint.
+
 ## Phase XXI qualification and deployment follow-up (2026-12-28)
 
 - Confirmed local source state: `835baa8fe035cd12cf305e68494183e467902379`,

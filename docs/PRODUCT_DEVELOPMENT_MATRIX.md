@@ -15,6 +15,24 @@ or hardware qualification.
 | **Protocol simulation verified** | Local deterministic fixtures exercise meaningful protocol requests and state, without contacting physical devices. |
 | **Physical hardware verified** | The owner supplies evidence naming product version, protocol, device and confirmed operations. Never infer this from mocks or independent players. |
 
+## Phase XXIII — stabilization checkpoint (`7396979028ce78559d9603ac7b5ef7afe530092e`)
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Nine reported TUI regressions and two geometry tests | PASS | Explicit focused run on Go 1.27.5; UI changes preserve playback ownership, preview non-mutation, browser/remote modes, and narrow layouts. The device-selector panic was a test calling a nil command while the browser modal owned input; no user crash was established. |
+| Full Go suite | PASS | Go 1.27.5 and Go 1.24.0, `go test -p=1 ./... -count=1`. Go 1.24.0 is the module minimum; Actions selects 1.27.5. |
+| Selected race suites | PASS | CI-selected packages: DLNA, TUI, device service, Android TV Remote, Cast, Roku. |
+| Local protocol fixtures | PASS | Existing workflow package set passed on Go 1.27.5. These are deterministic local fixtures, not physical-device tests. |
+| Static, vet and native build | PASS | CI formatting/vet and Linux version/help/terminal/config smoke passed; local `go vet -p=1 ./...` and `go build -p=1 ./...` passed. |
+| Arch and Termux packages | PASS | Five jobs in [distribution run 52858870500](https://github.com/Leonisaurov/castui/actions/runs/52858870500); package contents list binary, README and LICENSE, with no test certificate/testdata. [Artifacts](https://github.com/Leonisaurov/castui/actions/runs/52858870500#artifacts). |
+| Termux Runtime | PASS | [run 52858870328](https://github.com/Leonisaurov/castui/actions/runs/52858870328): aarch64, armv7, i686 and x86_64; fixture hash preflight plus package and local protocol smoke. The test PEM is embedded in test binaries only. |
+| Physical devices, Cast receiver, terminal graphics | NOT TESTED | No owner device or emulator was used. Cast discovery, v2 handshake, Default Media Receiver launch/playback, physical remote protocols, and Kitty/SIXEL remain pending the reproducible checklist in `docs/BLOCKERS.md`. |
+
+Code checkpoint is pushed to `work/product-maturation-distribution`; the
+evidence-document follow-up may have a later branch SHA. The next queued plan
+slice remains optional persistent playlists, history and explicit
+resume/restart. It is not part of this stabilization change.
+
 ## Phase XXI stabilization follow-up (2026-12-28)
 
 | Objective | Status | Evidence / remaining limit |

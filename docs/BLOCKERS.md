@@ -1,5 +1,45 @@
 # CastUI — Remaining blockers reassessed
 
+## Phase XXIII — stabilization results (2026-12-30)
+
+- **Branch/checkpoint:** the remote
+  `work/product-maturation-distribution` started at
+  `6cfaff7024de972b262e0771b380e8231a570eb3` and now contains code checkpoint
+  `7396979028ce78559d9603ac7b5ef7afe530092e`. Protected `main`,
+  `refine/tui-ux`, and the Android TV PoC branch remain unchanged.
+- **TUI:** PASS for the nine reported cases and both geometry tests. Full
+  `go test ./...` passes. The observed nil-pointer panic occurred in a test
+  because the test called a nil command with the newly opened browser modal
+  still active; it did not establish a user-facing crash. Additional
+  reproducible defects fixed in this checkpoint: duplicate first-file queue
+  insertion, ownership handling on backend IDLE, lost remote refresh errors,
+  and Unicode tab glyphs in ASCII mode.
+- **Go / CI:** PASS on local Go 1.24.0 and 1.27.5. CI run
+  [52858870316](https://github.com/Leonisaurov/castui/actions/runs/52858870316)
+  completed successfully for full tests, selected race tests, local protocol
+  fixtures, formatting, vet and Linux build/smoke.
+- **Distribution:** PASS on all five jobs in
+  [52858870500](https://github.com/Leonisaurov/castui/actions/runs/52858870500):
+  Arch x86_64 and Termux aarch64, x86_64, i686 and arm. Package inspection
+  found only the application binary, README and LICENSE; the synthetic
+  credential fixture is excluded.
+- **Termux Runtime:** the root cause was a package-relative PEM read when the
+  host-built test binary ran from the Runtime guest's `/host` working tree.
+  The tests now embed the tracked synthetic public certificate; the script
+  validates its expected SHA-256 before compiling. Runtime run
+  [52858870328](https://github.com/Leonisaurov/castui/actions/runs/52858870328)
+  passed all four architectures, with each job logging the fixture hash check
+  and the final package/protocol smoke success.
+- **Still NOT TESTED:** actual Cast discovery, TLS/protobuf Cast v2 handshake,
+  Default Media Receiver launch and playback; physical Android TV Remote v2,
+  DLNA or Roku operations; and Kitty/SIXEL behavior in real terminals. No
+  physical device or Android emulator was used for stabilization. The earlier
+  Android TV/Google TV AVD boundary remains documented in the separate PoC
+  report and is not requalified here.
+- **Next block:** optional persistent playlists, history and explicit
+  resume/restart remain the roadmap's next product work. This block is ready
+  for owner review and has not been started.
+
 ## Phase XXI stabilization follow-up (2026-12-28)
 
 - **Source:** local tip `835baa8fe035cd12cf305e68494183e467902379` contains
