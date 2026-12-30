@@ -177,6 +177,7 @@ jobs:
           adb shell getprop ro.build.characteristics | tee "$RUNNER_TEMP/castui-evidence/build-characteristics.txt"
           adb shell pm list features | tee "$RUNNER_TEMP/castui-evidence/features.txt"
           adb shell getprop | tee "$RUNNER_TEMP/castui-evidence/getprop.txt"
+          adb exec-out screencap -p > "$RUNNER_TEMP/castui-evidence/android-tv-screenshot.png"
           grep -Eq '^IMAGE=system-images;android-[0-9]+(\.[0-9]+)?;(android-tv|google-tv);x86_64$' \
             "$RUNNER_TEMP/castui-evidence/selection.txt"
           grep -Fxq 'feature:android.hardware.type.television' "$RUNNER_TEMP/castui-evidence/features.txt"
@@ -186,6 +187,7 @@ jobs:
       - name: Inspect Cast receiver and network paths
         id: receiver
         run: |
+          set +e
           set -uo pipefail
           evidence="$RUNNER_TEMP/castui-evidence"
           adb shell pm list packages -f | tee "$evidence/packages.txt"
@@ -235,6 +237,7 @@ jobs:
           ALT_IMAGE: ${{ steps.inventory.outputs.alt_image }}
           PROFILE: ${{ steps.inventory.outputs.profile }}
         run: |
+          set +e
           set -uo pipefail
           evidence="$RUNNER_TEMP/castui-evidence"
           if [ -z "$ALT_IMAGE" ]; then
@@ -278,6 +281,7 @@ jobs:
             adb -s emulator-5556 shell pm list features | tee "$evidence/google-tv-features.txt"
             adb -s emulator-5556 shell pm list packages -f | tee "$evidence/google-tv-packages.txt"
             adb -s emulator-5556 shell service list | tee "$evidence/google-tv-services.txt"
+            adb -s emulator-5556 exec-out screencap -p > "$evidence/google-tv-screenshot.png"
             adb -s emulator-5556 shell toybox nc -z -w 3 127.0.0.1 8009 > "$evidence/google-tv-tcp-8009.txt" 2>&1
             echo "guest_tcp8009_exit=$?" | tee -a "$evidence/google-tv-comparison.txt"
             adb -s emulator-5556 emu kill >/dev/null 2>&1 || true
