@@ -204,9 +204,9 @@ The Android TV screenshot, Google TV screenshot, and full probe/package/service
 artifacts are attached to the run. The API 36 TV image boot gate and Google TV
 comparison both pass; receiver service availability/discovery does not.
 
-### Run 52849482649 (final documented revision)
+### Run 52850386376 (final documented revision)
 
-[GitHub Actions run 52849482649](https://github.com/Leonisaurov/castui/actions/runs/52849482649)
+[GitHub Actions run 52850386376](https://github.com/Leonisaurov/castui/actions/runs/52850386376)
 used the workflow and documentation at the current feature-branch revision.
 KVM version 12 was usable; Android TV API 36 booted in 40 seconds and Google
 TV API 36 also booted. The guest TCP 8009 probe again returned exit 1, while
@@ -252,18 +252,18 @@ opt-in in ordinary Go test runs; on hosted runs it is enabled only when the
 receiver endpoint is qualified. In runs without an open TCP 8009 endpoint, the
 Cast v2/launch/playback test is explicitly `NOT TESTED`.
 
-### Gate summary at run 52849482649
+### Gate summary at run 52850386376
 
 | Gate | Result | Evidence |
 | --- | --- | --- |
 | Hosted KVM | PASS | KVM version 12 usable |
-| API 36 Android TV image boot and TV features | PASS | 40-second boot; all required TV/Leanback features in run 52849482649 |
-| API 36 Google TV image boot and TV features | PASS | Google TV comparison booted and reported required TV features in run 52849482649 |
+| API 36 Android TV image boot and TV features | PASS | 46-second boot; all required TV/Leanback features in run 52850386376 |
+| API 36 Google TV image boot and TV features | PASS | Google TV comparison booted and reported required TV features in run 52850386376 |
 | Cast receiver feature and packages | PASS (present) | Cast receiver feature, Google Play services, and Android Media Shell are present |
 | Android TV guest TCP 8009 | FAIL | `adb shell toybox nc -z -w 3 127.0.0.1 8009` returned exit status 1 |
 | Google TV guest TCP 8009 | FAIL | Comparison guest probe returned exit status 1 in run 52847170365 |
 | Host-forwarded TCP 8009 | FAIL as receiver endpoint | Local ADB forward socket test exited 0, while the guest port exited 1; the forwarded socket alone is not receiver evidence |
-| CastUI mDNS discovery | FAIL | No `[cast]` row in run 52848517273; command timed out with exit 124 in run 52849482649 |
+| CastUI mDNS discovery | FAIL | No `[cast]` row in run 52848517273; command timed out with exit 124 in run 52850386376 |
 | Cast v2 handshake and `CC1AD845` launch | NOT TESTED | No qualified guest TCP 8009 endpoint |
 | Media load/playback/pause/resume/seek/stop | NOT TESTED | No qualified guest TCP 8009 endpoint |
 | `go test ./...` | FAIL | Only `TestTabBarNeverOverflows` and `TestMainSeekGeometryWithinFrame` failed |
