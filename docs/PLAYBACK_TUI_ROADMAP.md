@@ -193,3 +193,27 @@ The PTY capture is in `docs/evidence/bubbletea-v2-space-settings-resize-mouse-40
 No Roku hardware or physical mouse was used. The next playback slice is
 long-distance Roku seeking with bounded batches and receiver re-observation;
 then responsive TUI polish. DLNA STOPPED remains ambiguous.
+
+
+## Phase XXXIII checkpoint — finite long seek and final-key race
+
+The prior six-key/60s gesture limit is replaced by bounded receiver-paced
+batches. Each Roku batch contains at most three approximate 10s keys; after
+100ms with no input, CastUI queries the same owned Media Assistant session and
+requires known movement of at least 5s toward the target. The operation has a
+120-key total budget and 45s total deadline. Unknown position, no progress,
+Stop, close, plugin/Load replacement, or remote Play/Pause cancels it. A stale
+refresh cannot overwrite a newer load or stop state. Mode correction is sent
+at most once and only when fresh receiver state proves it differs from the
+pre-seek mode. TUI outer context is 50s; pending rapid input remains coalesced.
+
+The audit reproducer failed before the fix with one late Play after both Stop
+and plugin replacement during the only/last Fwd; the retained tests pass now.
+Full local Go suite, vet, build and Roku/TUI race suites pass at code SHA
+`bd61b055213c693714e5af37ba3d4c12854e68db`. Hosted exact-SHA CI 6/6
+(`52943056317`), Termux Runtime 4/4 (`52943056204`) and Distribution 5/5
+(`52943056232`) also pass; exact links and command output are recorded in
+`PROGRESS.md`.
+Media Assistant ECP fixtures are not physical TV evidence, and 10s steps are
+approximate rather than absolute seeking. Next: visual responsive polish across
+compact, medium and wide terminal sizes.

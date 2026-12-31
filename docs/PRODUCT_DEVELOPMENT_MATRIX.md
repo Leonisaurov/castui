@@ -1,6 +1,24 @@
 # CastUI product development and qualification matrix
 
 
+## Phase XXXIII — Roku cancellation and bounded long seek (VERIFIED)
+
+Code checkpoint `bd61b055213c693714e5af37ba3d4c12854e68db` adds a context-aware
+serialized ECP command gate plus load/seek epoch checks. It fixes final-Fwd
+races with Stop/plugin replacement, rejects delayed status responses from an
+old load or before Stop, and lets explicit remote Pause cancel seek recovery.
+Long seek sends at most three Fwd/Rev keys per batch, waits 100ms, then requires
+fresh known receiver position and at least 5s progress. The hard budget is 120
+keypresses and 45s. Full local test/vet/build and race suites passed. Hosted exact-SHA CI 6/6
+([52943056317](https://github.com/Leonisaurov/castui/actions/runs/52943056317)),
+Runtime 4/4
+([52943056204](https://github.com/Leonisaurov/castui/actions/runs/52943056204)),
+and distribution 5/5
+([52943056232](https://github.com/Leonisaurov/castui/actions/runs/52943056232))
+passed. Hardware behavior and absolute Roku seek precision are NOT TESTED. See
+Phase XXXIII in `PROGRESS.md` and `PLAYBACK_TUI_ROADMAP.md`.
+
+
 ## Phase XXXII — v2 Space input and Roku seek recovery (VERIFIED)
 
 At code SHA `f6178cc51e709d13bfc7a11febd90ec393f871ff`, tests using real v2

@@ -1191,3 +1191,67 @@ TESTED. No LAN, hardware or Android TV AVD was used.
 Next: bounded Roku long-distance seek batches with real re-observation,
 progress/no-progress deadlines and cancellation; then visual refinement across
 compact, medium and wide layouts. Do not claim absolute Roku seek precision.
+
+
+## Phase XXXIII — last-key cancellation and Roku long seek (VERIFIED)
+
+The independent fixture audit reproduced a last-Fwd race: for a single 10→20s
+adjustment, Stop or a plugin replacement could arrive while the final ECP POST
+was in flight, and the returning seek then sent Play. The original multi-step
+Stop test did not expose it. The added regression failed before the fix with
+`late Play requests=1` for both Stop and plugin replacement. A delayed
+`GetMediaPlayer` refresh also used to overwrite a replacement Load after its
+HTTP response returned.
+
+The session now gives each seek/load an epoch and cancellation context. A
+context-aware command gate orders seek keypresses, Stop, Load, and explicit
+remote Play/Pause/Home. Stop, close, replacement Load, ownership loss, and a
+remote mode command invalidate the old token before any recovery can be sent.
+Seek validates again after every ECP request, after each receiver refresh, and
+before any mode correction. Stale `GetMediaPlayer` results are discarded on
+Load, Stop, ownership or generation changes. A mode key is sent at most once
+and only when fresh, exact-plugin receiver state proves a change is needed;
+unknown state is marked stale/unknown.
+
+Roku long seeks now use batches of at most three approximate 10s Fwd/Rev
+keypresses, wait 100ms after input stops, then require a fresh known position
+and at least 5s of progress in the intended direction before sending another
+batch. The finite ceiling is 120 keypresses (about 20 minutes nominal) and 45s
+total. Unknown position, no progress, cancellation, replacement, Stop, remote
+Pause, or exhausted budget terminates the operation. The TUI passes long
+Roku seeks through as one coalesced intent and allows 50s for the adapter's
+45s deadline; the last pending intent remains the one to run next. These
+Media Assistant/ECP fixtures do not establish physical Roku timing or absolute
+seek precision.
+
+Tests added: delayed final Fwd then Stop; plugin replacement during final Fwd;
+explicit remote Pause; replacement Load; close; stale refresh after Load and
+Stop; finite long seek batches with real settle interval; unknown post-batch
+position; and budget rejection. The existing TUI real-v2 input, pending seek,
+tab-close/switch, playback, history, and queue suites remain covered.
+
+At code SHA `bd61b055213c693714e5af37ba3d4c12854e68db`, local commands passed:
+
+```text
+bash /tmp/check test -p=1 ./... -count=1 -timeout=240s  PASS
+bash /tmp/check vet ./...                                  PASS
+bash /tmp/check build -p=1 ./...                           PASS
+bash /tmp/check test -race -p=1 ./internal/roku ./internal/tui -count=1 -timeout=180s PASS
+```
+
+The race command completed with `ok github.com/leonisauro/castui/internal/roku 11.528s`
+and `ok github.com/leonisauro/castui/internal/tui 13.084s`. TCR used one job
+and its 1 GiB reserve. Its attempts to write `/proc/<pid>/oom_score_adj` were
+read-only warnings; commands exited 0. Hosted exact-code-SHA qualification
+passed: CI 6/6 including Go 1.26.0
+([52943056317](https://github.com/Leonisaurov/castui/actions/runs/52943056317)),
+Termux Runtime 4/4 aarch64/x86_64/armv7/i686
+([52943056204](https://github.com/Leonisaurov/castui/actions/runs/52943056204)),
+and distribution 5/5 Arch plus four Termux packages
+([52943056232](https://github.com/Leonisaurov/castui/actions/runs/52943056232)).
+
+No LAN, physical TV, physical keyboard, or AVD was used. A real Roku and its
+Media Assistant behavior remain NOT TESTED. The adapter's approximate key
+step and the 120-key/45s safety ceiling are software bounds, not hardware
+acceptance. Next: responsive TUI visual polish at compact, medium and wide
+sizes while preserving the new bounded seek behavior.
