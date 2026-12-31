@@ -26,8 +26,8 @@ func plain(s string) string { return ansiRe.ReplaceAllString(s, "") }
 func bodyLines(t *testing.T, body string) []string {
 	t.Helper()
 	raw := strings.Split(body, "\n")
-	if len(raw) < bodyYVolume+1 {
-		t.Fatalf("body has %d lines, want >= %d", len(raw), bodyYVolume+1)
+	if len(raw) < compactBodyH {
+		t.Fatalf("body has %d lines, want >= %d", len(raw), compactBodyH)
 	}
 	out := make([]string, len(raw))
 	for i, ln := range raw {
@@ -64,6 +64,9 @@ func buttonFace(m *Model, id string) []rune {
 		return nil
 	}
 	label := m.buttonLabel(b)
+	if l := m.layout(); l != nil && l.compact {
+		return []rune(m.compactButtonLabel(m.tab(), id))
+	}
 	var out []rune
 	switch id {
 	case "playpause":
@@ -119,13 +122,19 @@ func checkGeometry(t *testing.T, m *Model, mode string) {
 			}
 			fs, fe, found := faceSpan(lines, m, c.id, r.bodyY)
 			if !found {
-				t.Fatalf("%s: button %q face not found on line %d:\n%q", mode, c.id, r.bodyY, lines[r.bodyY])
+				t.Fatalf("%s: button %q face not found on line %d (compact=%v rows=%+v label=%q draw=%q):\n%q", mode, c.id, r.bodyY, l.compact, l.rows, m.compactButtonLabel(m.tab(), c.id), m.renderLayoutRow(m.tab(), &r, l.bodyW, true), lines[r.bodyY])
 			}
 			if fs < c.x0 || fe > c.x1 {
 				t.Fatalf("%s: button %q face [%d,%d] outside hit [%d,%d] line %d:\n%q",
 					mode, c.id, fs, fe, c.x0, c.x1, r.bodyY, lines[r.bodyY])
 			}
 			cx, cy := l.originX+2+(c.x0+c.x1)/2, l.originY+1+r.bodyY
+			if cy < 0 || (l.screenH > 0 && cy >= l.screenH) || cx < 0 || (l.screenW > 0 && cx >= l.screenW) {
+				if _, ok := l.hitAt(cx, cy); ok {
+					t.Fatalf("%s: off-viewport button %q remained clickable at (%d,%d) in %dx%d", mode, c.id, cx, cy, l.screenW, l.screenH)
+				}
+				continue
+			}
 			h, ok := l.hitAt(cx, cy)
 			if !ok || h.kind != "button" || h.id != c.id {
 				t.Fatalf("%s: centre of %q (%d,%d) hit %+v ok=%v", mode, c.id, cx, cy, h, ok)
@@ -143,7 +152,7 @@ func checkGeometry(t *testing.T, m *Model, mode string) {
 	// 2) Seek: the drawn bar occupies exactly [barX0,barX1] on bodyYSeek:
 	//    left time ends at barX0-1, every bar cell is a seek glyph, right
 	//    time starts at barX1+1.
-	sl := lines[bodyYSeek]
+	sl := lines[l.seek.bodyY]
 	leftRunes := []rune(sl)
 	g := m.glyphs()
 	seekGlyphs := map[rune]bool{}
@@ -154,7 +163,7 @@ func checkGeometry(t *testing.T, m *Model, mode string) {
 	}
 	for x := l.seek.barX0; x <= l.seek.barX1; x++ {
 		if x >= len(leftRunes) || !seekGlyphs[leftRunes[x]] {
-			t.Fatalf("%s: seek cell %d is %q, want bar glyph; line %q geom %+v", mode, x, runeAt(lines, x, bodyYSeek), sl, l.seek)
+			t.Fatalf("%s: seek cell %d is %q, want bar glyph; line %q geom %+v", mode, x, runeAt(lines, x, l.seek.bodyY), sl, l.seek)
 		}
 	}
 	if pct, ok := l.seek.seekPercent(l.seek.barX0); !ok || pct != 0 {

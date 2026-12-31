@@ -23,6 +23,10 @@ import (
 // screen (originX+2+bx, originY+1+by).
 type remoteLayout struct {
 	bodyW     int
+	bodyH     int
+	compact   bool
+	screenW   int
+	screenH   int
 	rows      []remoteRow // button rows, body-relative
 	seek      remoteSeekGeom
 	originX   int // absolute shell origin (set by the embedding view)
@@ -45,6 +49,17 @@ const (
 	bodyYLabels    = 13
 	bodyYSeek      = 15
 	bodyYVolume    = 16
+
+	compactYLCD1      = 0
+	compactYLCD2      = 1
+	compactYTop       = 2
+	compactYDpadUp    = 3
+	compactYDpadMid   = 4
+	compactYDpadDown  = 5
+	compactYTransport = 6
+	compactYStopVol   = 7
+	compactYSeek      = 8
+	compactBodyH      = 9
 )
 
 // D-pad geometry: one definition for layout and rendering.
@@ -243,10 +258,29 @@ func borderFor(ascii bool) (tl, tr, bl, br, hz, vt string) {
 // remoteLayoutWidth, so a narrow terminal never produces a wider remote than
 // its screen.
 func computeRemoteLayoutForWidth(leftTime, rightTime string, w int) *remoteLayout {
+	return computeRemoteLayoutForSize(leftTime, rightTime, w, 0, false)
+}
+
+// computeRemoteLayoutForSize uses a short control surface when the terminal
+// cannot show the full remote and its help without clipping. The compact
+// geometry deliberately places every primary button and the progress bar in
+// the same nine-line body, so focus and hit targets remain inside the viewport.
+func computeRemoteLayoutForSize(leftTime, rightTime string, w, h int, compact bool) *remoteLayout {
 	if w < remoteMinBodyW {
 		w = remoteMinBodyW
 	}
-	l := &remoteLayout{bodyW: w}
+	l := &remoteLayout{bodyW: w, compact: compact}
+	if compact {
+		l.bodyH = compactBodyH
+	} else {
+		l.bodyH = bodyYVolume + 1
+	}
+	yTop, yDpadUp, yDpadMid, yDpadDown := bodyYTop, bodyYDpadUp, bodyYDpadMid, bodyYDpadDown
+	yTransport, yStopVol, ySeek := bodyYTransport, bodyYStopVol, bodyYSeek
+	if compact {
+		yTop, yDpadUp, yDpadMid, yDpadDown = compactYTop, compactYDpadUp, compactYDpadMid, compactYDpadDown
+		yTransport, yStopVol, ySeek = compactYTransport, compactYStopVol, compactYSeek
+	}
 	row := func(y int, ids []string, slot, off int) {
 		r := remoteRow{bodyY: y}
 		for i, id := range ids {
@@ -256,15 +290,15 @@ func computeRemoteLayoutForWidth(leftTime, rightTime string, w int) *remoteLayou
 		l.rows = append(l.rows, r)
 	}
 	// top row: 3 slots of w/3=12
-	row(bodyYTop, []string{"back", "home", "info"}, w/3, 0)
+	row(yTop, []string{"back", "home", "info"}, w/3, 0)
 	// dpad: centred dpadCols*dpadSlotW block (empty slots included so the
 	// renderer reproduces the spacer cells from the same description)
-	row(bodyYDpadUp, []string{"", "up", ""}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
-	row(bodyYDpadMid, []string{"left", "ok", "right"}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
-	row(bodyYDpadDown, []string{"", "down", ""}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
+	row(yDpadUp, []string{"", "up", ""}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
+	row(yDpadMid, []string{"left", "ok", "right"}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
+	row(yDpadDown, []string{"", "down", ""}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
 	// transport + stop rows: 5 slots of w/5=7
-	row(bodyYTransport, []string{"prev", "rew", "playpause", "ff", "next"}, w/5, 0)
-	row(bodyYStopVol, []string{"stop", "volminus", "mute", "volplus", "unmute"}, w/5, 0)
+	row(yTransport, []string{"prev", "rew", "playpause", "ff", "next"}, w/5, 0)
+	row(yStopVol, []string{"stop", "volminus", "mute", "volplus", "unmute"}, w/5, 0)
 	// seek line: "<left> <bar> <right>" — widths are terminal cells.
 	leftW := lipgloss.Width(leftTime)
 	rightW := lipgloss.Width(rightTime)
@@ -276,7 +310,7 @@ func computeRemoteLayoutForWidth(leftTime, rightTime string, w int) *remoteLayou
 		barW = w
 	}
 	l.seek = remoteSeekGeom{
-		bodyY: bodyYSeek, barX0: leftW + 1, barX1: leftW + barW,
+		bodyY: ySeek, barX0: leftW + 1, barX1: leftW + barW,
 		barW: barW, leftW: leftW, rightW: rightW,
 	}
 	return l
@@ -292,6 +326,9 @@ func computeRemoteLayout(leftTime, rightTime string) *remoteLayout {
 // anything outside a button cell or outside the visible seek bar.
 func (l *remoteLayout) hitAt(sx, sy int) (remoteHit, bool) {
 	if l == nil || !l.hasOrigin {
+		return remoteHit{}, false
+	}
+	if (l.screenW > 0 && (sx < 0 || sx >= l.screenW)) || (l.screenH > 0 && (sy < 0 || sy >= l.screenH)) {
 		return remoteHit{}, false
 	}
 	bx := sx - (l.originX + 2) // border(1) + padding(1)
@@ -320,7 +357,12 @@ func (l *remoteLayout) hitAt(sx, sy int) (remoteHit, bool) {
 }
 
 // placeAt records the absolute shell origin for this render.
-func (l *remoteLayout) placeAt(x, y int) { l.originX, l.originY, l.hasOrigin = x, y, true }
+func (l *remoteLayout) placeAt(x, y int, screen ...int) {
+	l.originX, l.originY, l.hasOrigin = x, y, true
+	if len(screen) >= 2 {
+		l.screenW, l.screenH = screen[0], screen[1]
+	}
+}
 
 // layout returns the model's currently placed layout (nil before first render
 // or after resize invalidation).

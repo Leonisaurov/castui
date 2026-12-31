@@ -1416,3 +1416,62 @@ and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/529515
 All run records were queried by this exact commit SHA and completed successfully.
 Next: continue UX refinement against these actual captures and identify the
 next responsive improvements before another hosted checkpoint.
+
+## Phase XXXVII — compact remote and viewport-safe controls
+
+Compact remote mode now uses a nine-line body in terminals up to 20 rows.
+It keeps the LCD, D-pad, transport, Stop, volume/mute/sound controls, seek
+progress and a short keyboard hint visible at 40x18. Compact button labels now
+reuse the configured/glyph-aware button definition, so the D-pad does not
+disappear when the narrow layout is active. Dedicated Settings shows its four
+tabs with numeric access, shorter labels and a scroll window that follows the
+selected binding; compact queue rows use two lines and keep the selected item
+in view. Main and inline remote hit testing rejects clicks beyond the current
+viewport, including controls that are clipped by the main screen.
+
+Fixture tests cover 40x18 compact button and seek visibility, focus retained
+on Vol+ across a 100x40 to 40x18 model resize, Settings selection/scroll, and
+rendered geometry in Unicode and ASCII. Off-screen inline buttons must reject
+hits. A real controlling PTY run at 40x18 navigated Settings to binding 24/24,
+changed and reloaded the image backend as `none`, selected the second queue
+item, traversed all 18 enabled remote controls, clicked Pause once, and clicked
+an empty visible area without sending another command. Observed output:
+
+```text
+real PTY verified 40x18; last Settings binding=24/24; remote focus visited=18/18; visible click commands=[pause]
+--- PASS: TestPTYVisualProofSettingsQueueRemote (50.68s)
+PASS
+```
+
+The PTY produced live terminal screenshots at 40x18 and 100x40. The 40x18
+remote PNG predates the final D-pad label-only fix; the final label is checked
+by `TestCompactRemoteShowsEveryPrimaryButtonAndProgress` and was visibly
+observed in the live PTY before its dimensions drifted. At 100x40 the frames
+were captured before a later window-manager resize changed the PTY to 134x51.
+An attempted test with the stale 100x40 expectation correctly failed
+with `PTY reported 134x51, expected 100x40`; it is not counted as a 100x40
+interactive PASS. The model-level bottom-focus resize test and exact 40x18 PTY
+flow pass. The final D-pad label fix is covered by the Go suite and current
+rendered-geometry fixtures; the selected desktop could not provide a stable
+18-row terminal viewport for a second clean mouse replay after its window
+geometry drifted. See `docs/evidence/castui-pty-*-after.png` for the real
+40x18/100x40 frames captured during this work; these are terminal screenshots,
+not mockups. No physical terminal, receiver or LAN was used.
+
+Final local checks on the source changes:
+
+```text
+bash /tmp/check test -p=1 ./internal/tui -run 'TestGeometryMatchesRendering|TestResizeInvalidatesLayout|TestCompactRemote|TestCompactSettingsViewport' -count=1 -timeout=90s
+ok github.com/leonisauro/castui/internal/tui 0.060s
+
+bash /tmp/check test -p=1 ./... -count=1 -timeout=180s
+ok github.com/leonisauro/castui/internal/tui 8.270s
+PASS (all packages)
+bash /tmp/check vet ./... PASS
+bash /tmp/check build -p=1 ./... PASS
+```
+
+Next increment: Roku long-distance seek batches with bounded commands,
+receiver re-observation and no-progress/cancel coverage. Keep 10-second ECP
+Fwd/Rev granularity explicit; do not claim absolute seek or physical Roku
+qualification.

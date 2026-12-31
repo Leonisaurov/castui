@@ -76,6 +76,9 @@ func (m *Model) remoteView() string {
 		return titleStyle.Render("mando") + m.remoteTargetView()
 	}
 	tb := m.tab()
+	if m.height > 0 && m.height <= 20 && !m.remotePairOpen && !m.remotePairStarting && !m.remoteTextOpen && !m.remoteAppMode && !m.remoteAppManual && !m.remoteTransportOpen && !m.remoteTargetOpen {
+		return m.remoteCompactView(tb)
+	}
 	l := m.beginRemoteLayout(tb)
 	// Shell origin (0,3) in the un-aligned frame; placeInFrame shifts it
 	// by the alignment offset afterwards so hit-testing matches the draw.
@@ -85,7 +88,7 @@ func (m *Model) remoteView() string {
 			if tb != nil && tb.workspace.mode == workspaceRemote {
 				chromeLines = m.workspaceChromeLineCount(tb)
 			}
-			l.placeAt(0, 3+chromeLines)
+			l.placeAt(0, 3+chromeLines, m.width, m.height)
 			m.remoteLayout.Store(l)
 		}()
 	}
@@ -159,6 +162,51 @@ func (m *Model) remoteView() string {
 	b.WriteString("\n" + footerStyle.Render("a completo"+sep+shortcuts[0]))
 	b.WriteString("\n" + footerStyle.Render(closeHint))
 	return b.String()
+}
+
+// remoteCompactView is the short-terminal control surface. Its shell body is
+// nine rows high and keeps the progress bar, D-pad, transport, stop and volume
+// controls in the viewport at 40x18. When even that surface cannot fit, it
+// draws no controls and therefore publishes no clickable geometry.
+func (m *Model) remoteCompactView(tb *tab) string {
+	chromeLines := 0
+	if tb != nil && tb.workspace.mode == workspaceRemote {
+		chromeLines = m.workspaceChromeLineCount(tb)
+	}
+	headerRows := 2
+	bodyRows := compactBodyH + 2 // border lines
+	footerRows := 1
+	if m.height < chromeLines+headerRows+bodyRows+footerRows {
+		m.remoteLayout.Store(nil)
+		return titleStyle.Render("mando") + "\n" + warnStyle.Render("Terminal demasiado corto; amplía o redimensiona.")
+	}
+	w := m.width - 6 // shell border and horizontal padding
+	if w > remoteBodyW {
+		w = remoteBodyW
+	}
+	if w < remoteMinBodyW {
+		w = remoteMinBodyW
+	}
+	l := m.beginRemoteLayoutForSize(tb, w, compactBodyH, true)
+	defer func() {
+		l.placeAt(0, headerRows+chromeLines, m.width, m.height)
+		m.remoteLayout.Store(l)
+	}()
+	name := "sin destino"
+	if tb != nil {
+		name = tb.dev.Name
+	}
+	sep := " · "
+	if m.isASCII() {
+		sep = " | "
+	}
+	line1 := m.truncate(titleStyle.Render("Mando")+mutedStyle.Render(sep+name), m.width)
+	line2 := m.truncate(infoStyle.Render(m.remoteStatusLine()+sep+providerLabel(m.remoteProvider())), m.width)
+	help := "Tab foco · Enter activar · Esc volver"
+	if m.isASCII() {
+		help = "Tab foco - Enter activar - Esc volver"
+	}
+	return line1 + "\n" + line2 + "\n" + m.shellForModeWidth(w).Render(m.remoteBodyWith(l, tb)) + "\n" + footerStyle.Render(m.truncate(help, m.width))
 }
 
 // remoteTextAppsView renders the generic text-input / app-launch
@@ -384,6 +432,15 @@ func (m *Model) beginRemoteLayoutForWidth(tb *tab, bodyW int) *remoteLayout {
 	return l
 }
 
+func (m *Model) beginRemoteLayoutForSize(tb *tab, bodyW, bodyH int, compact bool) *remoteLayout {
+	pos, dur := time.Duration(0), time.Duration(0)
+	if tb != nil {
+		pos = tb.state.Position
+		dur = m.duration(tb)
+	}
+	return computeRemoteLayoutForSize(formatDuration(pos), formatDurationOrDash(dur), bodyW, bodyH, compact)
+}
+
 // remoteBodyWith renders the remote body FROM the layout: every button row
 // is drawn inside the exact cells computeRemoteLayout produced (same slot
 // widths, same offsets, spacers included), and the seek bar spans exactly
@@ -397,6 +454,19 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	w := l.bodyW
 	if w <= 0 {
 		w = remoteBodyW
+	}
+	if l.compact {
+		lines := make([]string, compactBodyH)
+		lines[compactYLCD1] = m.lcdLine1(tb, w)
+		lines[compactYLCD2] = m.lcdLine2(tb, w)
+		for _, y := range []int{compactYTop, compactYDpadUp, compactYDpadMid, compactYDpadDown, compactYTransport, compactYStopVol} {
+			lines[y] = m.renderLayoutRow(tb, l.rowAt(y), w, true)
+		}
+		lines[compactYSeek] = m.seekLineWith(l, tb)
+		for i := range lines {
+			lines[i] = m.padWidth(lines[i], w)
+		}
+		return strings.Join(lines, "\n")
 	}
 	lines := make([]string, bodyYVolume+1)
 	// IR window + LED row
@@ -443,7 +513,7 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 // cell.width() cells starting at cell.x0 (spacer cells with id=="" render
 // blank). Gaps before/between cells are spaces, so a button face always
 // sits inside its hit region — at most centred within it, never outside.
-func (m *Model) renderLayoutRow(tb *tab, r *remoteRow, w int) string {
+func (m *Model) renderLayoutRow(tb *tab, r *remoteRow, w int, compact ...bool) string {
 	if r == nil {
 		return strings.Repeat(" ", w)
 	}
@@ -454,7 +524,7 @@ func (m *Model) renderLayoutRow(tb *tab, r *remoteRow, w int) string {
 			b.WriteString(strings.Repeat(" ", c.x0-cur))
 			cur = c.x0
 		}
-		b.WriteString(m.buttonCell(tb, c.id, c.width()))
+		b.WriteString(m.buttonCell(tb, c.id, c.width(), compact...))
 		cur = c.x1 + 1
 	}
 	return b.String()
@@ -698,7 +768,7 @@ func (m *Model) remoteModeShortcutsHint() string {
 
 // buttonCell renders one button face in a fixed 6-cell slot (transport) or
 // 8-cell slot (top row). Focus/flash/disabled are distinct treatments.
-func (m *Model) buttonCell(tb *tab, id string, slot int) string {
+func (m *Model) buttonCell(tb *tab, id string, slot int, compact ...bool) string {
 	b, ok := buttonByID(id)
 	if !ok || id == "" {
 		return strings.Repeat(" ", slot)
@@ -724,12 +794,17 @@ func (m *Model) buttonCell(tb *tab, id string, slot int) string {
 	default:
 		st = btnFace
 	}
+	isCompact := len(compact) > 0 && compact[0]
 	face := "[" + label + "]"
-	if id == "playpause" {
-		face = "[ " + label + " ]"
-	}
-	if id == "ok" {
-		face = "( OK )"
+	if isCompact {
+		face = m.compactButtonLabel(tb, id)
+	} else {
+		if id == "playpause" {
+			face = "[ " + label + " ]"
+		}
+		if id == "ok" {
+			face = "( OK )"
+		}
 	}
 	// centre in slot
 	fw := lipgloss.Width(face)
@@ -740,6 +815,45 @@ func (m *Model) buttonCell(tb *tab, id string, slot int) string {
 	left := (slot - fw) / 2
 	right := slot - fw - left
 	return strings.Repeat(" ", left) + st.Render(face) + strings.Repeat(" ", right)
+}
+
+func (m *Model) compactButtonLabel(tb *tab, id string) string {
+	switch id {
+	case "back":
+		return "Atrás"
+	case "home":
+		return "Inicio"
+	case "info":
+		return "Info"
+	case "prev":
+		return "|◀"
+	case "rew":
+		return "◀◀"
+	case "playpause":
+		if tb != nil && tb.state.PlayerState == "PLAYING" {
+			return "Pausa"
+		}
+		return "Play"
+	case "ff":
+		return "▶▶"
+	case "next":
+		return "▶|"
+	case "stop":
+		return "Stop"
+	case "volminus":
+		return "Vol-"
+	case "mute":
+		return "Mute"
+	case "volplus":
+		return "Vol+"
+	case "unmute":
+		return "Sonido"
+	default:
+		if b, ok := buttonByID(id); ok {
+			return m.buttonLabel(b)
+		}
+		return ""
+	}
 }
 
 func centre(s string, slot int) string {

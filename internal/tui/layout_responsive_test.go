@@ -216,7 +216,7 @@ func TestPrimaryScreensStayWithinRequestedResponsiveFrames(t *testing.T) {
 					}
 				}
 				want := map[string]string{"main": "REPRODUC", "queue": "cola", "browser": "ruta", "settings": "Apariencia"}[screen]
-				if !strings.Contains(view, want) {
+				if !strings.Contains(strings.ToLower(view), strings.ToLower(want)) {
 					t.Errorf("%s ASCII=%v at %dx%d lost landmark %q:\n%s", screen, ascii, size.w, size.h, want, view)
 				}
 			}

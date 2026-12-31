@@ -132,7 +132,7 @@ func (m *Model) writeInlineRemote(b *strings.Builder, tb *tab) {
 	off := strings.Count(b.String(), "\n")
 	b.WriteString(indentBlock(block, x0) + "\n")
 	if l != nil {
-		l.placeAt(x0, off)
+		l.placeAt(x0, off, m.width, m.height)
 		m.remoteLayout.Store(l)
 	}
 }
@@ -267,7 +267,7 @@ func (m *Model) mainView2(tb *tab) string {
 				off := strings.Count(b.String(), "\n")
 				joined := lipgloss.JoinHorizontal(lipgloss.Top, left, " ", right)
 				if l != nil {
-					l.placeAt(lipgloss.Width(left)+1, off)
+					l.placeAt(lipgloss.Width(left)+1, off, m.width, m.height)
 					m.remoteLayout.Store(l)
 				}
 				b.WriteString(joined + "\n")

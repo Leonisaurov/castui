@@ -507,26 +507,79 @@ func (m *Model) fullSettingsView() string {
 		cardW = 52
 	}
 	inner := cardW - 4
+	compact := m.width > 0 && m.width < 56 || m.height > 0 && m.height <= 20
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("castui") + mutedStyle.Render("  ajustes") + "\n")
-
-	var parts []string
-	for i, t := range fullSettingsTabs {
-		if i == m.fullSettingsTab {
-			parts = append(parts, selectedStyle.Render("["+t+"]"))
-		} else {
-			parts = append(parts, mutedStyle.Render(t))
-		}
+	if compact {
+		b.WriteString(titleStyle.Render("Ajustes") + "\n")
+	} else {
+		b.WriteString(titleStyle.Render("castui") + mutedStyle.Render("  ajustes") + "\n")
 	}
-	b.WriteString(m.truncate(strings.Join(parts, "  "), cardW) + "\n")
+
+	if compact {
+		short := []string{"Apariencia", "Teclas", "Dispositivos", "Alineación"}
+		var first, second []string
+		for i, label := range short {
+			item := fmt.Sprintf("%d %s", i+1, label)
+			if i == m.fullSettingsTab {
+				item = selectedStyle.Render("[" + item + "]")
+			} else {
+				item = mutedStyle.Render(item)
+			}
+			if i < 2 {
+				first = append(first, item)
+			} else {
+				second = append(second, item)
+			}
+		}
+		b.WriteString(m.truncate(strings.Join(first, "   "), cardW) + "\n")
+		b.WriteString(m.truncate(strings.Join(second, "   "), cardW) + "\n")
+	} else {
+		var parts []string
+		for i, t := range fullSettingsTabs {
+			if i == m.fullSettingsTab {
+				parts = append(parts, selectedStyle.Render("["+t+"]"))
+			} else {
+				parts = append(parts, mutedStyle.Render(t))
+			}
+		}
+		b.WriteString(m.truncate(strings.Join(parts, "  "), cardW) + "\n")
+	}
 	scope := "configuración v2 · los cambios se guardan al instante"
 	if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceSettings {
 		scope = "preferencias de aplicación · compartidas entre espacios de dispositivo"
 	}
+	if compact {
+		scope = "Preferencias · guardado automático"
+	}
 	b.WriteString(mutedStyle.Render(m.truncate(scope, cardW)) + "\n\n")
 
 	rows := m.fullSettingsRows(inner)
-	b.WriteString(m.panelStyle(false).Width(cardW).Render(strings.Join(rows, "\n")) + "\n")
+	start, end := 0, len(rows)
+	if compact {
+		chrome := 0
+		if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceSettings {
+			chrome = m.workspaceChromeLineCount(tb)
+		}
+		statusRows := 0
+		if m.fullSettingsErr != "" || m.fullSettingsMsg != "" || m.fullSettingsCapture {
+			statusRows = 1
+		}
+		available := m.height - chrome - 1 - 2 - 1 - 2 - 2 - statusRows
+		if available < 1 {
+			available = 1
+		}
+		if available < len(rows) {
+			end = min(len(rows), m.fullSettingsIdx+1)
+			start = max(0, end-available)
+			if end == 0 {
+				end = min(available, len(rows))
+			}
+		}
+	}
+	b.WriteString(m.panelStyle(false).Width(cardW).Render(strings.Join(rows[start:end], "\n")) + "\n")
+	if start > 0 || end < len(rows) {
+		b.WriteString(mutedStyle.Render(fmt.Sprintf("filas %d–%d de %d", start+1, end, len(rows))) + "\n")
+	}
 
 	if m.fullSettingsErr != "" {
 		b.WriteString(errorStyle.Render("! "+m.fullSettingsErr) + "\n")
@@ -543,6 +596,15 @@ func (m *Model) fullSettingsView() string {
 		configHint = filepath.Join("…", filepath.Base(configPath)) + " · se guarda solo"
 	}
 	b.WriteString(mutedStyle.Render(m.truncate(configHint, cardW)) + "\n")
-	b.WriteString(footerStyle.Render(m.truncate(m.fullSettingsHint(), cardW)))
+	if compact {
+		hint := "↑/↓ mover · ←/→ editar · tab pestaña"
+		back := "esc volver"
+		if m.isASCII() {
+			hint, back = "up/down mover - left/right editar - tab grupos", "esc volver"
+		}
+		b.WriteString(footerStyle.Render(m.truncate(hint, cardW)) + "\n" + footerStyle.Render(back))
+	} else {
+		b.WriteString(footerStyle.Render(m.truncate(m.fullSettingsHint(), cardW)))
+	}
 	return b.String()
 }

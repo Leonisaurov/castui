@@ -12,9 +12,26 @@
 | Exact-SHA hosted qualification | PASS | Code SHA `bb7f6f82bf1133331051ef730bc27c6acb58d632`: [CI 6/6, including Go 1.26.0](https://github.com/Leonisaurov/castui/actions/runs/52948213435), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52948213461), and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52948213506). |
 | Roku item identity | LIMITED / NOT TESTED | Official ECP `query/media-player` has no stable current-item identifier; same-plugin/same-duration replacement remains ambiguous. No physical Roku or LAN tested. |
 
-Next: add real PTY evidence for visible Settings, queue and remote navigation
-at 40x18 and 100x40 with synthetic fixtures. Keep Roku ambiguous identity
-fail-closed.
+Next: continue Roku long-distance seek batches with bounded Fwd/Rev commands,
+receiver re-observation, deadline/no-progress cancellation and explicit
+approximate 10-second granularity. Keep ambiguous Roku identity fail-closed.
+
+## Phase XXXVII — responsive compact TUI (LOCAL VERIFIED)
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Compact remote at 40x18 | PASS | Nine-line control body shows LCD, D-pad, all transport/utility buttons, progress and a short hint; Unicode/ASCII fixtures verify labels and geometry. |
+| Settings and queue viewport | PASS | Four Settings tabs remain discoverable, last binding scrolls into view, and queue selection stays visible in compact rows. |
+| Off-viewport mouse hit testing | PASS | Inline controls beyond the terminal dimensions reject clicks; geometry fixtures cover visible/offscreen cases. |
+| Model resize with bottom focus | PASS | `volplus` remains visible and clickable across 100x40 → 40x18 `WindowSizeMsg`. |
+| Real PTY keyboard/mouse flow | PASS at 40x18 | Synthetic 40x18 PTY traversed all 18 enabled controls, reached Settings binding 24/24, selected queue item 2, produced one Pause click, and no command on blank-space click. |
+| Real PTY screenshots | PASS as captures | Live terminal PNGs at 40x18 and 100x40 are in `docs/evidence/castui-pty-*-after.png`; the 40x18 remote PNG predates the last D-pad label-only fix, and 100x40 was captured before a later resize. Final labels are covered by fixtures/live PTY observation. |
+| Interactive terminal resize | NOT TESTED | The Cloud window drifted to 134x51; an exact 100x40 assertion then failed. No clean held-focus physical-window resize is claimed. |
+| Full local Go suite, vet and build | PASS | `bash /tmp/check test -p=1 ./... -count=1 -timeout=180s`, `bash /tmp/check vet ./...`, `bash /tmp/check build -p=1 ./...`. |
+
+No receiver, LAN, physical terminal, merge or release was used. Exact hosted
+qualification is pending for this new source SHA; the prior 735ec4f checkpoint
+is not evidence for these TUI changes.
 
 
 ## Phase XXXIII — Roku cancellation and bounded long seek (VERIFIED)

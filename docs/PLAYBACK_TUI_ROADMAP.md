@@ -293,3 +293,36 @@ hosted qualification before the following roadmap increment. Source SHA
 `735ec4f7be05ba51ea80f9617d051a33c54b09eb` passed CI 6/6
 (`52951527236`), Termux Runtime 4/4 (`52951527241`) and distribution 5/5
 (`52951527246`); links are in `docs/PROGRESS.md`.
+
+## Phase XXXVII — compact controls and responsive evidence
+
+The remote uses a compact nine-line body when the terminal is at most 20 rows
+high. At 40x18, the LCD, D-pad, transport, Stop, volume, mute, sound, seek
+progress and brief hint all fit. Compact labels resolve through the existing
+configured/glyph-aware button definitions. Settings exposes its four tabs and
+scrolls the selected binding into the visible window; the queue uses compact
+two-line rows. Hit testing checks the viewport so clipped inline controls do
+not activate outside the screen. Unicode/ASCII geometry tests cover visible
+and off-viewport hit targets.
+
+The exact 40x18 PTY flow passed with synthetic state: binding 24/24, queue item
+two selected, all 18 remote controls reached by Tab, one visible Pause click,
+and no command from a click in blank visible space. The fixture resize check
+also proves that selected Vol+ remains visible and clickable after model
+dimensions change from 100x40 to 40x18. Real terminal screenshots for Settings,
+queue and remote are in `docs/evidence/castui-pty-*-after.png`.
+
+Limit: the 40x18 remote PNG predates the final D-pad label-only correction;
+the final label set is covered by the compact geometry fixture and was seen in
+the live PTY. The Cloud terminal window later drifted from the requested
+dimensions to 134x51 during window-manager resizing. The subsequent 100x40 PTY
+assertion failed on the actual 134x51 report and is not counted as a pass. The
+PNGs were captured before that resize. A clean interactive physical-window resize while
+holding a bottom button is not qualified; the deterministic model resize and
+the exact compact PTY flow are. Hardware, LAN and receiver behavior remain
+NOT TESTED.
+
+Next increment: bounded Roku long-distance seek batches, with receiver
+re-observation after each batch, deadline/no-progress cancellation and an
+explicit approximate 10-second Fwd/Rev contract. Do not promise absolute
+position or mark physical Roku tested.

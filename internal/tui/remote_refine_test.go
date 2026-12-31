@@ -242,10 +242,13 @@ func TestResizeInvalidatesLayout(t *testing.T) {
 	if m.layout() == nil || m.layout() == old {
 		t.Fatal("re-render must rebuild layout")
 	}
-	y, x, _ := cellOf(m.layout(), "playpause")
+	// At 52x20 the inline remote is clipped by the main viewport. Click a
+	// visible top-row button; the transport row is intentionally unreachable
+	// until the dedicated remote screen is opened.
+	y, x, _ := cellOf(m.layout(), "back")
 	runCmd(t, update(t, m, clickAt(m.layout(), x, y)))
-	if !rs.has("pause") {
-		t.Fatalf("post-resize click failed: %v", rs.calls)
+	if !rs.has("back") {
+		t.Fatalf("post-resize visible click failed: %v", rs.calls)
 	}
 }
 

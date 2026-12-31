@@ -11,6 +11,7 @@ import (
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/queue"
+	"github.com/leonisauro/castui/internal/remote"
 )
 
 // Run this test only from an isolated real PTY. It is skipped in ordinary
@@ -62,7 +63,7 @@ func TestPTYVisualProofSettingsQueueRemote(t *testing.T) {
 		t.Skip("requires an explicitly allocated controlling PTY")
 	}
 	m, streamSession := newTestModel(t)
-	remoteSession := &fakeRemoteSession{}
+	remoteSession := &fakeRemoteSession{extra: []remote.Command{remote.CmdStop, remote.CmdPrev, remote.CmdNext, remote.CmdUnmute}}
 	attachRemoteSvc(t, m, remoteSession, "SYNTHETIC-PTY-REMOTE")
 	streamSession.state = cast.State{PlayerState: "PLAYING", Position: 25 * time.Second, Duration: 100 * time.Second}
 	m.tab().state = streamSession.state
@@ -72,7 +73,10 @@ func TestPTYVisualProofSettingsQueueRemote(t *testing.T) {
 		queue.Item{ID: "two", Title: "Siguiente muestra.mkv", Source: queue.Source{Path: "/fixture/next.mkv"}},
 	)
 
-	recorder := &ptyScreenRecorder{Model: m, seen: map[string]int{}}
+	recorder := &ptyScreenRecorder{
+		Model: m, seen: map[string]int{}, focusSeen: map[string]bool{},
+		focusExpected: map[string]bool{}, queueSeen: map[int]bool{},
+	}
 	p := tea.NewProgram(recorder)
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
@@ -80,6 +84,9 @@ func TestPTYVisualProofSettingsQueueRemote(t *testing.T) {
 	m = recorder.Model
 	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
+	}
+	if expected := os.Getenv("CASTUI_PTY_EXPECT_FINAL_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
+		t.Fatalf("PTY ended at %dx%d, expected final %s", m.width, m.height, expected)
 	}
 	if !m.quitting {
 		t.Fatal("PTY flow did not quit cleanly")
@@ -99,17 +106,32 @@ func TestPTYVisualProofSettingsQueueRemote(t *testing.T) {
 	if !remoteSession.has("pause") {
 		t.Fatalf("remote mouse action did not send Pause; commands=%v", remoteSession.calls)
 	}
+	if !recorder.queueSeen[1] {
+		t.Error("real PTY queue flow never selected the second item")
+	}
+	if m.fullSettingsIdx != len(keybindingActions)-1 {
+		t.Errorf("real PTY Settings flow ended before the last visible binding: selected=%d last=%d", m.fullSettingsIdx, len(keybindingActions)-1)
+	}
 	if m.tab().q.Len() != 2 || m.tab().mediaTitle != "Demo sintético" {
 		t.Fatalf("queue/playback fixture changed unexpectedly: queue=%d title=%q", m.tab().q.Len(), m.tab().mediaTitle)
 	}
 	if len(remoteSession.calls) != 1 {
 		t.Fatalf("expected one user click command, got %v", remoteSession.calls)
 	}
+	for id := range recorder.focusExpected {
+		if !recorder.focusSeen[id] {
+			t.Errorf("real PTY keyboard traversal never focused enabled button %q", id)
+		}
+	}
+	t.Logf("real PTY verified %dx%d; last Settings binding=%d/%d; remote focus visited=%d/%d; visible click commands=%v", m.width, m.height, m.fullSettingsIdx+1, len(keybindingActions), len(recorder.focusSeen), len(recorder.focusExpected), remoteSession.calls)
 }
 
 type ptyScreenRecorder struct {
 	*Model
-	seen map[string]int
+	seen          map[string]int
+	focusSeen     map[string]bool
+	focusExpected map[string]bool
+	queueSeen     map[int]bool
 }
 
 func (r *ptyScreenRecorder) Init() tea.Cmd { return r.Model.Init() }
@@ -118,6 +140,12 @@ func (r *ptyScreenRecorder) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	model, cmd := r.Model.Update(msg)
 	if updated, ok := model.(*Model); ok {
 		r.Model = updated
+		if r.Model.remoteFocus != "" && (r.Model.remoteOpen || r.Model.showRemoteInline) {
+			r.focusSeen[r.Model.remoteFocus] = true
+		}
+		if r.Model.queueOpen {
+			r.queueSeen[r.Model.queueIdx] = true
+		}
 	}
 	return r, cmd
 }
@@ -125,5 +153,14 @@ func (r *ptyScreenRecorder) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (r *ptyScreenRecorder) View() tea.View {
 	_, screen := r.Model.frameAndScreen()
 	r.seen[screen]++
+	if screen == screenRemote && r.Model.remoteFocus != "" {
+		r.focusSeen[r.Model.remoteFocus] = true
+		for _, button := range r.Model.focusableButtons(r.Model.tab()) {
+			r.focusExpected[button.id] = true
+		}
+	}
+	if screen == screenQueue {
+		r.queueSeen[r.Model.queueIdx] = true
+	}
 	return r.Model.View()
 }

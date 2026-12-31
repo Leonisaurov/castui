@@ -507,6 +507,9 @@ func (m *Model) queueView() string {
 		return m.playlistView()
 	}
 	tb := m.tab()
+	if tb != nil && (m.width > 0 && m.width < 56 || m.height > 0 && m.height <= 20) {
+		return m.queueCompactView(tb)
+	}
 	var b strings.Builder
 	b.WriteString(titleStyle.Render("castui") + mutedStyle.Render("  "+m.t("cola de reproducción", "playback queue")) + "\n")
 	if tb == nil {
@@ -559,9 +562,90 @@ func (m *Model) queueView() string {
 	if n := m.noticeView(); n != "" {
 		b.WriteString("\n" + n)
 	}
-	footer := "p listas · h historial · ↑/↓ seleccionar · [/] reordenar · n siguiente · ctrl+x quitar pendientes · r repetir · s mezclar · enter reproducir · x eliminar · esc cerrar"
-	b.WriteString("\n" + footerStyle.Render(m.truncate(footer, m.width)))
+	help := []string{
+		"p listas · h historial · ↑/↓ elegir · [/] mover · n siguiente",
+		"r repetir · s mezclar · enter reproducir · x quitar",
+		"ctrl+x limpiar pendientes · esc cerrar",
+	}
+	if m.isASCII() {
+		help = []string{
+			"p listas - h historial - up/down elegir - [/] mover",
+			"n siguiente - r repetir - s mezclar - enter reproducir",
+			"x quitar - ctrl+x limpiar pendientes - esc cerrar",
+		}
+	}
+	for _, line := range help {
+		b.WriteString("\n" + footerStyle.Render(m.truncate(line, m.width)))
+	}
 	return b.String()
+}
+
+func (m *Model) queueCompactView(tb *tab) string {
+	w := m.width
+	if w <= 0 {
+		w = 40
+	}
+	var b strings.Builder
+	b.WriteString(titleStyle.Render("Cola") + "\n")
+	summary := "cola vacía · añade medios desde Archivos"
+	if tb.q.Len() > 0 {
+		summary = fmt.Sprintf("%d elementos · actual %d/%d · repetir %s", tb.q.Len(), tb.q.Index()+1, tb.q.Len(), tb.repeat.String())
+	}
+	b.WriteString(mutedStyle.Render(m.truncate(summary, w)) + "\n")
+	chrome := 0
+	if tb.workspace.mode == workspaceCast {
+		chrome = m.workspaceChromeLineCount(tb) // includes the Files/Library selector
+	} else {
+		chrome = m.workspaceChromeLineCount(tb)
+	}
+	maxItems := max(1, (m.height-chrome-6)/2)
+	start := 0
+	if m.queueIdx >= maxItems {
+		start = m.queueIdx - maxItems + 1
+	}
+	end := min(tb.q.Len(), start+maxItems)
+	for i := start; i < end; i++ {
+		it, _ := tb.q.At(i)
+		marker := "  "
+		if i == m.queueIdx {
+			marker = "› "
+			if m.isASCII() {
+				marker = "> "
+			}
+		}
+		title := m.truncate(it.Title, max(1, w-6))
+		line := fmt.Sprintf("%s%02d %s", marker, i+1, title)
+		if i == m.queueIdx {
+			b.WriteString(selectedStyle.Render(line) + "\n")
+		} else {
+			b.WriteString(line + "\n")
+		}
+		kind := "archivo"
+		if it.Source.IsURL() {
+			kind = "URL"
+		}
+		meta := "   " + kind
+		if i == tb.q.Index() {
+			meta += " · reproduciendo"
+		}
+		b.WriteString(mutedStyle.Render(m.truncate(meta, w)) + "\n")
+	}
+	if start > 0 || end < tb.q.Len() {
+		b.WriteString(mutedStyle.Render(fmt.Sprintf("elementos %d–%d de %d", start+1, end, tb.q.Len())) + "\n")
+	}
+	if n := m.noticeView(); n != "" {
+		b.WriteString(m.truncate(strings.TrimSpace(n), w) + "\n")
+	}
+	help1 := "↑/↓ elegir · Enter reproducir"
+	help2 := "N siguiente · [/] mover · R repetir"
+	help3 := "X quitar · Esc volver"
+	if m.isASCII() {
+		help1, help2, help3 = "up/down elegir - enter reproducir", "n siguiente - [/] mover - r repetir", "x quitar - esc volver"
+	}
+	b.WriteString(footerStyle.Render(m.truncate(help1, w)) + "\n")
+	b.WriteString(footerStyle.Render(m.truncate(help2, w)) + "\n")
+	b.WriteString(footerStyle.Render(m.truncate(help3, w)))
+	return strings.TrimRight(b.String(), "\n")
 }
 
 func (m *Model) urlView() string {
