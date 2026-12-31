@@ -578,3 +578,18 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Roku hardware / LAN | NOT TESTED | No physical receiver or network used. |
 | Local Go tests, vet, build | PASS | Full suite, vet, and `cmd/castui` build passed under TCR. |
 | Exact-SHA hosted qualification | PASS | Source SHA `a13b3015941992681824eb573487e05c2cc7e7a8`: CI 6/6 (`53046792887`), Termux Runtime 4/4 (`53046792814`), distribution 5/5 (`53046792874`); each run's head SHA matched. |
+
+## Phase XLVI — per-device artwork in PTY and identity merge
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Distinct device artwork | PASS | Real ffmpeg frames: global `off/none`; Alpha and Beta `auto/unicode`; 1412-byte red and blue frames drawn. Independent archive SHA-256 `fb59978a1ffff0ef80d454948602ae08aeebb36eecd8b8344672bba4b228b95d`. |
+| Interactive F1 PTY 40x18 and 100x40 | PASS | Production Bubble Tea view; Tab showed Beta blue and Shift+Tab Alpha red. Stable IDs, media URLs, queue and playback states remained unchanged. |
+| F2 PTY 40x18 and 100x40 | PASS | Tab/Enter Left, Ctrl+Down/Enter Down, ignored right/middle click and accepted left-click Home; exact fixture commands `[left down home]`. |
+| Stable identity merge | PASS | Newly discovered Cast capability merged into the existing Remote workspace; appearance overrides and live session/media were preserved. Provisional identity refusal also passes. |
+| Browser preview policy | PASS | Remains global because file previews precede device ownership; F1 playback uses stable-device overrides. No browser behavior changed. |
+| Physical terminal/Roku, Kitty/SIXEL | NOT TESTED | PTYs and generated media are synthetic/local; no physical device, LAN or terminal image protocol was used. PNG export is not claimed. |
+
+Next: fixture-driven improvement of Roku seek uncertainty/recovery messaging;
+same-app/same-duration item replacement remains unidentifiable through ECP,
+and physical Roku behavior remains NOT TESTED.

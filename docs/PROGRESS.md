@@ -1406,6 +1406,57 @@ not mockups. A native TUI design/PTY skill was not present in the selected
 skills catalog. Physical terminal behavior, receiver playback and Roku remain
 NOT TESTED.
 
+## Phase XLVI — per-device artwork in real PTY and identity merge
+
+The independent archive `castui-d124-artwork-override-independent.zip` was
+materialized and its SHA-256 checked as
+`fb59978a1ffff0ef80d454948602ae08aeebb36eecd8b8344672bba4b228b95d`. Its
+two-video frame test passed with global `off/none`, device A `auto/unicode`
+and a decoded/drawn 1412-byte frame, and device B inheriting `off/none` with
+zero frame bytes. Synthetic clips were generated locally by ffmpeg.
+
+The production Bubble Tea F1 view was driven in a real controlling PTY at
+40x18 and 100x40. Each run displayed a decoded red Alpha frame, Tab switched
+to a decoded blue Beta frame, and Shift+Tab returned to Alpha; the test then
+asserted the two stable physical IDs, media URLs, queue contents and playback
+states were unchanged. Both runs passed and logged `alpha=1412B red frame,
+beta=1412B blue frame`. Separate real F2 PTY runs at both sizes drove Tab and
+Enter to Left, Ctrl+Down and Enter to Down, ignored right and middle clicks,
+and accepted one left click on Home. They passed with the exact fixture
+command list `[left down home]`.
+
+Added `TestDeviceAppearanceOverrideSurvivesCapabilityMerge`: merging a newly
+discovered Cast capability into an existing Android TV Remote workspace keeps
+the stable physical identity and both per-device appearance overrides, while
+preserving its active session and media URL/title. It passes alongside
+`TestUnifiedDeviceShowsStreamingAndRemoteCapabilities` and the stable-identity
+refusal test. Independent real-frame output was
+`global=off/none A=auto/unicode A_frame_bytes=1412 A_drawn=true B=off/none
+B_frame_bytes=0 B_drawn=false`.
+
+Browser previews intentionally remain global: they preview a selected local
+file before it belongs to a playback device, so there is no stable device
+identity to select an override. F1 playback artwork resolves the current
+device override. No browser setting was changed. The desktop PTY was observed
+live; PNG export is not claimed. Physical Roku, LAN, physical terminals and
+Kitty/SIXEL remain NOT TESTED.
+
+Focused tests passed with
+`GOMAXPROCS=1 GOMEMLIMIT=768MiB bash /tmp/check test ./internal/tui -run
+'^(TestIndependentDeviceOverridesActualFrames|TestPTYDeviceArtworkOverrideFrames|TestDeviceArtworkPreferencesInheritAndPersistByStableID|TestDeviceAppearanceSettingsRequireStableIdentity|TestUnifiedDeviceShowsStreamingAndRemoteCapabilities)$'
+-count=1 -v` (the environment-gated PTY test skips without an allocated PTY;
+its two interactive PTY runs passed separately). The new merge test passed
+with `GOMAXPROCS=1 GOMEMLIMIT=768MiB bash /tmp/check test ./internal/tui -run
+'^TestDeviceAppearanceOverrideSurvivesCapabilityMerge$' -count=1 -v`.
+
+Next viable Cloud slice: improve user-visible Roku seek uncertainty and
+recovery status using existing fresh-observation and bounded-batch states,
+with deterministic loopback ECP fixtures. Official ECP status has no stable
+per-item identity, so Cloud cannot establish the physical item or test a real
+receiver. Keep same-app/same-duration replacement fail-closed; do not claim
+absolute seek or hardware behavior. Browser per-device appearance remains out
+of scope because previews do not have a device owner.
+
 The descriptor pins file identity but does not freeze bytes if another process
 modifies the same inode in place; CastUI does not copy entire media files.
 Physical hardware, LAN and release actions were not used. Exact source SHA

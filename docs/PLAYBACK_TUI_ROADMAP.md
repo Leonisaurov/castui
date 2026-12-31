@@ -566,3 +566,26 @@ Next: verify visible per-device artwork/backend behavior in compact and wide
 real PTY sessions with actual synthetic video frames; then continue F2
 capability-aware mouse/focus design. Physical Roku, LAN, and physical terminal
 image protocol testing remain NOT TESTED.
+
+## Phase XLVI — real PTY artwork overrides and discovery merge
+
+Phase XLV now has real interactive F1 terminal evidence. In controlled PTYs at
+40x18 and 100x40, two ffmpeg-generated clips with distinct red and blue frames
+were presented by the production Bubble Tea view. Tab and Shift+Tab switched
+the actual rendered frame and view; the test verified stable identity, media
+URL, queue and playback state stayed unchanged. Global artwork/backend values
+were `off/none`; each stable device explicitly overrode them as `auto/unicode`.
+The same PTY sizes passed the F2 keyboard/click fixture with `[left down home]`
+and right/middle click rejection. Full run details are in `docs/PROGRESS.md`.
+
+The identity-merge regression proves an added Cast capability does not drop an
+existing Android TV Remote device's stable-ID artwork overrides or replace its
+active session/media. Provisional identities still cannot save an override.
+Browser previews remain intentionally global because they precede device
+selection and are not owned by a playback tab.
+
+Next Cloud work should improve Roku seek uncertainty and recovery reporting
+using bounded fixture-driven batches. Roku ECP has no current-item token, so
+same-app, same-duration external replacement remains indistinguishable and
+must stay fail-closed. Physical Roku, LAN, physical terminal image protocol,
+and PNG export were NOT TESTED or claimed.

@@ -82,3 +82,32 @@ func TestDeviceAppearanceSettingsRequireStableIdentity(t *testing.T) {
 		t.Fatalf("override persisted without stable identity: %#v", m.cfgDeviceAppearance)
 	}
 }
+
+func TestDeviceAppearanceOverrideSurvivesCapabilityMerge(t *testing.T) {
+	stream := device.FromCastDevice("Fixture TV", "192.0.2.43", "Model X", "cast-fixture", device.CastPort)
+	remote := device.FromAndroidTVRemoteDevice("Fixture TV", "192.0.2.43", "Model X", "aa:bb:cc:dd:ee:ff", device.AndroidTVRemotePort)
+	stream.HardwareID = remote.HardwareID
+	streamDevice := device.Device{Kind: device.KindCast, Name: stream.DisplayName, Host: "192.0.2.43", Port: device.CastPort, ID: stream.ID, Source: "cast", PhysicalDevice: &stream}
+	remoteDevice := device.Device{Kind: device.KindAndroidTVRemote, Name: remote.DisplayName, Host: "192.0.2.43", Port: device.AndroidTVRemotePort, ID: remote.ID, Source: "androidtv-remote-v2", PhysicalDevice: &remote}
+
+	m, _ := newTestModel(t)
+	tb := &tab{dev: remoteDevice, session: newFakeSession(), media: &fakeMedia{}, mediaURL: "http://fixture.invalid/active.mp4", mediaTitle: "Active fixture"}
+	m.tabs = append(m.tabs, tb)
+	stableID := tb.dev.PhysicalID()
+	m.cfgDeviceAppearance = map[string]config.DeviceAppearance{stableID: {VideoArtwork: "off", ImageBackend: "none"}}
+	beforeSession, beforeMedia, beforeURL, beforeTitle := tb.session, tb.media, tb.mediaURL, tb.mediaTitle
+
+	merged := m.mergeDeviceIntoTabs(streamDevice)
+	if merged.PhysicalID() != stableID || tb.dev.PhysicalID() != stableID {
+		t.Fatalf("capability merge changed physical identity: merged=%q tab=%q original=%q", merged.PhysicalID(), tb.dev.PhysicalID(), stableID)
+	}
+	if got := m.videoArtworkPreference(tb); got != "off" {
+		t.Fatalf("merged identity lost video artwork override: %q", got)
+	}
+	if got := m.imageBackendPreference(tb); got != "none" {
+		t.Fatalf("merged identity lost image backend override: %q", got)
+	}
+	if tb.session != beforeSession || tb.media != beforeMedia || tb.mediaURL != beforeURL || tb.mediaTitle != beforeTitle {
+		t.Fatal("capability merge replaced the active session or media")
+	}
+}
