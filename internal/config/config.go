@@ -164,6 +164,7 @@ const (
 	KeyRemoteInfo    = "remote_info"         // default "i"
 	KeyRemoteNext    = "remote_next"         // default "n"
 	KeyRemoteStop    = "remote_stop"         // default "s"
+	KeyRemoteReplay  = "remote_replay"       // default "e"
 	KeyQueue         = "queue"               // default "c"
 	KeyBrowser       = "browser"             // default "l"
 	KeyURL           = "url"                 // default "u"
@@ -194,6 +195,7 @@ func DefaultKeybindings() map[string]string {
 		KeyRemoteInfo:    "i",
 		KeyRemoteNext:    "n",
 		KeyRemoteStop:    "s",
+		KeyRemoteReplay:  "e",
 		KeyQueue:         "c",
 		KeyBrowser:       "l",
 		KeyURL:           "u",

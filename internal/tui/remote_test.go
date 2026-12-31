@@ -10,6 +10,7 @@ import (
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/remote"
 )
 
 // newRokuModel makes the active tab a Roku-like streaming session AND
@@ -91,6 +92,53 @@ func TestRemoteButtonLabelsUseDeviceAndProtocolOverrides(t *testing.T) {
 	}
 }
 
+func TestRokuReplayOccupiesPhysicalSlotOnlyWhenAdvertised(t *testing.T) {
+	m, rs := newRokuModel(t)
+	if got := m.liveRemoteCaps().Supported(remote.CmdReplay); !got {
+		t.Fatal("Roku ECP fixture did not advertise Instant Replay")
+	}
+	l := m.beginRemoteLayoutForWidth(m.tab(), 60)
+	row := l.rowAt(bodyYTransport)
+	if row == nil {
+		t.Fatal("physical playback row missing")
+	}
+	var replay, previous bool
+	for _, item := range row.items {
+		replay = replay || item.id == "replay"
+		previous = previous || item.id == "prev"
+	}
+	if !replay || previous {
+		t.Fatalf("Roku physical slot replay=%v previous=%v", replay, previous)
+	}
+	update(t, m, key("k"))
+	cmd := update(t, m, key(m.effectiveKey(config.KeyRemoteReplay)))
+	if cmd == nil {
+		t.Fatal("configured replay shortcut did not dispatch")
+	}
+	update(t, m, cmd())
+	if !rs.has("replay") {
+		t.Fatalf("Roku replay command not sent: %v", rs.calls)
+	}
+}
+
+func TestReplaySlotIsAbsentWhenReceiverDoesNotAdvertiseIt(t *testing.T) {
+	m, rs := newRokuModel(t)
+	rs.omitReplay = true
+	l := m.beginRemoteLayoutForWidth(m.tab(), 60)
+	row := l.rowAt(bodyYTransport)
+	if row == nil {
+		t.Fatal("physical playback row missing")
+	}
+	var replay, previous bool
+	for _, item := range row.items {
+		replay = replay || item.id == "replay"
+		previous = previous || item.id == "prev"
+	}
+	if replay || !previous {
+		t.Fatalf("unsupported replay was drawn: replay=%v previous=%v", replay, previous)
+	}
+}
+
 func TestRemoteActionShortcutUsesConfiguredBinding(t *testing.T) {
 	m, r := newRokuModel(t)
 	m.cfgKeybindings = map[string]string{config.KeyRemoteHome: "H"}
@@ -120,8 +168,8 @@ func TestRemoteHintsOnlyAdvertiseSupportedCommands(t *testing.T) {
 			t.Fatalf("unsupported command was advertised: %q in %q", unsupported, actions)
 		}
 	}
-	if !strings.Contains(actions, "i info") {
-		t.Fatalf("supported info command missing from shortcut hint: %q", actions)
+	if !strings.Contains(actions, "i options") {
+		t.Fatalf("supported Options command missing from shortcut hint: %q", actions)
 	}
 	modes := m.remoteModeShortcutsHint()
 	for _, unsupported := range []string{"t texto", "l apps", "0-9"} {
@@ -274,7 +322,7 @@ func TestRemoteHelpMatchesMappings(t *testing.T) {
 		}
 	}
 	shortcuts := m.remoteActionShortcutsHint()
-	for _, hint := range []string{"f avance", "r rebobinar", "m mute", "i info", "h inicio"} {
+	for _, hint := range []string{"f avance", "r rebobinar", "m mute", "i options", "h inicio"} {
 		if !strings.Contains(strings.Join(shortcuts[:], " "), hint) {
 			t.Errorf("remote view does not show supported shortcut %q: %v", hint, shortcuts)
 		}

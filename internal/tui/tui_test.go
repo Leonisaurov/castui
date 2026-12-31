@@ -27,13 +27,14 @@ import (
 // autonomous remote path (devicesvc -> SendRemote). It records universal
 // commands and advertises Roku-like caps.
 type fakeRemoteSession struct {
-	id     string
-	calls  []string
-	args   []string
-	err    error
-	closed bool
-	extra  []remote.Command // additional advertised commands (text/digit/apps tests)
-	apps   []remote.App
+	id         string
+	calls      []string
+	args       []string
+	err        error
+	closed     bool
+	omitReplay bool
+	extra      []remote.Command // additional advertised commands (text/digit/apps tests)
+	apps       []remote.App
 }
 
 func (f *fakeRemoteSession) Apps(_ context.Context) ([]remote.App, error) {
@@ -54,9 +55,17 @@ func (f *fakeRemoteSession) State() remote.SessionState {
 func (f *fakeRemoteSession) Caps() remote.Caps {
 	cmds := []remote.Command{
 		remote.CmdUp, remote.CmdDown, remote.CmdLeft, remote.CmdRight, remote.CmdOK,
-		remote.CmdHome, remote.CmdBack, remote.CmdInfo,
+		remote.CmdHome, remote.CmdBack, remote.CmdInfo, remote.CmdReplay,
 		remote.CmdVolUp, remote.CmdVolDown, remote.CmdMute,
 		remote.CmdPlay, remote.CmdPause, remote.CmdRewind, remote.CmdFastForward,
+	}
+	if f.omitReplay {
+		for i, cmd := range cmds {
+			if cmd == remote.CmdReplay {
+				cmds = append(cmds[:i], cmds[i+1:]...)
+				break
+			}
+		}
 	}
 	all := append(cmds, f.extra...)
 	caps := remote.Caps{Commands: all}
@@ -69,7 +78,7 @@ func (f *fakeRemoteSession) Caps() remote.Caps {
 		case remote.CmdVolUp, remote.CmdVolDown, remote.CmdMute:
 			caps.Volume = true
 		case remote.CmdPlay, remote.CmdPause, remote.CmdPlayPause, remote.CmdStop,
-			remote.CmdRewind, remote.CmdFastForward, remote.CmdPrev, remote.CmdNext:
+			remote.CmdRewind, remote.CmdFastForward, remote.CmdPrev, remote.CmdNext, remote.CmdReplay:
 			caps.Transport = true
 		case remote.CmdChannelUp, remote.CmdChannelDown, remote.CmdDigit:
 			caps.Channel = true

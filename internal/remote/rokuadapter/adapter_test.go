@@ -83,7 +83,7 @@ func splitHostPort(t *testing.T, raw string) (string, int) {
 func TestCapsAdvertiseTextDigitLaunch(t *testing.T) {
 	sess, _ := connectFake(t)
 	caps := sess.Caps()
-	for _, cmd := range []remote.Command{remote.CmdText, remote.CmdDigit, remote.CmdLaunchApp, remote.CmdHome} {
+	for _, cmd := range []remote.Command{remote.CmdText, remote.CmdDigit, remote.CmdLaunchApp, remote.CmdHome, remote.CmdReplay} {
 		if !caps.Supported(cmd) {
 			t.Errorf("caps do not support %s", cmd)
 		}
@@ -94,6 +94,16 @@ func TestCapsAdvertiseTextDigitLaunch(t *testing.T) {
 	}
 	if _, ok := sess.(remote.AppLister); !ok {
 		t.Fatal("session must implement remote.AppLister")
+	}
+}
+
+func TestInstantReplayUsesOfficialECPKey(t *testing.T) {
+	sess, f := connectFake(t)
+	if err := sess.Send(context.Background(), remote.CmdReplay, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.postList(); len(got) != 1 || got[0] != "/keypress/InstantReplay" {
+		t.Fatalf("instant replay ECP posts = %v", got)
 	}
 }
 

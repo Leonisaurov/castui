@@ -53,7 +53,7 @@ type remoteButton struct {
 var remoteButtons = []remoteButton{
 	{id: "back", label: "↩", name: "Back", cmd: remote.CmdBack, row: 0, col: 0},
 	{id: "home", label: "⌂", name: "Home", cmd: remote.CmdHome, row: 0, col: 2},
-	{id: "info", label: "i", name: "Info", cmd: remote.CmdInfo, row: 0, col: 4},
+	{id: "info", label: "*", name: "Options", cmd: remote.CmdInfo, row: 0, col: 4},
 
 	{id: "up", label: "▲", name: "Up", cmd: remote.CmdUp, row: 1, col: 2},
 	{id: "left", label: "◀", name: "Left", cmd: remote.CmdLeft, row: 2, col: 1},
@@ -62,6 +62,7 @@ var remoteButtons = []remoteButton{
 	{id: "down", label: "▼", name: "Down", cmd: remote.CmdDown, row: 3, col: 2},
 
 	{id: "prev", label: "|◀◀", name: "Previous", cmd: remote.CmdPrev, row: 4, col: 0},
+	{id: "replay", label: "↶", name: "Replay", cmd: remote.CmdReplay, row: 4, col: 0},
 	{id: "rew", label: "◀◀", name: "Rewind", cmd: remote.CmdRewind, row: 4, col: 1},
 	{id: "playpause", label: "▶❚❚", name: "Play / Pause", cmd: remote.CmdPlayPause, row: 4, col: 2},
 	{id: "ff", label: "▶▶", name: "Fast-forward", cmd: remote.CmdFastForward, row: 4, col: 3},
@@ -289,6 +290,12 @@ func (m *Model) buttonDisabledReason(tb *tab, b remoteButton) string {
 func (m *Model) focusableButtons(tb *tab) []remoteButton {
 	out := make([]remoteButton, 0, len(remoteButtons))
 	for _, b := range remoteButtons {
+		if b.id == "prev" && m.liveRemoteCaps() != nil && m.liveRemoteCaps().Supported(remote.CmdReplay) {
+			continue // this physical slot is the receiver's Replay key
+		}
+		if b.id == "replay" && (m.liveRemoteCaps() == nil || !m.liveRemoteCaps().Supported(remote.CmdReplay)) {
+			continue
+		}
 		if m.buttonEnabled(tb, b) {
 			out = append(out, b)
 		}
@@ -894,6 +901,8 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 		return m, m.activateButton(tb, "next")
 	case m.effectiveKey(config.KeyRemoteStop):
 		return m, m.activateButton(tb, "stop")
+	case m.effectiveKey(config.KeyRemoteReplay):
+		return m, m.activateButton(tb, "replay")
 	case "=":
 		if m.effectiveKey(config.KeyRemoteVolUp) == "+" {
 			return m, m.activateButton(tb, "volplus")

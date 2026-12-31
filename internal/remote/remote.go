@@ -42,6 +42,7 @@ const (
 	CmdFastForward Command = "fast_forward"
 	CmdPrev        Command = "prev"
 	CmdNext        Command = "next"
+	CmdReplay      Command = "replay" // instant replay where the receiver advertises it
 	CmdPower       Command = "power"
 	CmdPowerOn     Command = "power_on"
 	CmdPowerOff    Command = "power_off"
@@ -67,7 +68,7 @@ type Caps struct {
 	HomeBackInfo bool     // home/back/menu/info
 	Volume       bool     // vol_up/vol_down/mute (unmute is independently gated)
 	Channel      bool     // channel_up/down + digits
-	Transport    bool     // play/pause/stop/rew/ff/prev/next
+	Transport    bool     // play/pause/stop/rew/ff/prev/next/replay
 	Power        bool     // power on/off
 	Input        bool     // source selection
 	TextInput    bool     // CmdText

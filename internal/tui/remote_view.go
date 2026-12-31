@@ -397,7 +397,26 @@ func (m *Model) beginRemoteLayout(tb *tab) *remoteLayout {
 		pos = tb.state.Position
 		dur = m.duration(tb)
 	}
-	return computeRemoteLayout(formatDuration(pos), formatDurationOrDash(dur))
+	l := computeRemoteLayout(formatDuration(pos), formatDurationOrDash(dur))
+	m.configureReplaySlot(l)
+	return l
+}
+
+func (m *Model) configureReplaySlot(l *remoteLayout) {
+	caps := m.liveRemoteCaps()
+	if l == nil || caps == nil || !caps.Supported(remote.CmdReplay) {
+		return
+	}
+	for _, y := range []int{bodyYTransport, compactYTransport} {
+		if row := l.rowAt(y); row != nil {
+			for i := range row.items {
+				if row.items[i].id == "prev" {
+					row.items[i].id = "replay"
+					return
+				}
+			}
+		}
+	}
 }
 
 // shellForModeWidth returns the shell style for an inner body width.
@@ -447,6 +466,7 @@ func (m *Model) beginRemoteLayoutForWidth(tb *tab, bodyW int) *remoteLayout {
 		dur = m.duration(tb)
 	}
 	l := computeRemoteLayoutForWidth(formatDuration(pos), formatDurationOrDash(dur), bodyW)
+	m.configureReplaySlot(l)
 	return l
 }
 
@@ -456,7 +476,9 @@ func (m *Model) beginRemoteLayoutForSize(tb *tab, bodyW, bodyH int, compact bool
 		pos = tb.state.Position
 		dur = m.duration(tb)
 	}
-	return computeRemoteLayoutForSize(formatDuration(pos), formatDurationOrDash(dur), bodyW, bodyH, compact)
+	l := computeRemoteLayoutForSize(formatDuration(pos), formatDurationOrDash(dur), bodyW, bodyH, compact)
+	m.configureReplaySlot(l)
+	return l
 }
 
 // remoteBodyWith renders the remote body FROM the layout: every button row
@@ -707,6 +729,8 @@ func (m *Model) buttonLabel(b remoteButton) string {
 		return g.rightA
 	case "prev":
 		return g.prev
+	case "replay":
+		return "R"
 	case "rew":
 		return g.rew
 	case "playpause":
@@ -742,10 +766,11 @@ func (m *Model) remoteActionShortcutsHint() [2]string {
 		{config.KeyRemoteVolUp, "volplus", "vol+"},
 		{config.KeyRemoteVolDown, "volminus", "vol-"},
 		{config.KeyRemoteMute, "mute", "mute"},
-		{config.KeyRemoteInfo, "info", "info"},
+		{config.KeyRemoteInfo, "info", "options"},
 		{config.KeyRemoteHome, "home", "inicio"},
 		{config.KeyRemoteNext, "next", "siguiente"},
 		{config.KeyRemoteStop, "stop", "stop"},
+		{config.KeyRemoteReplay, "replay", "repetir"},
 	}
 	sep := " · "
 	if m.isASCII() {
@@ -860,9 +885,11 @@ func (m *Model) compactButtonLabel(tb *tab, id string) string {
 	case "home":
 		return "Inicio"
 	case "info":
-		return "Info"
+		return "Options"
 	case "prev":
 		return "|◀"
+	case "replay":
+		return "Replay"
 	case "rew":
 		return "◀◀"
 	case "playpause":

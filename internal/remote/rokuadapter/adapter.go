@@ -38,6 +38,7 @@ var commandKey = map[remote.Command]string{
 	remote.CmdHome:        "Home",
 	remote.CmdBack:        "Back",
 	remote.CmdInfo:        "Info",
+	remote.CmdReplay:      "InstantReplay",
 	remote.CmdVolUp:       "VolumeUp",
 	remote.CmdVolDown:     "VolumeDown",
 	remote.CmdMute:        "VolumeMute",
@@ -63,7 +64,7 @@ var commandOrder = []remote.Command{
 	remote.CmdUp, remote.CmdDown, remote.CmdLeft, remote.CmdRight, remote.CmdOK,
 	remote.CmdHome, remote.CmdBack, remote.CmdInfo,
 	remote.CmdVolUp, remote.CmdVolDown, remote.CmdMute,
-	remote.CmdPlay, remote.CmdPause, remote.CmdRewind, remote.CmdFastForward,
+	remote.CmdPlay, remote.CmdPause, remote.CmdRewind, remote.CmdFastForward, remote.CmdReplay,
 	remote.CmdPowerOn, remote.CmdPowerOff,
 	remote.CmdDigit, remote.CmdText, remote.CmdLaunchApp,
 }

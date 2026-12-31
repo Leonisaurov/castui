@@ -49,6 +49,7 @@ var keybindingActions = []string{
 	config.KeyRemoteInfo,
 	config.KeyRemoteNext,
 	config.KeyRemoteStop,
+	config.KeyRemoteReplay,
 	config.KeyQueue,
 	config.KeyBrowser,
 	config.KeyURL,
@@ -98,6 +99,8 @@ func keybindingLabel(action string) string {
 		return "mando: siguiente"
 	case config.KeyRemoteStop:
 		return "mando: detener"
+	case config.KeyRemoteReplay:
+		return "mando: repetir"
 	case config.KeyQueue:
 		return "cola"
 	case config.KeyBrowser:
@@ -345,7 +348,7 @@ func isRemoteShortcutAction(action string) bool {
 	switch action {
 	case config.KeyRemoteHome, config.KeyRemotePlay, config.KeyRemoteFF,
 		config.KeyRemoteRewind, config.KeyRemoteVolUp, config.KeyRemoteVolDown,
-		config.KeyRemoteMute, config.KeyRemoteInfo, config.KeyRemoteNext, config.KeyRemoteStop:
+		config.KeyRemoteMute, config.KeyRemoteInfo, config.KeyRemoteNext, config.KeyRemoteStop, config.KeyRemoteReplay:
 		return true
 	default:
 		return false
