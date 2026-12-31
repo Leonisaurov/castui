@@ -33,6 +33,8 @@ type Media struct {
 // State is the normalized playback snapshot shared by all transports.
 type State struct {
 	PositionUnknown, Stale bool
+	ObservedPosition       time.Duration
+	PositionProjected      bool
 	PlayerState            string
 	IdleReason             string
 	ErrorMessage           string
@@ -234,6 +236,10 @@ func (s *Service) Open(ctx context.Context, target Target) (Session, Endpoint, e
 // ProgressAt projects one receiver sample for display. Never feed the
 // projection back into the sample, history confirmation or end detection.
 func (s State) ProgressAt(now time.Time) State {
+	if !s.PositionProjected {
+		s.ObservedPosition = s.Position
+	}
+	s.Position = s.ObservedPosition
 	if s.PlayerState == "PLAYING" && !s.UpdatedAt.IsZero() && !s.PositionUnknown {
 		age := max(time.Duration(0), now.Sub(s.UpdatedAt))
 		const horizon = 7 * time.Second
@@ -244,5 +250,6 @@ func (s State) ProgressAt(now time.Time) State {
 	if s.Duration > 0 {
 		s.Position = min(s.Duration, s.Position)
 	}
+	s.PositionProjected = true
 	return s
 }

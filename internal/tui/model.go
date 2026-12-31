@@ -281,7 +281,8 @@ type tab struct {
 	muted       bool
 	volumeKnown bool
 
-	state      cast.State
+	state      cast.State // screen state; may include bounded progress projection
+	observed   cast.State // last receiver sample, never extrapolated
 	seek       *seekPlan
 	seekFlight *seekPlan
 	seekCancel context.CancelFunc

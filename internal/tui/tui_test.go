@@ -437,24 +437,32 @@ func TestSeekKeysClamp(t *testing.T) {
 		t.Fatalf("right did not seek to 15s: %v", sess.calls)
 	}
 
-	m.tab().state.Position = 15 * time.Second
+	state := m.tab().state
+	state.Position = 15 * time.Second
+	m.tab().acceptSample(state)
 	runCmd(t, update(t, m, key("right"))) // 25s
 	flush()
-	m.tab().state.Position = 25 * time.Second
+	state = m.tab().state
+	state.Position = 25 * time.Second
+	m.tab().acceptSample(state)
 	runCmd(t, update(t, m, key("right"))) // clamps to 30s
 	flush()
 	if !sess.has("Seek:30s") {
 		t.Fatalf("right did not clamp to duration: %v", sess.calls)
 	}
 
-	m.tab().state.Position = 5 * time.Second
+	state = m.tab().state
+	state.Position = 5 * time.Second
+	m.tab().acceptSample(state)
 	runCmd(t, update(t, m, key("left")))
 	flush()
 	if !sess.has("Seek:0s") {
 		t.Fatalf("left did not clamp at 0: %v", sess.calls)
 	}
 
-	m.tab().state.Position = 10 * time.Second
+	state = m.tab().state
+	state.Position = 10 * time.Second
+	m.tab().acceptSample(state)
 	runCmd(t, update(t, m, key("]")))
 	flush()
 	if !sess.has("Seek:30s") {

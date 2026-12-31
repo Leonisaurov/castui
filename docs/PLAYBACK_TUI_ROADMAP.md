@@ -71,3 +71,16 @@ gesture at 60 seconds, requires session ownership and reports pending/error or
 stale/unknown state. Legacy PlayOnRoku is marked seek-incapable. The real Roku,
 actual installed receiver app, real seek precision, and physical terminal are
 NOT TESTED. See `docs/PROGRESS.md` for the exact local and hosted evidence.
+
+Phase XXVIII closes an adversarial confirmation bug: `ProgressAt` intentionally
+retains the raw observation alongside its display projection, and TUI seek
+confirmation/history read the observed sample only. Tests cover the reported
+24s → projected 28s → target 30s false positive, out-of-order samples, missing
+versus explicit-zero position, and cancellation while the transport command is
+still in flight. Hosted exact-SHA runs are pending this correction checkpoint.
+Do not begin automatic queue advance until this slice is green. The queue slice
+must first retain owned playback generation/media identity across Roku's
+`ownLoaded` cleanup and the TUI's ownership/URL synchronization, then deduplicate
+one natural `FINISHED` while excluding stop, failure, takeover, replacement and
+ambiguous completion. DLNA can advance from strong, session-owned URI-end
+evidence even though the receiver has no native AutoAdvance capability.

@@ -42,6 +42,43 @@ automatic queue advance, exactly once on confirmed natural completion of
 CastUI-owned playback, including conservative DLNA URI evidence. Do not repeat
 playlist, history, remote lifecycle, or stabilization work.
 
+## Phase XXVIII — receiver-faithful seek confirmation
+
+Closed the adversarial projection/confirmation gap. Adapter snapshots from
+Cast, Roku and DLNA still project playback progress for the screen, but the
+TUI now preserves the last receiver observation separately with its media
+session identity and update time. Seek reconciliation and bookmarks consume
+that observed sample, never the extrapolated display position. Older samples
+are rejected; missing position stays unknown and a fresh explicit zero remains
+valid. Cancelling a command does not release its single-flight slot until the
+result settles, so a replacement intent cannot overlap a transport request.
+
+Cloud Linux amd64, Go 1.27.5 under TCR (`-j 1`, 1024 MiB reserve):
+- PASS adversarial audit `TestAuditSeekCannotBeConfirmedByExtrapolatedPosition`
+  (receiver 24s, projected 28s, target 30s remains pending).
+- PASS focused seek/history/projection tests, including out-of-order samples,
+  unknown versus explicit zero, cancelled in-flight serialization, and history
+  storing the observed 24s rather than a projected 29s.
+- PASS full `go test -p=1 ./... -count=1 -timeout=180s` and
+  `go vet -p=1 ./...`.
+- Adapter `Status`/`Snapshot` paths continue to return `ProgressAt` values for
+  display; the TUI unwraps the captured sample and uses monotonic, bounded
+  interpolation only in PLAYING. No seek projection is used for finish
+  inference. Natural queue completion is not implemented in this slice.
+- Roku absolute seek remains unsupported by documented ECP: Media Assistant
+  fixtures model approximate 10s Fwd/Rev and per-gesture adjustment stays
+  capped at 60s. Long-distance seeking to a midpoint is NOT TESTED and remains
+  a separate bounded, cancelable batching investigation. Physical Roku,
+  installed receiver app, LAN and owner terminal are NOT TESTED.
+
+Next: default-on configurable queue auto-advance. Capture owner session/media
+generation before terminal FINISHED releases ownership; deduplicate once, and
+exclude stop, error, takeover, replacement and ambiguous IDLE. Roku currently
+clears ownership before its finish event and `syncOwnership` can clear the TUI
+URL first; fix those lifecycle boundaries with fixtures before enabling
+auto-advance. For DLNA, only sender-side advance after robust completion of
+CastUI's own URI is eligible.
+
 ## Phase XXVI — independent remote lifecycle
 
 The first hosted checkpoint `5a0c814` failed CI. The expanded host TUI

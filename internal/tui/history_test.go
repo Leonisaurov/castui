@@ -101,6 +101,23 @@ func TestHistoryPrivacyRetentionAndOptOut(t *testing.T) {
 		t.Fatal(st.History, err)
 	}
 }
+
+func TestHistoryRecordsReceiverSampleNotProjectedProgress(t *testing.T) {
+	m, _, b := historyFixture(t)
+	tb := m.tab()
+	id := historyID(tb)
+	tb.filePath = b.Path
+	tb.mediaURL = "http://127.0.0.1:9000/owned.mp4"
+	m.history = map[string][]config.Bookmark{id: {}}
+	sampleAt := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	tb.acceptSample(streaming.State{PlayerState: "PLAYING", Position: 24 * time.Second, Duration: time.Minute, UpdatedAt: sampleAt})
+	tb.state = tb.observed.ProgressAt(sampleAt.Add(5 * time.Second))
+	m.recordHistory(tb, sampleAt.Add(5*time.Second))
+	if got := m.history[id]; len(got) != 1 || got[0].Position != 24*time.Second {
+		t.Fatalf("history retained projected position instead of receiver sample: %+v", got)
+	}
+}
+
 func TestHistoryExplicitPlayback(t *testing.T) {
 	for _, mode := range []string{"resume", "restart", "no seek", "ownership lost", "busy receiver", "busy tab", "missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {

@@ -41,23 +41,42 @@ func (tb *tab) cancelSeek() {
 	}
 	tb.seekCancel = nil
 	tb.seek = nil
-	tb.seekFlight = nil
 	tb.seekEntry = false
 	tb.seekText = ""
 }
 
 func (tb *tab) acceptSample(st streaming.State) bool {
-	if !st.UpdatedAt.IsZero() && st.UpdatedAt.Before(tb.state.UpdatedAt) {
+	if !st.UpdatedAt.IsZero() && !tb.observed.UpdatedAt.IsZero() && st.UpdatedAt.Before(tb.observed.UpdatedAt) {
 		return false
 	}
-	if st.MediaSessionID != 0 && tb.state.MediaSessionID != 0 && st.MediaSessionID != tb.state.MediaSessionID {
+	observed := st
+	if st.PositionProjected {
+		observed.Position = st.ObservedPosition
+		observed.PositionProjected = false
+		observed.Stale = false
+	} else {
+		observed.ObservedPosition = observed.Position
+	}
+	if st.MediaSessionID != 0 && tb.observed.MediaSessionID != 0 && st.MediaSessionID != tb.observed.MediaSessionID {
 		tb.cancelSeek()
 	}
+	tb.observed = observed
 	tb.state = st
 	if st.PlayerState == "IDLE" {
 		tb.cancelSeek()
 	}
 	return true
+}
+
+// observedState returns only receiver data. During model construction and in
+// legacy fixtures the first raw snapshot may already be in state; never use a
+// projected display value as that fallback.
+func (tb *tab) observedState() streaming.State {
+	if tb.observed.UpdatedAt.IsZero() && !tb.state.PositionProjected {
+		tb.observed = tb.state
+		tb.observed.ObservedPosition = tb.state.Position
+	}
+	return tb.observed
 }
 
 func (m *Model) requestSeek(tb *tab, pos time.Duration) {
@@ -72,7 +91,8 @@ func (m *Model) requestSeek(tb *tab, pos time.Duration) {
 			return
 		}
 	}
-	if tb.state.PlayerState != "PLAYING" && tb.state.PlayerState != "PAUSED" && tb.state.PlayerState != "BUFFERING" {
+	st := tb.observedState()
+	if st.PlayerState != "PLAYING" && st.PlayerState != "PAUSED" && st.PlayerState != "BUFFERING" {
 		m.setNotice("Sin reproducción activa", noticeWarn)
 		return
 	}
@@ -83,11 +103,11 @@ func (m *Model) requestSeek(tb *tab, pos time.Duration) {
 		pos = min(pos, dur)
 	}
 	if tb.dev.Kind == device.KindRoku {
-		if tb.state.PositionUnknown || tb.state.Stale {
+		if st.PositionUnknown || st.Stale {
 			m.setNotice("Roku: esperando posición", noticeWarn)
 			return
 		}
-		delta := pos - tb.state.Position
+		delta := pos - st.Position
 		if delta > 60*time.Second || delta < -60*time.Second {
 			m.setNotice("Roku: máximo 60 s por ajuste", noticeWarn)
 			return
@@ -97,7 +117,7 @@ func (m *Model) requestSeek(tb *tab, pos time.Duration) {
 			m.setNotice("Roku: el ajuste mínimo aproximado es 10 s", noticeInfo)
 			return
 		}
-		pos = tb.state.Position + quantized
+		pos = st.Position + quantized
 		if pos < 0 {
 			pos = 0
 		}
@@ -112,10 +132,10 @@ func (m *Model) seekCmd(tb *tab, delta time.Duration) tea.Cmd {
 	if tb == nil {
 		return nil
 	}
-	pos := tb.state.Position
+	pos := tb.observedState().Position
 	if tb.seek != nil {
 		pos = tb.seek.target
-	} else if tb.state.PositionUnknown || tb.state.Stale {
+	} else if st := tb.observedState(); st.PositionUnknown || st.Stale {
 		m.setNotice("Esperando posición del receptor", noticeWarn)
 		return nil
 	}
@@ -128,7 +148,7 @@ func (m *Model) advanceSeek(tb *tab, now time.Time) tea.Cmd {
 	if p == nil || p.drag != nil || tb.seekFlight != nil {
 		return nil
 	}
-	st := tb.state
+	st := tb.observedState()
 	if tb.mediaURL != p.url || tb.advancing || tb.session == nil || !tb.connected || !capabilitiesFor(tb).Seek || (p.mediaID != 0 && st.MediaSessionID != p.mediaID) || !isActiveState(st.PlayerState) {
 		tb.cancelSeek()
 		return nil
@@ -138,7 +158,7 @@ func (m *Model) advanceSeek(tb *tab, now time.Time) tea.Cmd {
 		if tb.dev.Kind == device.KindRoku {
 			tolerance = 5 * time.Second
 		}
-		if !st.PositionUnknown && !st.Stale && st.UpdatedAt.After(p.sent) && st.Position >= p.target-tolerance && st.Position <= p.target+tolerance {
+		if !st.PositionUnknown && !tb.state.Stale && st.UpdatedAt.After(p.sent) && st.Position >= p.target-tolerance && st.Position <= p.target+tolerance {
 			tb.seek = nil
 		} else if now.Sub(p.sent) > 6*time.Second {
 			tb.seek = nil

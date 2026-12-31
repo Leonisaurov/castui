@@ -101,3 +101,21 @@ func TestCapabilitiesMatchMIMEAndSourceKind(t *testing.T) {
 		t.Fatal("unadvertised MIME type was accepted")
 	}
 }
+
+func TestProgressAtPreservesAuthoritativeSampleAcrossProjection(t *testing.T) {
+	at := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	sample := State{PlayerState: "PLAYING", Position: 24 * time.Second, Duration: time.Minute, UpdatedAt: at}
+	projected := sample.ProgressAt(at.Add(5 * time.Second))
+	if projected.Position != 29*time.Second || projected.ObservedPosition != 24*time.Second || !projected.PositionProjected {
+		t.Fatalf("projected state lost sample identity: %+v", projected)
+	}
+	projectedAgain := projected.ProgressAt(at.Add(5 * time.Second))
+	if projectedAgain.Position != 29*time.Second || projectedAgain.ObservedPosition != 24*time.Second {
+		t.Fatalf("projection was applied twice: %+v", projectedAgain)
+	}
+	paused := sample
+	paused.PlayerState = "PAUSED"
+	if got := paused.ProgressAt(at.Add(5 * time.Second)); got.Position != 24*time.Second {
+		t.Fatalf("paused progress moved: %+v", got)
+	}
+}

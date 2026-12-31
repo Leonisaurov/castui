@@ -4,6 +4,22 @@ This matrix is the current status view; `plan-maestro.md` remains a historical
 roadmap. “Implemented” describes source, not a build, install, runtime, protocol
 or hardware qualification.
 
+## Phase XXVIII — receiver-faithful seek confirmation
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Receiver observation vs display projection | PASS | Cast, Roku and DLNA snapshots preserve raw observed position, session identity and timestamp separately from bounded display interpolation. TUI seek reconciliation and history use only the observed sample. |
+| Adversarial projected-position confirmation | PASS | `TestAuditSeekCannotBeConfirmedByExtrapolatedPosition`: 24s observed projects to 28s while a 30s target remains pending; projection cannot falsely confirm it. |
+| Reorder, unknown/zero, cancellation | PASS | TUI fixtures reject older samples, distinguish missing position from explicit zero, and hold the seek single-flight slot until a canceled transport request settles. |
+| History and full host checks | PASS | History fixture persists 24s observed rather than 29s projected; full Go suite and vet pass under Go 1.27.5/TCR -j1. |
+| Roku farther seek and device behavior | NOT TESTED | ECP Fwd/Rev remains approximate 10s and single gestures capped at 60s; long-distance batching, real Roku/app, LAN and terminal PTY were not tested. |
+| Hosted exact-SHA gates | PENDING | Run CI, Termux Runtime and distribution only after this correction is committed and pushed; record exact run links in the coordination board. |
+
+Next: configurable default-on queue advance, with an owned FINISHED generation
+captured before Roku/TUI ownership cleanup, duplicate suppression, and stop,
+error, external takeover and ambiguous completion excluded. DLNA may advance
+sender-side only after strong evidence that CastUI's own URI ended naturally.
+
 ## Phase XXVII — playback clock and seek
 
 Implemented and locally verified against synthetic Roku ECP, Cast, DLNA and

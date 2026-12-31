@@ -72,7 +72,7 @@ func (m *Model) recordHistory(tb *tab, now time.Time) {
 	if m.queueOpen && m.historyPanel != nil && m.tabIsActive(tb) {
 		return
 	}
-	st := tb.state
+	st := tb.observed
 	if st.PlayerState != "PLAYING" && st.PlayerState != "PAUSED" {
 		return
 	}
