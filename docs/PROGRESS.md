@@ -1593,3 +1593,24 @@ that removal must await. This retains the ordering assertion and removes the
 extra scheduler-dependent wrapper gap. Local `go test -race` passed the case
 10/10 and the full `internal/devicesvc` race package. A fresh hosted run on the
 next checkpoint is required to qualify this correction.
+
+Final hosted qualification for source checkpoint
+`e2b12ffccb75f97e4303a1547b448d73fdff2df7` is exact-SHA PASS:
+
+```text
+CI 53033012144: 6/6 success
+  Native Linux build and non-network smoke: success
+  Local protocol fixture tests: success
+  Minimum supported Go 1.26.0: success
+  Go test suite: success
+  Selected race tests: success
+  Formatting and static validation: success
+Termux Runtime 53033011987: 4/4 success
+  aarch64, armv7, i686, x86_64: success
+Distribution packages 53033011979: 5/5 success
+  Arch Linux x86_64, Termux .deb arm/aarch64/i686/x86_64: success
+```
+
+The earlier race failure was confined to the test's completion signal and was
+resolved in the retained fixture before these runs. No workflow was rerun
+manually and no other branch or release target was changed.

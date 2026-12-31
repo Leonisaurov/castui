@@ -327,7 +327,7 @@ re-observation after each batch, deadline/no-progress cancellation and an
 explicit approximate 10-second Fwd/Rev contract. Do not promise absolute
 position or mark physical Roku tested.
 
-## Phase XXXVIII — F1 local video artwork and PTY playback proof
+## Phase XXXVIII — F1 local video artwork and PTY playback proof (VERIFIED)
 
 The F1 playback artwork lookup keeps media-specific and embedded artwork
 precedence, with a media-specific sidecar checked before generic `cover` or
@@ -355,6 +355,13 @@ real F1 PTY 40x18 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; art
 PASS
 ```
 
+A second F1 PTY flow at 100x40 pressed Right, then clicked the right edge of
+the seek bar. The UI showed the pending target, then the loopback ECP status
+confirmed `01:40 / 01:40`. Observed seek traffic was finite (`Fwd=9`, `Rev=0`,
+`Play=2`, under the 24-key fixture cap). This was a click at the endpoint, not
+a verified mouse drag; drag preview/release remains covered by deterministic
+TUI tests.
+
 The view visibly showed the 10-second receiver update in both terminal sizes.
 The artifact is synthetic and the HTTP ECP fixture is loopback-only. PTY mouse
 drag, physical Roku, real media artwork, Kitty/SIXEL and physical terminal
@@ -372,7 +379,7 @@ shortcut defaults/settings without branded service shortcuts, then capture
 and test actual keyboard and mouse navigation at compact and wide terminal
 sizes. Physical Roku remains NOT TESTED.
 
-## Phase XXXIX — F2 remote hierarchy and configurable layout (LOCAL VERIFIED)
+## Phase XXXIX — F2 remote hierarchy and configurable layout (VERIFIED)
 
 The dedicated F2 surface now expands to a capped 64-cell body on wide
 terminals while the inline remote stays narrow. Group rules label navigation,
@@ -408,3 +415,8 @@ gated controls, ASCII/Unicode, layout persistence and face/hit equivalence.
 Mouse dispatch remains covered by the existing geometric/TUI tests and earlier
 real PTY Pause click; the latest F2 screenshot flow used keyboard Tab/Enter.
 No physical Roku, receiver, mouse, LAN, or streaming service was tested.
+The final qualified source checkpoint is `e2b12ffccb75f97e4303a1547b448d73fdff2df7`:
+CI 6/6 ([53033012144](https://github.com/Leonisaurov/castui/actions/runs/53033012144)),
+Termux Runtime 4/4 ([53033011987](https://github.com/Leonisaurov/castui/actions/runs/53033011987)),
+and distribution 5/5 ([53033011979](https://github.com/Leonisaurov/castui/actions/runs/53033011979)), all PASS.
+The CI includes Go 1.26.0 minimum, tests, selected race, native build and protocol fixtures.

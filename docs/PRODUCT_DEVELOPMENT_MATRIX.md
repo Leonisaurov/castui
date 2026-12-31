@@ -503,20 +503,21 @@ it does not emit FINISHED or advance; ERROR_OCCURRED remains ERROR. Full local
 Go tests and vet passed. Exact SHA `35f6ee8ae0b000337b3f6215076e2edfc04b303b` passed CI 5/5 (run `52930278395`), Termux Runtime 4/4 (`52930278414`) and distribution 5/5 (`52930278559`). Physical receiver and real terminal qualification are NOT TESTED. See Phase XXX in `docs/PROGRESS.md` and
 `docs/PLAYBACK_TUI_ROADMAP.md`.
 
-## Phase XXXVIII — F1 artwork and real PTY playback (LOCAL VERIFIED)
+## Phase XXXVIII — F1 artwork and real PTY playback (VERIFIED)
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
 | Automatic local video thumbnail | PASS | Missing sidecar/embedded art falls back to the existing bounded ffmpeg extractor; `auto` is legacy-safe default and `off` is in Appearance Settings. |
 | Artwork identity and fallback | PASS | Media-specific sidecars precede generic covers; generation/path guards and cancellation reject stale media results; unsupported/missing ffmpeg retains the fallback tile. |
 | F1 PTY, 100x40 and 40x18 | PASS | Real Bubble Tea program and real terminal, loopback ECP fixture, synthetic MP4/frame; receiver observation moved 10s on Right and both runs logged finite Fwd/Rev/Play counts. |
-| Mouse drag in PTY / physical Roku | NOT TESTED | Drag behavior remains covered by deterministic TUI fixtures only; no physical receiver, real media or LAN used. |
+| Seek mouse input in PTY | PARTIAL | A real 100x40 click at the seek bar end showed pending then receiver-confirmed 01:40/01:40; drag coalescing remains fixture-only. |
+| Physical Roku | NOT TESTED | No physical receiver, real media or LAN used. |
 | TUI design skill | NOT AVAILABLE | No Bubble Tea/TUI design or mousebot skill appeared in the selected catalog; official Bubble Tea v2 and Roku support references were used. |
 
 Next: F2 remote interaction redesign, capability-gated control groups, configurable
 layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TESTED.
 
-## Phase XXXIX — F2 remote UX (LOCAL VERIFIED)
+## Phase XXXIX — F2 remote UX (VERIFIED)
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
@@ -526,3 +527,4 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Capability honesty and hit geometry | PASS | Existing live capability checks gate controls; Unicode/ASCII tests require rendered button faces and hit cells to agree. |
 | Real PTY input | PASS | 100x40 and 40x18 synthetic remote PTYs used Tab/Enter and sent one `ok` to the fixture. Prior PTY and deterministic tests cover clicks; no new physical mouse claim. |
 | Roku hardware | NOT TESTED | Synthetic remote only; no physical device or LAN. |
+| Exact-SHA hosted qualification | PASS | SHA `e2b12ffccb75f97e4303a1547b448d73fdff2df7`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53033012144), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53033011987), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53033011979). |
