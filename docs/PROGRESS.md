@@ -1028,8 +1028,8 @@ Verification so far: the exact reported history regression failed before the
 fix (`previous bookmark=24s receiver position unknown, saved=0s`) and passes
 with unknown/stale preservation plus explicit-zero coverage. The end-to-end
 local Roku ECP HTTP fixture exercises the actual adapter/session event into the
-TUI and verifies exactly two loads `[A B]`. Local command:
-`bash /tmp/check test -p=1 ./internal/tui ./internal/roku ./internal/dlna ./internal/cast ./internal/config ./internal/streaming -count=1 -timeout=90s` — passed all six packages. This is protocol-fixture evidence, not physical receiver qualification. Physical Roku/Cast/DLNA and visible owner-terminal input are NOT TESTED. Hosted exact-SHA CI, Termux Runtime and distribution qualification are pending this phase's checkpoint.
+TUI and verifies exactly two loads `[A B]`. Local commands:
+`bash /tmp/check test -p=1 ./... -count=1 -timeout=180s` and `bash /tmp/check vet ./...` — passed. This is protocol-fixture evidence, not physical receiver qualification. Exact SHA `d359d6c39b488506d4125b91bac2a0c5f3d40036` passed hosted [CI 5/5](https://github.com/Leonisaurov/castui/actions/runs/52927842148), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52927842116) and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52927842143). Physical Roku/Cast/DLNA and visible owner-terminal input are NOT TESTED.
 
 Next: Bubble Tea v2 stable migration as an isolated checkpoint, after verifying
 current official module releases, Go minimums and platform support. Then TUI

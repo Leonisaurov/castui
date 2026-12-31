@@ -407,7 +407,5 @@ fixture→Session→TUI verifies one next `Load`; external same-duration Roku me
 stop, errors, stale/duplicate completion and unowned playback are rejected.
 DLNA completion additionally requires exact current owned URI, prior PLAYING,
 known fresh position/duration and terminal STOPPED; other cases remain
-ambiguous and do not advance. Local six-package Go fixtures passed. Hosted
-qualification for this phase is pending; physical receiver and real terminal
-qualification are NOT TESTED. See Phase XXIX in `docs/PROGRESS.md` and
+ambiguous and do not advance. Full local Go tests and vet passed. Exact SHA `d359d6c39b488506d4125b91bac2a0c5f3d40036` passed CI 5/5 (run `52927842148`), Termux Runtime 4/4 (`52927842116`) and distribution 5/5 (`52927842143`). Physical receiver and real terminal qualification are NOT TESTED. See Phase XXIX in `docs/PROGRESS.md` and
 `docs/PLAYBACK_TUI_ROADMAP.md`.

@@ -127,9 +127,11 @@ Fixture evidence includes a full Roku ECP `httptest` → real `roku.Session`
 FINISHED → Bubble Tea TUI → next `Load` path, plus unknown-position bookmark
 preservation, explicit zero, stale history, duplicate/stale finish, same-URL
 reload, external same-duration Roku, manual stop, failure, queue end, repeat,
-legacy config and persisted opt-out. Physical Roku, Cast and DLNA receivers and
-owner terminal interaction remain NOT TESTED. See `docs/PROGRESS.md` for exact
-SHA and hosted workflow results.
+legacy config and persisted opt-out. Exact code SHA
+`d359d6c39b488506d4125b91bac2a0c5f3d40036` passed CI 5/5 (`52927842148`),
+Termux Runtime 4/4 (`52927842116`) and distribution 5/5 (`52927842143`).
+Physical Roku, Cast and DLNA receivers and owner terminal interaction remain
+NOT TESTED. See `docs/PROGRESS.md` for links and local commands.
 
 Next isolated increment: verify current official Bubble Tea v2 / Lip Gloss v2
 and optional Bubbles v2 releases, Go floors and supported platforms; migrate
