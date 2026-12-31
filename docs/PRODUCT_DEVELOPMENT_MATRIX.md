@@ -528,3 +528,15 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Real PTY input | PASS | 100x40 and 40x18 synthetic remote PTYs used Tab/Enter and sent one `ok` to the fixture. Prior PTY and deterministic tests cover clicks; no new physical mouse claim. |
 | Roku hardware | NOT TESTED | Synthetic remote only; no physical device or LAN. |
 | Exact-SHA hosted qualification | PASS | SHA `e2b12ffccb75f97e4303a1547b448d73fdff2df7`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53033012144), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53033011987), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53033011979). |
+
+## Phase XL — Roku Options and Replay (VERIFIED)
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Options label and Replay slot | PASS | F2 uses the physical `*`/Options convention; Roku ECP's `InstantReplay` occupies the Replay slot only with exact command-level capability. Unsupported legacy coarse Transport does not imply Replay. |
+| Shortcut/configuration | PASS | `e` sends Replay and is editable in `Settings > Teclas`; existing remote layout and per-device button labels remain available. |
+| Roku ECP fixture | PASS | Adapter test asserts the exact `/keypress/InstantReplay` request. |
+| Specific model/channel effect | NOT TESTED | Roku ECP has no capability query for channel behavior; a successful fixture request cannot prove the physical receiver replays ten seconds. |
+| Local Go tests, vet, build | PASS | `bash /tmp/check test ./... -count=1`, `bash /tmp/check vet ./...`, and `bash /tmp/check build ./cmd/castui`; see Phase XL in `docs/PROGRESS.md`. |
+| Exact-SHA hosted qualification | PASS | SHA `02518a6c39f87f6ff85beb8ce21edf1de3e52425`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53035833553), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53035833547), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53035833564). |
+| Physical Roku / mouse | NOT TESTED | No physical hardware or LAN used. |

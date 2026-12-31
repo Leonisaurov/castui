@@ -1614,3 +1614,39 @@ Distribution packages 53033011979: 5/5 success
 The earlier race failure was confined to the test's completion signal and was
 resolved in the retained fixture before these runs. No workflow was rerun
 manually and no other branch or release target was changed.
+
+## Phase XL — Roku Options and Instant Replay controls (local)
+
+F2 now names the Roku `Info`/star control as `Options`, gives the physical
+Replay slot to an explicit `CmdReplay`, and maps that command to Roku ECP's
+`InstantReplay` keypress. The old `Previous` control remains in the slot for
+receivers that do not advertise Replay. Replay is not inferred from coarse
+legacy Transport capability; this requires exact command-level advertisement.
+The `e` shortcut is configurable in `Settings > Teclas`, and the existing
+per-device label and physical/compact layout settings remain in effect.
+
+This change adds no branded service shortcut. Roku's ECP endpoint accepted the
+official key path in a loopback fixture. Whether a specific Roku model or active
+channel performs a ten-second replay is hardware/app-dependent and NOT TESTED.
+
+Local validation via TCR, Go 1.27.5, one job and a 1 GiB reserve:
+
+```text
+bash /tmp/check test ./... -count=1
+ok github.com/leonisauro/castui/internal/tui 39.834s
+ok github.com/leonisauro/castui/internal/websocket 0.004s
+PASS (all packages)
+bash /tmp/check vet ./... PASS
+bash /tmp/check build ./cmd/castui PASS
+```
+
+Focused checks passed for official ECP mapping, capability-specific slot
+selection, non-invention under coarse caps, and compact/expanded remote layouts.
+The recorded F2 real PTY runs at 100x40 and 40x18 are from the immediately prior
+layout checkpoint; they have synthetic remote state and do not verify the
+newly added Replay key on hardware. The exact source SHA
+`02518a6c39f87f6ff85beb8ce21edf1de3e52425` passed hosted CI 6/6 (run
+`53035833553`), Termux Runtime 4/4 (`53035833547`) and distribution 5/5
+(`53035833564`). The workflow includes Go 1.26.0, selected race tests,
+protocol fixtures, all four Termux Runtime architectures and all five package
+targets. Physical Roku Replay behavior remains NOT TESTED.

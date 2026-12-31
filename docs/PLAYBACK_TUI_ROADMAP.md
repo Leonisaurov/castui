@@ -420,3 +420,24 @@ CI 6/6 ([53033012144](https://github.com/Leonisaurov/castui/actions/runs/5303301
 Termux Runtime 4/4 ([53033011987](https://github.com/Leonisaurov/castui/actions/runs/53033011987)),
 and distribution 5/5 ([53033011979](https://github.com/Leonisaurov/castui/actions/runs/53033011979)), all PASS.
 The CI includes Go 1.26.0 minimum, tests, selected race, native build and protocol fixtures.
+
+## Phase XL — Options and Replay command (VERIFIED)
+
+The F2 Options control is displayed with the physical `*` convention and
+`CmdReplay` maps to the official Roku ECP `/keypress/InstantReplay` key. The
+Replay shortcut defaults to `e` and is editable in `Settings > Teclas`; existing
+layout choice and per-device label overrides continue to apply. The playback
+row substitutes Replay for Previous only when exact command-level capabilities
+advertise Replay. Coarse legacy Transport capability deliberately does not
+imply Replay. Loopback tests confirm ECP request routing and unsupported
+receivers keep the Previous slot.
+
+Roku ECP exposes no capability query for whether every model/channel implements
+the user-visible ten-second replay effect. The fixture verifies only the
+official keypress route, not that physical effect. Exact source checkpoint
+`02518a6c39f87f6ff85beb8ce21edf1de3e52425` passed hosted CI 6/6
+([53035833553](https://github.com/Leonisaurov/castui/actions/runs/53035833553)),
+Termux Runtime 4/4
+([53035833547](https://github.com/Leonisaurov/castui/actions/runs/53035833547)),
+and distribution 5/5
+([53035833564](https://github.com/Leonisaurov/castui/actions/runs/53035833564)).
