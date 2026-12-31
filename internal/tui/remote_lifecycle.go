@@ -78,19 +78,19 @@ func (m *Model) expireRemoteWork(now time.Time) {
 func (m *Model) remoteStatusLine() string {
 	switch {
 	case m.remotePairStarting || m.remotePairBusy:
-		return "Emparejando · esc cancelar"
+		return "Emparejando - esc cancelar"
 	case m.remotePairOpen:
-		return "Emparejamiento · esc cancelar"
+		return "Emparejamiento - esc cancelar"
 	case m.remoteErr != "" && m.liveRemoteCaps() == nil:
 		return m.remoteErr
 	case m.remoteOpening:
-		return "Conectando · ctrl+d cancelar"
+		return "Conectando - ctrl+d cancelar"
 	case m.liveRemoteCaps() != nil:
-		return "Conectado · ctrl+d desconectar"
+		return "Conectado - ctrl+d desconectar"
 	case m.remoteDeviceID == "":
-		return "Sin destino · d elegir"
+		return "Sin destino - d elegir"
 	default:
-		return "Desconectado · ctrl+r reintentar · b emparejar"
+		return "Desconectado - ctrl+r reintentar - b emparejar"
 	}
 }
 

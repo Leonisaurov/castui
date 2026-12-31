@@ -2,6 +2,10 @@
 
 ## Phase XXVI — independent remote lifecycle
 
+The first hosted checkpoint `5a0c814` failed CI. The expanded host TUI
+suite reproduced a non-ASCII status separator in TestASCIIFallbackRendering.
+The follow-up uses plain hyphens and keeps the regression test unchanged.
+
 Remote requests now have a cancellable scope and generation. Ctrl+D
 detaches the exact transport before asynchronous close. Ctrl+R retries.
 An auth failure displays a hint. Only b requests pairing against the

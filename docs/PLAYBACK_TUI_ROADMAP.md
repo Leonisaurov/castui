@@ -51,3 +51,11 @@ guidance. Review [Microsoft tui-test](https://github.com/microsoft/tui-test/blob
 [upgrade guide](https://github.com/charmbracelet/bubbletea/blob/main/UPGRADE_GUIDE_V2.md)
 and [Bubbles](https://github.com/charmbracelet/bubbles). No automatic external
 script execution or unreviewed installation.
+
+**Confirmed affected receiver: Roku.** Reproduce all three reports (coarse
+seeks, frozen elapsed display during video and missing next-item load)
+first with Media Assistant and legacy PlayOnRoku/ECP fixtures. Check the
+official ECP contract, distinguish missing samples from reported zero,
+and trace temporary pause, ownership loss and duplicate finish handling.
+DLNA queue progression is a separate sender-side decision based on strong
+evidence that the owned URI ended naturally.
