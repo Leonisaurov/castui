@@ -13,7 +13,7 @@ or hardware qualification.
 | Reorder, unknown/zero, cancellation | PASS | TUI fixtures reject older samples, distinguish missing position from explicit zero, and hold the seek single-flight slot until a canceled transport request settles. |
 | History and full host checks | PASS | History fixture persists 24s observed rather than 29s projected; full Go suite and vet pass under Go 1.27.5/TCR -j1. |
 | Roku farther seek and device behavior | NOT TESTED | ECP Fwd/Rev remains approximate 10s and single gestures capped at 60s; long-distance batching, real Roku/app, LAN and terminal PTY were not tested. |
-| Hosted exact-SHA gates | PENDING | Run CI, Termux Runtime and distribution only after this correction is committed and pushed; record exact run links in the coordination board. |
+| Hosted exact-SHA gates | PASS | Code SHA `dc10b54b07c7ef3c709c519b2b43d8400a418a07`: [CI 5/5](https://github.com/Leonisaurov/castui/actions/runs/52924514744), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52924514655), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52924514758). |
 
 Next: configurable default-on queue advance, with an owned FINISHED generation
 captured before Roku/TUI ownership cleanup, duplicate suppression, and stop,

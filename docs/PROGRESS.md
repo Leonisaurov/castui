@@ -61,6 +61,13 @@ Cloud Linux amd64, Go 1.27.5 under TCR (`-j 1`, 1024 MiB reserve):
   storing the observed 24s rather than a projected 29s.
 - PASS full `go test -p=1 ./... -count=1 -timeout=180s` and
   `go vet -p=1 ./...`.
+- PASS exact-SHA hosted CI 5/5 jobs
+  ([52924514744](https://github.com/Leonisaurov/castui/actions/runs/52924514744)),
+  distribution 5/5
+  ([52924514655](https://github.com/Leonisaurov/castui/actions/runs/52924514655)),
+  and Termux Runtime 4/4 architectures
+  ([52924514758](https://github.com/Leonisaurov/castui/actions/runs/52924514758))
+  on code SHA `dc10b54b07c7ef3c709c519b2b43d8400a418a07`.
 - Adapter `Status`/`Snapshot` paths continue to return `ProgressAt` values for
   display; the TUI unwraps the captured sample and uses monotonic, bounded
   interpolation only in PLAYING. No seek projection is used for finish

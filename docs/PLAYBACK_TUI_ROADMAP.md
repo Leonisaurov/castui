@@ -77,7 +77,13 @@ retains the raw observation alongside its display projection, and TUI seek
 confirmation/history read the observed sample only. Tests cover the reported
 24s → projected 28s → target 30s false positive, out-of-order samples, missing
 versus explicit-zero position, and cancellation while the transport command is
-still in flight. Hosted exact-SHA runs are pending this correction checkpoint.
+still in flight. Exact-SHA hosted gates pass for
+`dc10b54b07c7ef3c709c519b2b43d8400a418a07`: CI 5/5
+([52924514744](https://github.com/Leonisaurov/castui/actions/runs/52924514744)),
+distribution 5/5
+([52924514655](https://github.com/Leonisaurov/castui/actions/runs/52924514655)),
+and Termux Runtime 4/4
+([52924514758](https://github.com/Leonisaurov/castui/actions/runs/52924514758)).
 Do not begin automatic queue advance until this slice is green. The queue slice
 must first retain owned playback generation/media identity across Roku's
 `ownLoaded` cleanup and the TUI's ownership/URL synchronization, then deduplicate
