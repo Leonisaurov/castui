@@ -139,11 +139,12 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
 	}
-	if len(session.calls) < 2 {
-		t.Fatalf("PTY remote needs both keyboard activation and a mouse click; commands=%v", session.calls)
+	want := []string{"left", "down", "home"}
+	if strings.Join(session.calls, ",") != strings.Join(want, ",") {
+		t.Fatalf("PTY remote commands=%v, want keyboard Tab/Enter left, Ctrl+Down/Enter down, and Home click", session.calls)
 	}
 	if m.width >= 80 && m.currentRemoteLayout() == "physical" && m.remoteFullBodyWidth() <= remoteBodyW {
 		t.Fatalf("wide terminal did not get the spacious F2 body: width=%d body=%d", m.width, m.remoteFullBodyWidth())
 	}
-	t.Logf("real F2 PTY %dx%d; remote layout=%s; synthetic explicit commands=%v", m.width, m.height, m.currentRemoteLayout(), session.calls)
+	t.Logf("real F2 PTY %dx%d; remote layout=%s; keyboard Tab/Enter=left, Ctrl+Down/Enter=down, mouse click=home; commands=%v", m.width, m.height, m.currentRemoteLayout(), session.calls)
 }

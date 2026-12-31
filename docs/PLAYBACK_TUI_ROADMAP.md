@@ -525,3 +525,20 @@ The next increment is a fresh F2 review against capability-reporting
 transports, especially visible-control focus and mouse behavior in a new
 40x18 PTY run, followed by the per-tab artwork/backend preference review.
 Physical Roku, LAN and physical terminal behavior remain NOT TESTED.
+
+## Phase XLIII — F2 focus activates the control shown
+
+The F2 contract is now consistent: Enter and Bubble Tea v2 Space activate the
+focused, visible, capability-enabled control. Tab/Shift+Tab and Ctrl+arrows
+move focus; plain arrows remain direct D-pad inputs. Focus is reconciled after
+capability or viewport changes. Mouse clicks and keyboard activation use the
+same visible hit target. The audit reproducer and real PTY flow passed at
+40x18 and 100x40 with exact synthetic commands `[left down home]` from two
+keyboard activations and a Home click. See `docs/PROGRESS.md` Phase XLIII for
+commands and evidence. PNG export from the terminal shell was unavailable
+because it cannot access the desktop X server; the live terminal frames were
+observed directly and no durable screenshot artifact is claimed.
+
+Next: review per-tab artwork/backend preferences against the already-fixed
+global Auto/off behavior. Physical Roku and physical terminal behavior remain
+NOT TESTED.

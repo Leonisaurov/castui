@@ -1758,3 +1758,32 @@ All workflow runs were triggered by push and their head SHA equals the source
 SHA above. The warning that `oom_score_adj` is read-only did not disable TCR's
 resource guard. This qualifies the synthetic, cross-tab setting behavior and
 hosted packaging gates, not physical receiver or terminal behavior.
+
+## Phase XLIII — focused F2 remote activation
+
+The independent audit bundle `castui-8025-focus-independent.zip` was
+materialized and its SHA-256 verified as
+`edd939cf3e838bc29f53906f6d93caac48d61c9aff48115676ffb24cf4f7a624`.
+Its reproducer showed that Enter on visibly focused Home sent D-pad OK. Enter
+and Space now activate the enabled, visible focused control; plain arrows
+remain direct D-pad commands, while Tab/Shift+Tab and Ctrl+arrows move focus.
+Unsupported capabilities and viewport changes normalize or clear focus, and
+mouse hit testing remains limited to rendered controls. Clicking a visible
+control and keyboard-activating the same control dispatch the same command.
+
+Tests include the original independent reproduction, a real Bubble Tea v2
+`KeySpace` message, focus on Home/OK/Play, Ctrl+Down followed by Enter, plain
+Right, capability removal, undersized resize, off-viewport clicks, and matched
+keyboard/click activation at 40x18 and 100x40. Real desktop PTY runs used the
+production Bubble Tea view with a synthetic Roku session. At both sizes the
+user sent Tab/Enter (Left), Tab/Ctrl+Down/Enter (Down), and clicked Inicio
+(Home); the test asserted exactly `[left down home]` and passed. Actual
+terminal frames were displayed in the session. Saving a PNG from the shell
+was unavailable because the shell cannot access the desktop X server; no
+image file is claimed as a repository artifact.
+
+`bash /tmp/check test ./... -count=1`, `bash /tmp/check vet ./...`, and
+`bash /tmp/check build ./cmd/castui` passed under Cloud/TCR. Physical Roku,
+LAN, and physical terminal behavior remain NOT TESTED. This increment changes
+remote focus activation and evidence only; it does not change playback or
+claim physical receiver behavior.

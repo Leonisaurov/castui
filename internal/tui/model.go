@@ -872,6 +872,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.remoteLayout.Store(nil)
 		m.mainSeek = nil
 		m.alignOffX, m.alignOffY, m.alignOffScreen = 0, 0, ""
+		if (m.remoteOpen || m.showRemoteInline) && m.remoteFocus != "" {
+			m.ensureRemoteFocus()
+		}
 		return m, nil
 
 	case tickMsg:

@@ -192,6 +192,10 @@ func (m *Model) refreshRemoteCaps() *remote.Caps {
 		// The session died or was evicted: pointing the focus ring at a
 		// disabled button would draw a live-looking cursor on dead UI.
 		m.remoteFocus = ""
+	} else if m.remoteOpen || m.showRemoteInline {
+		// A reconnect or capability refresh may invalidate the focused
+		// control. Keep focus on a control that is still enabled and shown.
+		m.ensureRemoteFocus()
 	}
 	return caps
 }
@@ -288,6 +292,7 @@ func (m *Model) buttonDisabledReason(tb *tab, b remoteButton) string {
 // focusableButtons returns enabled buttons in layout order; focus cycles over
 // these so disabled controls are skipped (but still shown dimmed).
 func (m *Model) focusableButtons(tb *tab) []remoteButton {
+	layout, viewportKnown := m.remoteLayoutForInput(tb)
 	out := make([]remoteButton, 0, len(remoteButtons))
 	for _, b := range remoteButtons {
 		if b.id == "prev" && m.liveRemoteCaps() != nil && m.liveRemoteCaps().Supported(remote.CmdReplay) {
@@ -296,11 +301,57 @@ func (m *Model) focusableButtons(tb *tab) []remoteButton {
 		if b.id == "replay" && (m.liveRemoteCaps() == nil || !m.liveRemoteCaps().Supported(remote.CmdReplay)) {
 			continue
 		}
+		if viewportKnown && (layout == nil || !layout.hasButton(b.id)) {
+			continue
+		}
 		if m.buttonEnabled(tb, b) {
 			out = append(out, b)
 		}
 	}
 	return out
+}
+
+// remoteLayoutForInput matches keyboard focus to the layout the user can
+// currently see. Before the first WindowSizeMsg, unit callers have no known
+// viewport and retain capability-only behavior; once dimensions are known,
+// an undersized terminal exposes no focusable remote controls.
+func (m *Model) remoteLayoutForInput(tb *tab) (*remoteLayout, bool) {
+	if m.width <= 0 || m.height <= 0 {
+		return nil, false
+	}
+	if current := m.layout(); current != nil && current.screenW == m.width && current.screenH == m.height {
+		return current, true
+	}
+	chromeLines := 0
+	if tb != nil && tb.workspace.mode == workspaceRemote {
+		chromeLines = m.workspaceChromeLineCount(tb)
+	}
+	if m.height <= 20 || m.currentRemoteLayout() == "compact" {
+		if m.height < chromeLines+2+compactBodyH+2+1 {
+			return nil, true
+		}
+		w := min(remoteBodyW, max(remoteMinBodyW, m.width-6))
+		l := m.beginRemoteLayoutForSize(tb, w, compactBodyH, true)
+		l.placeAt(0, 2+chromeLines, m.width, m.height)
+		return l, true
+	}
+	l := m.beginRemoteLayoutForWidth(tb, m.remoteFullBodyWidth())
+	l.placeAt(0, 3+chromeLines, m.width, m.height)
+	return l, true
+}
+
+func (l *remoteLayout) hasButton(id string) bool {
+	if l == nil || id == "" {
+		return false
+	}
+	for _, row := range l.rows {
+		for _, cell := range row.items {
+			if cell.id == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (m *Model) ensureRemoteFocus() {
@@ -931,10 +982,11 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 	case "ctrl+left", "ctrl+up", "ctrl+right", "ctrl+down":
 		m.moveFocusDirectional(tb, key)
 		return m, nil
-	case "space":
-		return m, m.activateButton(tb, "playpause")
-	case "enter":
-		return m, m.activateButton(tb, "ok")
+	case "space", "enter":
+		// Enter and Space activate the visibly focused control, matching
+		// the on-screen help. Plain arrows remain direct D-pad commands;
+		// Tab / Shift+Tab and Ctrl+arrows move focus, including to D-pad OK.
+		return m, m.activateFocusedButton(tb)
 	case "up":
 		return m, m.activateButton(tb, "up")
 	case "down":
@@ -991,8 +1043,8 @@ func (m *Model) moveFocusDirectional(tb *tab, key string) {
 	}
 	best := remoteButton{}
 	bestDist := 1 << 30
-	for _, b := range remoteButtons {
-		if b.id == cur.id || !m.buttonEnabled(tb, b) {
+	for _, b := range m.focusableButtons(tb) {
+		if b.id == cur.id {
 			continue
 		}
 		r, c := b.row-cur.row, b.col-cur.col
@@ -1020,6 +1072,16 @@ func (m *Model) moveFocusDirectional(tb *tab, key string) {
 	if best.id != "" {
 		m.remoteFocus = best.id
 	}
+}
+
+func (m *Model) activateFocusedButton(tb *tab) tea.Cmd {
+	m.ensureRemoteFocus()
+	if m.remoteFocus == "" {
+		m.remoteFlash = ""
+		m.setNotice("no hay controles del mando visibles y disponibles", noticeWarn)
+		return nil
+	}
+	return m.activateButton(tb, m.remoteFocus)
 }
 
 func abs(v int) int {

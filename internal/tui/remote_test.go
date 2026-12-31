@@ -42,7 +42,7 @@ func TestRemoteOpensAndMapsKeys(t *testing.T) {
 	}
 	table := []struct{ key, want string }{
 		{"up", "up"}, {"down", "down"}, {"left", "left"}, {"right", "right"},
-		{"enter", "ok"}, {"backspace", "back"}, {"h", "home"},
+		{"backspace", "back"}, {"h", "home"},
 		{"p", "pause"}, {"f", "fast_forward"}, {"r", "rewind"},
 		{"+", "vol_up"}, {"-", "vol_down"}, {"m", "mute"}, {"i", "info"},
 	}
@@ -59,6 +59,15 @@ func TestRemoteOpensAndMapsKeys(t *testing.T) {
 		if _, ok := msg.(remoteMsg); !ok {
 			t.Fatalf("%q returned %T", tc.key, msg)
 		}
+	}
+	m.remoteFocus = "ok"
+	cmd := update(t, m, key("enter"))
+	if cmd == nil {
+		t.Fatal("Enter on focused D-pad Select produced no command")
+	}
+	update(t, m, cmd())
+	if !r.has("ok") {
+		t.Fatalf("Enter did not activate focused D-pad Select: %v", r.calls)
 	}
 }
 
@@ -294,6 +303,9 @@ func TestRemoteRealKeyMsgs(t *testing.T) {
 		{"right", tuiKeyMsg{Type: tea.KeyRight}, "right"},
 	}
 	for _, tc := range cases {
+		if tc.name == "enter" {
+			m.remoteFocus = "ok"
+		}
 		if got := tc.msg.String(); got != tc.name {
 			t.Fatalf("KeyMsg.String() = %q, want %q", got, tc.name)
 		}

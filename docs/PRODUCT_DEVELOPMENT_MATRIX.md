@@ -566,3 +566,15 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | PTY interaction | PARTIAL | Updated 100x40 test sends `ok` via Tab/Enter and mouse click; 40x18 real PTY passed before label-only change, but current compact relaunch timed out in desktop clipboard automation. |
 | Physical Roku / LAN | NOT TESTED | No physical receiver or network used. |
 | Exact-SHA qualification | PASS | SHA `8025b42f37d549020dbed125d1c334c0087f06cb`: CI 6/6 ([53042649129](https://github.com/Leonisaurov/castui/actions/runs/53042649129)), Termux Runtime 4/4 ([53042649092](https://github.com/Leonisaurov/castui/actions/runs/53042649092)), distribution 5/5 ([53042649104](https://github.com/Leonisaurov/castui/actions/runs/53042649104)); full local test, vet and build passed. |
+
+## Phase XLIII — focused F2 remote activation
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Enter/Space semantics | PASS | Focused visible control activates; real Bubble Tea v2 Space input covered. Plain arrows remain direct D-pad. |
+| Focus navigation and validity | PASS | Tab/Shift+Tab, Ctrl+arrows, disabled capability removal, compact resize and too-short viewport are tested. |
+| Click/keyboard parity | PASS | Both activate the same visible command at 40x18 and 100x40; off-viewport click dispatches nothing. |
+| Real desktop PTY | PASS | 40x18 and 100x40 production view; actual keyboard and mouse commands exactly `[left down home]` against synthetic Roku session. Terminal frames observed, PNG file export unavailable from shell because no X-server access. |
+| Roku hardware / LAN | NOT TESTED | No physical receiver or network used. |
+| Local Go tests, vet, build | PASS | Full suite, vet, and `cmd/castui` build passed under TCR. |
+| Exact-SHA hosted qualification | PENDING | Dispatch after the normal branch push; record CI, Termux Runtime and distribution results against the exact commit. |

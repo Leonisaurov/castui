@@ -137,9 +137,9 @@ func (m *Model) remoteView() string {
 		}
 	}
 	if m.isASCII() {
-		b.WriteString("\n" + footerStyle.Render("tab mover foco - enter/space pulsar - a control completo - flechas D-pad"))
+		b.WriteString("\n" + footerStyle.Render("tab/shift+tab o ctrl+flechas: foco - enter/space: activar - flechas: D-pad"))
 	} else {
-		b.WriteString("\n" + footerStyle.Render("tab mover foco · enter/space pulsar · a control completo · ←↑↓→ D-pad"))
+		b.WriteString("\n" + footerStyle.Render("Tab/Mayús+Tab o Ctrl+flechas: foco · Enter/espacio: activar · ←↑↓→: D-pad"))
 	}
 	if modes := m.remoteModeShortcutsHint(); modes != "" {
 		b.WriteString("\n" + footerStyle.Render(modes))
@@ -220,9 +220,9 @@ func (m *Model) remoteCompactView(tb *tab) string {
 	}
 	line1 := m.truncate(titleStyle.Render("Mando")+mutedStyle.Render(sep+name), m.width)
 	line2 := m.truncate(infoStyle.Render(m.remoteStatusLine()+sep+providerLabel(m.remoteProvider())), m.width)
-	help := "Tab foco · Enter activar · Esc volver"
+	help := "Tab/⇧Tab foco · Enter/espacio activa"
 	if m.isASCII() {
-		help = "Tab foco - Enter activar - Esc volver"
+		help = "Tab/Shift+Tab foco - Enter/Space activa"
 	}
 	return line1 + "\n" + line2 + "\n" + m.shellForModeWidth(w).Render(m.remoteBodyWith(l, tb)) + "\n" + footerStyle.Render(m.truncate(help, m.width))
 }
