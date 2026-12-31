@@ -1745,6 +1745,16 @@ existing tests for repeated key input, delayed observations, timeout, and Stop
 cancellation. These are loopback ECP fixtures and make no physical-remote
 claim. Roku, LAN, physical terminal input and Kitty/SIXEL remain NOT TESTED.
 
-At this checkpoint, the full TCR `bash /tmp/check test ./...` suite passed on
-Go 1.27.5. Exact-SHA hosted CI, Termux Runtime, distribution, vet, and build
-qualification will be recorded after the checkpoint push.
+At this checkpoint, `bash /tmp/check test ./... -count=1`,
+`bash /tmp/check vet ./...`, and `bash /tmp/check build ./cmd/castui` passed
+under Go 1.27.5/TCR with one build job and the 1 GiB reserve. Exact source
+SHA `8025b42f37d549020dbed125d1c334c0087f06cb` passed hosted CI 6/6
+([53042649129](https://github.com/Leonisaurov/castui/actions/runs/53042649129)),
+Termux Runtime 4/4
+([53042649092](https://github.com/Leonisaurov/castui/actions/runs/53042649092)),
+and distribution packages 5/5
+([53042649104](https://github.com/Leonisaurov/castui/actions/runs/53042649104)).
+All workflow runs were triggered by push and their head SHA equals the source
+SHA above. The warning that `oom_score_adj` is read-only did not disable TCR's
+resource guard. This qualifies the synthetic, cross-tab setting behavior and
+hosted packaging gates, not physical receiver or terminal behavior.

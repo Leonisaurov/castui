@@ -554,7 +554,7 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Local Go validation | PASS | Full `go test ./...`, `go vet ./...` and `go build ./cmd/castui` under TCR. |
 | Exact-SHA hosted qualification | PASS | SHA `24c2928b9e74c712c7d1ba0e9777ad834971e612`: CI 6/6 (`53039730023`), Termux Runtime 4/4 (`53039730015`), distribution 5/5 (`53039730067`). |
 
-## Phase XLII — global artwork and F2 labels (in qualification)
+## Phase XLII — global artwork and F2 labels (VERIFIED)
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
@@ -565,4 +565,4 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Roku F1 separate gestures | PASS | Three independently completed seek gestures; no extra Fwd/Rev after each release in loopback ECP fixture. |
 | PTY interaction | PARTIAL | Updated 100x40 test sends `ok` via Tab/Enter and mouse click; 40x18 real PTY passed before label-only change, but current compact relaunch timed out in desktop clipboard automation. |
 | Physical Roku / LAN | NOT TESTED | No physical receiver or network used. |
-| Exact-SHA qualification | IN PROGRESS | Full local test suite passed; hosted CI, Termux Runtime and distribution results to be recorded against the pushed SHA. |
+| Exact-SHA qualification | PASS | SHA `8025b42f37d549020dbed125d1c334c0087f06cb`: CI 6/6 ([53042649129](https://github.com/Leonisaurov/castui/actions/runs/53042649129)), Termux Runtime 4/4 ([53042649092](https://github.com/Leonisaurov/castui/actions/runs/53042649092)), distribution 5/5 ([53042649104](https://github.com/Leonisaurov/castui/actions/runs/53042649104)); full local test, vet and build passed. |

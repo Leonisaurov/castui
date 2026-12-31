@@ -512,4 +512,16 @@ Next: continue F2 interaction and capability review from PTY evidence, then
 consider further artwork/backend preferences. The following policy remains:
 no physical receiver/LAN tests, no claim of absolute precision for Roku's
 approximate Fwd/Rev behavior, and no false natural-finish inference for DLNA.
-Exact final SHA and hosted run results are appended after qualification.
+Exact source SHA `8025b42f37d549020dbed125d1c334c0087f06cb` passed `bash
+/tmp/check test ./... -count=1`, `bash /tmp/check vet ./...`, and
+`bash /tmp/check build ./cmd/castui` under Go 1.27.5/TCR. Hosted results on
+that exact push SHA: CI 6/6
+([53042649129](https://github.com/Leonisaurov/castui/actions/runs/53042649129)),
+Termux Runtime 4/4
+([53042649092](https://github.com/Leonisaurov/castui/actions/runs/53042649092)),
+distribution packages 5/5
+([53042649104](https://github.com/Leonisaurov/castui/actions/runs/53042649104)).
+The next increment is a fresh F2 review against capability-reporting
+transports, especially visible-control focus and mouse behavior in a new
+40x18 PTY run, followed by the per-tab artwork/backend preference review.
+Physical Roku, LAN and physical terminal behavior remain NOT TESTED.
