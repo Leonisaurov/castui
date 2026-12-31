@@ -193,12 +193,13 @@ type (
 		err   error
 	}
 	playResultMsg struct {
-		tabID int
-		gen   uint64
-		item  queue.Item
-		url   string
-		mime  string
-		err   error
+		fromHistory, resumeFailed bool
+		tabID                     int
+		gen                       uint64
+		item                      queue.Item
+		url                       string
+		mime                      string
+		err                       error
 	}
 	probeResultMsg struct {
 		tabID int
@@ -281,13 +282,15 @@ type tab struct {
 
 	state cast.State
 
-	filePath    string
-	mediaTitle  string
-	mediaURL    string
-	serverURL   string
-	artworkPath string
-	artwork     []byte
-	artworkGen  uint64
+	lastBookmark      time.Time
+	historySuppressed bool
+	filePath          string
+	mediaTitle        string
+	mediaURL          string
+	serverURL         string
+	artworkPath       string
+	artwork           []byte
+	artworkGen        uint64
 
 	q *queue.Queue
 
@@ -338,10 +341,12 @@ type Model struct {
 	scanResults     []device.Device
 	lastScanResults []device.Device
 
-	queueOpen bool
-	playlists []config.Playlist
-	playlist  *playlistPanel
-	queueIdx  int
+	history      config.History
+	historyPanel *historyPanel
+	queueOpen    bool
+	playlists    []config.Playlist
+	playlist     *playlistPanel
+	queueIdx     int
 
 	browserOpen          bool
 	browserMode          browseMode
@@ -614,6 +619,7 @@ func New(parent context.Context, opts Options) *Model {
 	}
 	m.lastDevice, m.lastHost, m.lastDir, m.lastDeviceID = st.LastDevice, st.LastHost, st.LastDir, st.LastDeviceID
 	m.cfgDevices = st.Devices
+	m.history = config.CleanHistory(st.History)
 	m.playlists = st.Playlists
 	m.cfgLibraryFolders = config.SanitizeLibraryFolders(st.LibraryFolders)
 	m.cfgKeybindings = st.Keybindings
@@ -826,6 +832,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				tb.stats = tb.media.Stats()
 			}
 			m.syncOwnership(tb)
+			m.recordHistory(tb, now)
 			if tb.session != nil && tb.connected && !tb.advancing &&
 				time.Since(tb.lastNetRefresh) >= 5*time.Second {
 				tb.lastNetRefresh = now
@@ -985,6 +992,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.tabIsActive(tb) {
 			m.errLine = ""
 		}
+		if msg.fromHistory {
+			tb.q.Replace(msg.item)
+			m.queueIdx = 0
+			if msg.resumeFailed {
+				m.setNotice("Sin búsqueda confirmada. Puede reproducirse desde el inicio.", noticeWarn)
+			}
+		}
+		tb.lastBookmark = time.Time{}
+		tb.historySuppressed = false
 		tb.mediaURL = msg.url
 		tb.mediaTitle = msg.item.Title
 		tb.state = cast.State{PlayerState: "BUFFERING"}
@@ -1327,7 +1343,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleBrowserMouse(m.unalignMouse(msg, screenBrowser))
 		}
 		if m.queueOpen {
-			if m.playlist != nil {
+			if m.playlist != nil || m.historyPanel != nil {
 				return m, nil
 			}
 			return m.handleQueueMouse(m.unalignMouse(msg, screenQueue))
@@ -1439,6 +1455,9 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.quit()
 	}
 
+	if m.queueOpen && m.historyPanel != nil {
+		return m, m.historyKey(key)
+	}
 	if m.queueOpen && m.playlist != nil {
 		m.playlistKey(k)
 		return m, nil

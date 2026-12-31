@@ -28,6 +28,7 @@ const (
 // mediaStatus is the interesting slice of one MEDIA_STATUS entry.
 type mediaStatus struct {
 	MediaSessionID    int     `json:"mediaSessionId"`
+	SupportedCommands *int64  `json:"supportedMediaCommands"`
 	PlayerState       string  `json:"playerState"` // IDLE/BUFFERING/PLAYING/PAUSED
 	IdleReason        string  `json:"idleReason"`  // FINISHED/CANCELLED/ERROR/INTERRUPTED
 	CurrentTime       float64 `json:"currentTime"`
@@ -514,6 +515,20 @@ func (s *Session) Stop(ctx context.Context) error { return s.mediaRequest(ctx, "
 // session accepted by the most recent successful Load. A replacement that
 // races after the refresh cannot be stopped through the old session ID.
 func (s *Session) StopIfOwned(ctx context.Context) (bool, error) {
+	return s.controlOwned(ctx, "", 0)
+}
+
+// SeekIfOwned scopes a resume to this exact Load, even if another load has
+// succeeded before the command acquired appMu.
+func (s *Session) SeekIfOwned(ctx context.Context, url string, pos time.Duration) error {
+	if url == "" || pos <= 0 || !s.Capabilities().Seek {
+		return errors.New("invalid resume")
+	}
+	_, err := s.controlOwned(ctx, url, pos)
+	return err
+}
+
+func (s *Session) controlOwned(ctx context.Context, url string, pos time.Duration) (bool, error) {
 	s.appMu.Lock()
 	defer s.appMu.Unlock()
 
@@ -525,11 +540,11 @@ func (s *Session) StopIfOwned(ctx context.Context) (bool, error) {
 		s.last.Media.ContentID == expectedContentID &&
 		(expectedMediaSessionID == 0 || s.mediaSessionID == expectedMediaSessionID)
 	s.mu.Unlock()
-	if !currentOwns {
-		return false, errors.New("Cast media ownership changed; Stop skipped")
+	if !currentOwns || (url != "" && url != expectedContentID) {
+		return false, errors.New("Cast media ownership changed; control skipped")
 	}
 	if expectedMediaSessionID == 0 || transportID == "" {
-		return false, errors.New("Cast media identity unavailable; Stop skipped")
+		return false, errors.New("Cast media identity unavailable; control skipped")
 	}
 	if err := ctx.Err(); err != nil {
 		return false, err
@@ -549,14 +564,35 @@ func (s *Session) StopIfOwned(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("Cast ownership status: %w", err)
 	}
 	if status.Type != "MEDIA_STATUS" || len(status.Status) == 0 {
-		return false, errors.New("Cast media status unavailable; Stop skipped")
+		return false, errors.New("Cast media status unavailable; control skipped")
 	}
 	current := status.Status[0]
 	if current.Media == nil || current.Media.ContentID != expectedContentID ||
 		current.MediaSessionID != expectedMediaSessionID {
-		return false, errors.New("Cast receiver media changed; Stop skipped")
+		return false, errors.New("Cast receiver media changed; control skipped")
 	}
 
+	if url != "" {
+		// Cast MediaCommand.SEEK is bit 1. An omitted mask does not
+		// explicitly confirm that this particular stream supports seek.
+		if current.SupportedCommands == nil || *current.SupportedCommands&2 == 0 ||
+			(current.PlayerState != "PLAYING" && current.PlayerState != "PAUSED" && current.PlayerState != "BUFFERING") ||
+			(current.Media.Duration > 0 && pos.Seconds() >= current.Media.Duration) {
+			return false, errors.New("Cast resume unavailable")
+		}
+		raw, err := s.c.request(ctx, transportID, nsMedia, map[string]any{"type": "SEEK", "mediaSessionId": expectedMediaSessionID, "currentTime": pos.Seconds()})
+		if err != nil {
+			return false, err
+		}
+		var reply struct {
+			Type   string        `json:"type"`
+			Status []mediaStatus `json:"status"`
+		}
+		if json.Unmarshal(raw, &reply) != nil || reply.Type != "MEDIA_STATUS" || len(reply.Status) == 0 || reply.Status[0].MediaSessionID != expectedMediaSessionID {
+			return false, errors.New("Cast seek unconfirmed")
+		}
+		return true, nil
+	}
 	stopRaw, err := s.c.request(ctx, transportID, nsMedia, map[string]any{
 		"type": "STOP", "mediaSessionId": expectedMediaSessionID,
 	})
@@ -679,4 +715,41 @@ func (s *Session) Close() error {
 	}
 	s.c.close(nil)
 	return nil
+}
+
+// IdleForHistory bypasses Status's cache and declines to replace another app.
+func (s *Session) IdleForHistory(ctx context.Context) bool {
+	s.appMu.Lock()
+	defer s.appMu.Unlock()
+	st, err := s.c.getReceiverStatus(ctx)
+	if err != nil || st.Type != "RECEIVER_STATUS" {
+		return false
+	}
+	apps := st.Status.Applications
+	if len(apps) == 0 {
+		return true
+	}
+	if len(apps) != 1 || apps[0].AppID != defaultMediaAppID {
+		return false
+	}
+	s.mu.Lock()
+	transport := s.transportID
+	s.mu.Unlock()
+	if transport == "" || apps[0].TransportID != transport {
+		return false
+	}
+	raw, err := s.c.request(ctx, transport, nsMedia, map[string]any{"type": "GET_STATUS"})
+	var reply struct {
+		Type   string        `json:"type"`
+		Status []mediaStatus `json:"status"`
+	}
+	if err != nil || json.Unmarshal(raw, &reply) != nil || reply.Type != "MEDIA_STATUS" || reply.Status == nil {
+		return false
+	}
+	for _, media := range reply.Status {
+		if media.PlayerState != "IDLE" {
+			return false
+		}
+	}
+	return true
 }

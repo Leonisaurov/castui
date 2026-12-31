@@ -62,6 +62,7 @@ func (m *Model) saveConfig() bool {
 	}
 	st.Devices = m.cfgDevices
 	st.Playlists = m.playlists
+	st.History = m.history
 	st.LibraryFolders = append([]config.LibraryFolder(nil), m.cfgLibraryFolders...)
 	st.Keybindings = m.cfgKeybindings
 	st.Appearance = m.cfgAppearance

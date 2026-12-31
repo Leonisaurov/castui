@@ -262,6 +262,7 @@ func TestLoadSerializesMediaRequests(t *testing.T) {
 }
 
 type castReceiverFixture struct {
+	seeks, commands      atomic.Int32
 	launches             atomic.Int32
 	loads                atomic.Int32
 	stops                atomic.Int32
@@ -392,6 +393,9 @@ func startCastReceiverFixtureWithGate(t *testing.T, initialAppID string, gateLoa
 
 			var response any
 			switch payload.Type {
+			case "SEEK":
+				fixture.seeks.Add(1)
+				response = map[string]any{"type": "MEDIA_STATUS", "requestId": payload.RequestID, "status": []any{map[string]any{"mediaSessionId": payload.MediaSessionID, "playerState": "PLAYING"}}}
 			case "GET_STATUS":
 				if request.namespace == nsMedia {
 					fixture.mediaStateMu.Lock()
@@ -399,7 +403,7 @@ func startCastReceiverFixtureWithGate(t *testing.T, initialAppID string, gateLoa
 					fixture.mediaStateMu.Unlock()
 					response = map[string]any{
 						"type": "MEDIA_STATUS", "requestId": payload.RequestID,
-						"status": []any{map[string]any{"mediaSessionId": mediaSessionID, "playerState": "PLAYING", "media": map[string]any{"contentId": contentID}}},
+						"status": []any{map[string]any{"mediaSessionId": mediaSessionID, "supportedMediaCommands": fixture.commands.Load(), "playerState": "PLAYING", "media": map[string]any{"contentId": contentID}}},
 					}
 				} else {
 					response = map[string]any{
@@ -449,4 +453,33 @@ func (f *castReceiverFixture) setMedia(contentID string, mediaSessionID int) {
 
 func (f *castReceiverFixture) releaseLoadReply() {
 	f.releaseLoadOnce.Do(func() { close(f.loadRelease) })
+}
+
+func TestHistorySeekRequiresCurrentSessionAndCommands(t *testing.T) {
+	addr, f := startCastReceiverFixture(t, "Other")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	s, err := NewSessionAddr(ctx, addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if s.IdleForHistory(ctx) {
+		t.Fatal("would replace another app")
+	}
+	const url = "http://127.0.0.1/fixture.mp4"
+	if err := s.Load(ctx, Media{URL: url, MIME: "video/mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	if s.SeekIfOwned(ctx, url, time.Second) == nil {
+		t.Fatal("missing seek capability")
+	}
+	f.commands.Store(2)
+	if err := s.SeekIfOwned(ctx, url, time.Second); err != nil {
+		t.Fatal(err)
+	}
+	f.setMedia(url, 2)
+	if s.SeekIfOwned(ctx, url, time.Second) == nil || f.seeks.Load() != 1 {
+		t.Fatal("seek reached replacement session")
+	}
 }

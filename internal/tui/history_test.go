@@ -1,0 +1,182 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/streaming"
+)
+
+type historySession struct {
+	*fakeSession
+	idle, owned, seek bool
+}
+
+func (s *historySession) IdleForHistory(context.Context) bool { return s.idle }
+func (s *historySession) OwnsPlayback() bool                  { return s.owned }
+func (s *historySession) Capabilities() streaming.Capabilities {
+	return streaming.Capabilities{Seek: s.seek}
+}
+func (s *historySession) SeekIfOwned(ctx context.Context, url string, pos time.Duration) error {
+	if !s.owned || url == "" || !s.seek {
+		return fmt.Errorf("unconfirmed")
+	}
+	return s.Seek(ctx, pos)
+}
+func historyFixture(t *testing.T) (*Model, *historySession, config.Bookmark) {
+	t.Helper()
+	m, f := newTestModel(t)
+	s := &historySession{fakeSession: f, idle: true, owned: true, seek: true}
+	m.tab().dev.ID = "fixture-one"
+	m.tab().session = s
+	path := filepath.Join(t.TempDir(), "fixture.mp4")
+	if err := os.WriteFile(path, []byte("fixture"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	return m, s, config.Bookmark{Path: path, Position: 15 * time.Second, Duration: time.Minute}
+}
+func TestHistoryPrivacyRetentionAndOptOut(t *testing.T) {
+	m, s, b := historyFixture(t)
+	tb := m.tab()
+	id := historyID(tb)
+	tb.filePath = b.Path
+	tb.mediaURL = "https://example.invalid/private"
+	s.state = streaming.State{PlayerState: "PLAYING", Position: b.Position, Duration: b.Duration}
+	update(t, m, tickMsg(time.Now()))
+	if len(m.history) != 0 {
+		t.Fatal("history default on")
+	}
+	playlistKeys(t, m, "c", "h", "a", "esc", "esc")
+	update(t, m, tickMsg(time.Now()))
+	restored := New(context.Background(), Options{})
+	if len(restored.history[id]) != 1 || restored.history[id][0] != b || len(s.calls) != 0 {
+		t.Fatal(restored.history, s.calls)
+	}
+	data, err := os.ReadFile(config.Path())
+	if err != nil || strings.Contains(string(data), "private") || strings.Contains(string(data), "fixture-one") {
+		t.Fatal("privacy")
+	}
+	tb.dev.ID = "fixture-two"
+	playlistKeys(t, m, "c", "h")
+	if !strings.Contains(m.View(), "Desactivado") || strings.Contains(m.View(), "fixture.mp4") {
+		t.Fatal(m.View())
+	}
+	tb.dev.ID = ""
+	playlistKeys(t, m, "a")
+	if len(m.history) != 1 || !strings.Contains(m.View(), "persistente") {
+		t.Fatal(m.View())
+	}
+	tb.dev.ID = "fixture-one"
+	playlistKeys(t, m, "esc", "esc")
+	now := time.Now()
+	for i := 1; i <= 21; i++ {
+		tb.filePath = filepath.Join(filepath.Dir(b.Path), fmt.Sprintf("%d.mp4", i))
+		m.recordHistory(tb, now.Add(time.Duration(i)*time.Minute))
+	}
+	if len(m.history[id]) != 20 || filepath.Base(m.history[id][0].Path) != "21.mp4" {
+		t.Fatal(m.history)
+	}
+	tb.filePath = "https://example.invalid/private.mp4"
+	m.recordHistory(tb, now.Add(time.Hour))
+	if filepath.Base(m.history[id][0].Path) != "21.mp4" {
+		t.Fatal("stored URL")
+	}
+	playlistKeys(t, m, "c", "h", "x")
+	if len(m.history[id]) != 19 {
+		t.Fatal("remove")
+	}
+	playlistKeys(t, m, "X")
+	if entries, on := m.history[id]; !on || len(entries) != 0 {
+		t.Fatal("clear")
+	}
+	playlistKeys(t, m, "a")
+	st, err := config.Load()
+	if err != nil || len(st.History) != 0 || len(m.history) != 0 {
+		t.Fatal(st.History, err)
+	}
+}
+func TestHistoryExplicitPlayback(t *testing.T) {
+	for _, mode := range []string{"resume", "restart", "no seek", "ownership lost", "busy receiver", "busy tab", "missing", "invalid"} {
+		t.Run(mode, func(t *testing.T) {
+			m, s, b := historyFixture(t)
+			tb := m.tab()
+			tb.q.Replace(m.localItem("old.mp4"))
+			action := "enter"
+			switch mode {
+			case "restart":
+				action = "r"
+			case "no seek":
+				s.seek = false
+			case "ownership lost":
+				s.owned = false
+			case "busy receiver":
+				s.idle = false
+			case "busy tab":
+				tb.state.PlayerState = "PAUSED"
+			case "missing":
+				b.Path += ".missing.mp4"
+			case "invalid":
+				b.Position = b.Duration
+			}
+			if !m.saveHistory(historyID(tb), []config.Bookmark{b}, true) {
+				t.Fatal("save")
+			}
+			m.history = New(context.Background(), Options{}).history
+			playlistKeys(t, m, "c", "h")
+			if len(s.calls) != 0 || tb.autoplay {
+				t.Fatal("auto-start")
+			}
+			cmd := update(t, m, key(action))
+			switch mode {
+			case "missing", "busy tab":
+				if cmd != nil || len(s.calls) != 0 || m.historyPanel == nil || m.historyPanel.status == "" {
+					t.Fatal(m.View())
+				}
+				return
+			case "invalid", "no seek":
+				if cmd != nil || !strings.Contains(m.View(), "r reiniciar") {
+					t.Fatal(m.View())
+				}
+				cmd = update(t, m, key("r"))
+			}
+			if cmd == nil {
+				t.Fatal(m.View())
+			}
+			update(t, m, cmd())
+			it, _ := tb.q.Current()
+			if mode == "busy receiver" {
+				if it.Source.Path != "old.mp4" || len(s.calls) != 0 {
+					t.Fatal(s.calls, it)
+				}
+				return
+			}
+			if it.Source.Path != b.Path || !s.has("Load") || s.has("Seek") != (mode == "resume") {
+				t.Fatal(s.calls, it)
+			}
+			if mode == "resume" && fmt.Sprint(s.calls) != "[Load:fixture.mp4 Seek:15s]" {
+				t.Fatal(s.calls)
+			}
+		})
+	}
+}
+func TestHistoryWriteFailure(t *testing.T) {
+	m, _, b := historyFixture(t)
+	id := historyID(m.tab())
+	if !m.saveHistory(id, []config.Bookmark{b}, true) {
+		t.Fatal("initial save")
+	}
+	if err := os.WriteFile(config.Path(), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	playlistKeys(t, m, "c", "h", "a")
+	data, err := os.ReadFile(config.Path())
+	if err != nil || string(data) != "{" || len(m.history[id]) != 1 || !strings.Contains(m.View(), "Error al guardar") {
+		t.Fatal(m.View(), err)
+	}
+}

@@ -130,6 +130,7 @@ Cola:
 | `enter` | reproducir el seleccionado |
 | `x` / `d` | eliminar el seleccionado (si es el actual, lo detiene) |
 | `[` / `]` | mover el seleccionado arriba/abajo sin cambiar el medio actual |
+| `h` (panel de cola) | historial por dispositivo · `a` activar o desactivar y borrar |
 | `p` (panel de cola) | listas locales · `n` guardar copia · `r` renombrar · `e` editar pistas |
 | `n` (panel de cola) | marcar la pista seleccionada como siguiente |
 | `r` / `s` (panel de cola) | repetir off/todo/una pista; mezclar pistas siguientes |
@@ -432,6 +433,26 @@ todos o hay reproducción activa se conserva la cola. Para reproducir,
 pulsa `Enter` de nuevo en la cola.
 
 Un JSON corrupto se conserva. La cola activa y el medio actual no se persisten.
+
+### Historial local opcional
+
+En **c → h**, pulsa `a` para activar el historial del dispositivo con
+identidad persistente. Se guardan hasta 20 rutas locales absolutas distintas
+y sus tiempos en el JSON privado de configuración (sin cifrar, modo 0600).
+No se guardan URLs, títulos externos ni credenciales en el historial.
+La posición se actualiza aproximadamente cada 10 segundos durante la
+reproducción propia o en pausa, salvo mientras consultas el historial.
+Usa `x` para quitar una entrada, `X` para vaciar o `a` para desactivar y borrar.
+Estas acciones conservan los archivos originales.
+
+Elige con las flechas. `Enter` solicita reanudar y `r` reinicia desde cero.
+Ambas acciones sustituyen la cola de esa pestaña al cargar el archivo con
+éxito. Abrir el historial no inicia la reproducción. Si falta el archivo,
+restáuralo en su ruta o quita la referencia. Si el tiempo no es válido o el
+transporte no permite búsqueda segura, usa `r`. Roku admite solo reinicio.
+Cast y DLNA comprueban la sesión y la capacidad de búsqueda después de la
+carga solicitada. Si falla esa comprobación, el archivo puede seguir desde
+el inicio y se muestra un aviso. No se reintenta la búsqueda.
 
 ## Preflight
 

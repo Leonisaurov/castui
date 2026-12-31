@@ -495,6 +495,9 @@ func (m *Model) badge(tb *tab) string {
 func (m *Model) browserView() string { return m.browserViewNew() }
 
 func (m *Model) queueView() string {
+	if m.historyPanel != nil {
+		return m.historyView()
+	}
 	if m.playlist != nil {
 		return m.playlistView()
 	}
@@ -550,7 +553,7 @@ func (m *Model) queueView() string {
 	if n := m.noticeView(); n != "" {
 		b.WriteString("\n" + n)
 	}
-	footer := "p listas · ↑/↓ seleccionar · [/] reordenar · n siguiente · ctrl+x quitar pendientes · r repetir · s mezclar · enter reproducir · x eliminar · esc cerrar"
+	footer := "p listas · h historial · ↑/↓ seleccionar · [/] reordenar · n siguiente · ctrl+x quitar pendientes · r repetir · s mezclar · enter reproducir · x eliminar · esc cerrar"
 	b.WriteString("\n" + footerStyle.Render(m.truncate(footer, m.width)))
 	return b.String()
 }

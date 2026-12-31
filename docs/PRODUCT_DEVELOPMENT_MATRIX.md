@@ -4,6 +4,17 @@ This matrix is the current status view; `plan-maestro.md` remains a historical
 roadmap. “Implemented” describes source, not a build, install, runtime, protocol
 or hardware qualification.
 
+## Phase XXV — optional history and explicit playback
+
+Host fixture PASS (commands in PROGRESS). Explicit playback requires an
+idle receiver check. Cast resume checks the loaded content, session ID
+and seek command bit. DLNA checks current actions and URI. Roku offers
+restart only. An independent controller can race between network requests,
+especially UPnP URI verification and seek. A failed post-load check issues
+no fallback load. Physical playback and device pairing NOT TESTED.
+
+Next: independent remote connection/pairing and per-device state.
+
 ## Phase XXIV — optional local playlists
 
 Named local playlists implemented and verified with Cloud TUI fixtures
@@ -326,14 +337,12 @@ At `1160974d`, CI run `52256051483` passed, Termux Runtime run `52256051485` pas
 
 ## Remaining product work, ordered by evidence and user impact
 
-1. Add optional persistent playlists, history and explicit resume/restart with
-   capability-aware seeking; never auto-start restored items.
-2. Finish reliable remote connection/pairing and device-specific state without
+1. Finish reliable remote connection/pairing and device-specific state without
    coupling it to independent streaming.
-3. Implement a supported Android signer/certificate bridge only after its
+2. Implement a supported Android signer/certificate bridge only after its
    consent and TLS signing lifecycle can be safely integrated; preserve the
    fail-closed backend in the meantime.
-4. Run focused host-native tests/builds under TCR when the ordinary 1 GiB
+3. Run focused host-native tests/builds under TCR when the ordinary 1 GiB
    reserve admits them; keep NDK, cross-architecture packages and extended
    qualification in hosted CI. Execute frozen-candidate Termux Runtime checks
    through the existing workflow when its billing gate allows it. Physical

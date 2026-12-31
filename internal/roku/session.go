@@ -919,3 +919,9 @@ func (s *Session) Close() error {
 	s.wg.Wait()
 	return nil
 }
+
+// IdleForHistory requires a fresh ECP observation before an explicit restart.
+func (s *Session) IdleForHistory(ctx context.Context) bool {
+	mp, err := s.client.GetMediaPlayer(ctx)
+	return err == nil && !mp.Error && (mp.State == "close" || mp.State == "stop")
+}

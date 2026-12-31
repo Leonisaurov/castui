@@ -1,7 +1,7 @@
 // Package config persists castui state across restarts: last device and
 // directory (v1, legacy fields preserved), plus the versioned v2 settings
 // document (registered devices, keybindings, appearance, remote layouts,
-// terminal image preferences). Only explicit local playlist snapshots are saved. See
+// terminal image preferences). Local playlists and device history are opt-in. See
 // docs/architecture.md §5.
 package config
 
@@ -65,6 +65,7 @@ func AllAlignments() []Alignment {
 
 // State is the on-disk state. Fields are additive and optional.
 type State struct {
+	History    History    `json:"history,omitempty"`
 	Playlists  []Playlist `json:"playlists,omitempty"`
 	LastDevice string     `json:"last_device,omitempty"`
 	LastHost   string     `json:"last_host,omitempty"`
@@ -279,6 +280,7 @@ func Migrate(st State) State {
 		return st
 	}
 	st.Version = CurrentVersion
+	st.History = CleanHistory(st.History)
 	if st.Keybindings == nil {
 		st.Keybindings = DefaultKeybindings()
 	}

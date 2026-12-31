@@ -361,6 +361,48 @@ func (s *Session) Seek(ctx context.Context, position time.Duration) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	return s.seekLocked(ctx, position)
+}
+
+// SeekIfOwned rechecks the URI under the operation lock. UPnP does not
+// provide an atomic compare-and-seek against independent controllers.
+func (s *Session) SeekIfOwned(ctx context.Context, url string, pos time.Duration) error {
+	if err := s.ensureOpen(); err != nil {
+		return err
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	s.mu.Lock()
+	valid := url != "" && s.ownsPlayback && s.ownedURI == url && s.caps.Seek && pos > 0 && (s.state.Duration <= 0 || pos < s.state.Duration)
+	s.mu.Unlock()
+	if !valid {
+		return errors.New("DLNA resume unavailable")
+	}
+	args := []soapArgument{{Name: "InstanceID", Value: "0"}}
+	actions, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetCurrentTransportActions", args)
+	if err != nil {
+		return err
+	}
+	canSeek := false
+	for _, action := range strings.Split(actions["Actions"], ",") {
+		if strings.EqualFold(strings.TrimSpace(action), "Seek") {
+			canSeek = true
+		}
+	}
+	if !canSeek {
+		return errors.New("DLNA seek not confirmed")
+	}
+	info, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetMediaInfo", args)
+	if err != nil {
+		return err
+	}
+	if info["CurrentURI"] != url {
+		return errors.New("DLNA media changed")
+	}
+	return s.seekLocked(ctx, pos)
+}
+
+func (s *Session) seekLocked(ctx context.Context, position time.Duration) error {
 	if position < 0 {
 		position = 0
 	}
@@ -877,4 +919,16 @@ func wrapSOAPError(action string, err error) error {
 		return nil
 	}
 	return fmt.Errorf("%s: %w", action, err)
+}
+
+// IdleForHistory rejects ambiguous transport states including UNKNOWN.
+func (s *Session) IdleForHistory(ctx context.Context) bool {
+	if s.ensureOpen() != nil {
+		return false
+	}
+	s.opMu.Lock()
+	defer s.opMu.Unlock()
+	info, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetTransportInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
+	state := info["CurrentTransportState"]
+	return err == nil && (state == "STOPPED" || state == "NO_MEDIA_PRESENT")
 }

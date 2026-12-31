@@ -1,5 +1,24 @@
 # CastUI — Master Roadmap Progress Record
 
+## Phase XXV — optional history and explicit playback
+
+From `debdeb4`, queue → h adds per-device opt-in, removal, clear and
+disable-with-erasure. The atomic settings writer persists 20 distinct local
+paths per persistent identity plus timing only. A failed save restores the
+prior in-memory history. Opening history issues no transport action.
+
+Cloud Linux amd64, Go 1.27.5 under TCR with 1024 MiB reserve, one job:
+- PASS `go test -p=1 ./internal/config ./internal/tui ./internal/cast ./internal/dlna -run 'TestHistory|TestStopIfOwned|TestSave' -count=1 -v`.
+  Bubble Tea covers opt-in/off, retention, isolation, restore, explicit
+  restart/resume, invalid time, missing file, busy receiver/tab, unsupported
+  seek, lost ownership and write failure. Local TLS and SOAP fixtures verify
+  media replacement guards.
+- PASS `go build -p=1 -o /tmp/castui-history ./cmd/castui` and isolated
+  `--init-config` retained a 15 s local bookmark, excluded a URL and wrote 0600.
+- Physical receivers NOT TESTED. Hosted evidence belongs to the exact
+  push SHA on the coordination board. Next: remote connection, pairing
+  lifecycle and isolated per-device state independent of streaming.
+
 ## Phase XXIV — optional local playlists
 
 Queue → p now saves named, ordered local references on request. Snapshot

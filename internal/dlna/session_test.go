@@ -651,6 +651,8 @@ func TestStopIfOwnedRevalidatesCurrentURI(t *testing.T) {
 				case "SetAVTransportURI":
 					currentURI = request.Body.Action.CurrentURI
 					writeSOAPResponse(w, action, "")
+				case "GetCurrentTransportActions":
+					writeSOAPResponse(w, action, "<Actions>Play, Seek</Actions>")
 				case "GetMediaInfo":
 					if external {
 						writeSOAPResponse(w, action, `<CurrentURI>http://127.0.0.1/external.mp4</CurrentURI>`)
@@ -675,6 +677,19 @@ func TestStopIfOwnedRevalidatesCurrentURI(t *testing.T) {
 				URL: "http://127.0.0.1/ours.mp4", MIME: "video/mp4", Local: true,
 			}); err != nil {
 				t.Fatal(err)
+			}
+			seekErr := session.SeekIfOwned(context.Background(), "http://127.0.0.1/ours.mp4", time.Second)
+			if (seekErr != nil) != external {
+				t.Fatalf("seek external=%v err=%v", external, seekErr)
+			}
+			seekCount := 0
+			for _, a := range actions {
+				if a == "Seek" {
+					seekCount++
+				}
+			}
+			if (external && seekCount != 0) || (!external && seekCount != 1) {
+				t.Fatalf("actions: %v", actions)
 			}
 			stopped, err := session.StopIfOwned(context.Background())
 			if err != nil {

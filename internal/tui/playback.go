@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"math/rand"
@@ -10,6 +11,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/probe"
 	"github.com/leonisauro/castui/internal/queue"
 	"github.com/leonisauro/castui/internal/streaming"
@@ -37,6 +39,10 @@ func (r repeatMode) String() string {
 // playItemCmd loads one queue item on tb: local files go through tb's media
 // server (fresh URL token), URLs are handed to the receiver directly.
 func (m *Model) playItemCmd(tb *tab, it queue.Item) tea.Cmd {
+	return m.loadItem(tb, it, nil)
+}
+
+func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.Cmd {
 	if tb == nil {
 		return nil
 	}
@@ -60,6 +66,14 @@ func (m *Model) playItemCmd(tb *tab, it queue.Item) tea.Cmd {
 	return func() tea.Msg {
 		if sess == nil {
 			return playResultMsg{tabID: id, gen: gen, item: it, err: errors.New("sin dispositivo conectado")}
+		}
+		ctx, cancel := m.timeoutCtx(tb, 20*time.Second)
+		defer cancel()
+		if bookmark != nil {
+			idle, ok := sess.(interface{ IdleForHistory(context.Context) bool })
+			if !ok || !idle.IdleForHistory(ctx) {
+				return playResultMsg{tabID: id, gen: gen, item: it, err: errors.New("no se confirmó un receptor libre")}
+			}
 		}
 		url, mime := it.Source.URL, it.Source.MIME
 		if it.Source.Path != "" {
@@ -86,10 +100,12 @@ func (m *Model) playItemCmd(tb *tab, it queue.Item) tea.Cmd {
 				request.Bitrate = int64(float64(request.Size) / request.Duration.Seconds())
 			}
 		}
-		ctx, cancel := m.timeoutCtx(tb, 20*time.Second)
-		defer cancel()
 		err := sess.Load(ctx, request)
-		return playResultMsg{tabID: id, gen: gen, item: it, url: url, mime: mime, err: err}
+		result := playResultMsg{tabID: id, gen: gen, item: it, url: url, mime: mime, err: err, fromHistory: bookmark != nil}
+		if err == nil && bookmark != nil && bookmark.Resumable() {
+			result.resumeFailed = !resumeOwned(ctx, sess, url, bookmark.Position)
+		}
+		return result
 	}
 }
 
@@ -219,6 +235,7 @@ func (m *Model) openQueue(tb *tab) {
 		return
 	}
 	m.queueOpen = true
+	m.historyPanel = nil
 	m.playlist = nil
 	m.queueIdx = tb.q.Index()
 }
@@ -251,6 +268,8 @@ func (m *Model) queueKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
+	case "h":
+		m.historyPanel = &historyPanel{}
 	case "p":
 		m.playlist = &playlistPanel{}
 	case "esc", "c", "?":
