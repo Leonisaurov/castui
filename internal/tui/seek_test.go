@@ -66,6 +66,28 @@ func TestSeekBackendFailureClearsPendingIntent(t *testing.T) {
 	}
 }
 
+func TestRokuSeekFailureOffersStatusRefreshWithoutPlaybackCommand(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	tb.dev.Kind = device.KindRoku
+	tb.connected = true
+	tb.session = sess
+	plan := &seekPlan{target: 40 * time.Second, sent: time.Now(), url: "http://fixture.invalid/owned.mp4"}
+	tb.seek, tb.seekFlight = plan, plan
+	m.seekResult(seekReply{id: tb.id, plan: plan, err: errors.New("Roku: no se confirmó progreso")})
+	if !strings.Contains(m.notice, "Roku: búsqueda incierta; pulsa r") {
+		t.Fatalf("seek failure lacked a non-destructive recovery action: %q", m.notice)
+	}
+	_, cmd := m.globalKey(tb, "r")
+	if cmd == nil {
+		t.Fatal("r did not schedule an explicit status refresh")
+	}
+	runCmdUpdate(t, m, cmd)
+	if !sess.has("Status") || sess.has("Play") || sess.has("Pause") || sess.has("Stop") {
+		t.Fatalf("status refresh sent a playback command: %v", sess.calls)
+	}
+}
+
 func TestEscapeCancelsInFlightSeekWithoutAcceptingLatePosition(t *testing.T) {
 	m, sess := newTestModel(t)
 	now := time.Now()

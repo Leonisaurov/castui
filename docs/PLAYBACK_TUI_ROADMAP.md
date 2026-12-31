@@ -589,3 +589,24 @@ using bounded fixture-driven batches. Roku ECP has no current-item token, so
 same-app, same-duration external replacement remains indistinguishable and
 must stay fail-closed. Physical Roku, LAN, physical terminal image protocol,
 and PNG export were NOT TESTED or claimed.
+
+## Phase XLVII — require observed progress before seek recovery
+
+The no-progress path no longer restores PLAYING after Fwd leaves the receiver
+paused at the same position. An accepted Fwd followed by HTTP timeout or HTTP
+502 may restore the prior Play/Pause mode only if fresh, still-owned ECP status
+confirms movement of at least one approximate step toward the requested
+target. Otherwise position is frozen as unknown and no Play is sent. Stop,
+new media, remote Play/Pause, session replacement and cancellation continue to
+invalidate the seek generation; existing ECP fixtures cover these boundaries.
+
+The F1 failure notice directs the user to `r` for a read-only status query.
+Real 80x24 PTY flow with a synthetic receiver pressed Right, showed PAUSED at
+the confirmed 10s with one Fwd/no Play, refreshed with `r`, then quit. The
+single Home belongs to explicit quit cleanup. PTY result and exact commands
+are in `docs/PROGRESS.md`; no physical receiver was involved.
+
+Next evidence gate is an owner-supplied Roku/Media Assistant version and
+physical test only if an approved receiver is available. Same-plugin,
+same-duration external replacement remains unidentifiable in ECP and must
+stay fail-closed. Cloud tests cannot establish physical Fwd timing or accuracy.

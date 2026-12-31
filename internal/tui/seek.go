@@ -225,7 +225,11 @@ func (m *Model) seekResult(msg seekReply) tea.Cmd {
 		if msg.err != nil {
 			tb.seek = nil
 			if m.tabIsActive(tb) {
-				m.setNotice("Búsqueda fallida: "+msg.err.Error(), noticeWarn)
+				text := "Búsqueda fallida: " + msg.err.Error()
+				if tb.dev.Kind == device.KindRoku {
+					text = "Roku: búsqueda incierta; pulsa r"
+				}
+				m.setNotice(text, noticeWarn)
 			}
 			return nil
 		}

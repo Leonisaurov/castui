@@ -593,3 +593,17 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 Next: fixture-driven improvement of Roku seek uncertainty/recovery messaging;
 same-app/same-duration item replacement remains unidentifiable through ECP,
 and physical Roku behavior remains NOT TESTED.
+
+## Phase XLVII — safe Roku seek recovery
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| No-progress pause | PASS | Reproducer failed before fix with `Fwd Fwd Fwd Play`; now marks position unknown and sends no Play. |
+| Partial acknowledgement / timed-out response | PASS | Accepted Fwd with HTTP 502, and accepted Fwd with HTTP response timeout: recovery occurs only after fresh owned position moves toward target; one Fwd and at most one Play. |
+| Stop, remote Pause, replacement and stale generation | PASS | Existing session fixtures cover cancellation while final Fwd is in flight; no late recovery Play after Stop, Pause or plugin/Load replacement. Duration contradiction and unknown positions stop further batches. |
+| F1 failure and explicit status action | PASS | `Roku: búsqueda incierta; pulsa r`; `r` sends a status query only, never a playback command. Unit and loopback tests pass. |
+| Real controlling PTY | PASS | 80x24 production F1: Right produced Fwd=1, no movement kept confirmed 10s/PAUSED, no Play; `r` refreshed state. Home=1 only on user `q` shutdown. Synthetic ECP and video fixture; no PNG export. |
+| Physical Roku, LAN and hardware terminal | NOT TESTED | No receiver or network was contacted; same-app/same-duration external media remains unidentifiable with ECP. |
+
+Next evidence gate: owner-supplied physical receiver/app-version validation if
+available; do not infer ECP timing or same-item identity from fixtures.

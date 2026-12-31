@@ -27,6 +27,8 @@ type seekECPFixture struct {
 	posts         []string
 	delayFwd      time.Duration
 	delayFwdLeft  int
+	noProgressFwd bool
+	failFwdLeft   int
 	statusQueries int
 }
 
@@ -48,13 +50,20 @@ func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/keypress/")
 		f.mu.Lock()
 		f.posts = append(f.posts, key)
+		fail := false
 		delay := time.Duration(0)
 		if strings.EqualFold(key, "Fwd") {
-			f.position = min(f.duration, f.position+10*time.Second)
+			if !f.noProgressFwd {
+				f.position = min(f.duration, f.position+10*time.Second)
+			}
 			f.state = "pause" // Media Assistant pauses during its trickplay step.
 			if f.delayFwdLeft > 0 {
 				delay = f.delayFwd
 				f.delayFwdLeft--
+			}
+			if f.failFwdLeft > 0 {
+				f.failFwdLeft--
+				fail = true
 			}
 		}
 		if strings.EqualFold(key, "Rev") {
@@ -75,7 +84,11 @@ func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if delay > 0 {
 			time.Sleep(delay)
 		}
-		w.WriteHeader(http.StatusOK)
+		if fail {
+			w.WriteHeader(http.StatusBadGateway)
+		} else {
+			w.WriteHeader(http.StatusOK)
+		}
 	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/input/"):
 		w.WriteHeader(http.StatusOK)
 	default:
@@ -281,6 +294,127 @@ func TestRokuF1LongDragUsesReobservedFiniteBatches(t *testing.T) {
 	}
 	if queriesAfter-queriesBefore < 15 {
 		t.Fatalf("long drag did not reobserve between finite batches: media-player queries=%d", queriesAfter-queriesBefore)
+	}
+}
+
+func TestRokuSeekDoesNotResumeAfterPauseWithoutConfirmedProgress(t *testing.T) {
+	f := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 100 * time.Second, noProgressFwd: true}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client := roku.NewClient("127.0.0.1", roku.ECPPort)
+	client.BaseURL = server.URL
+	session, err := roku.NewSessionClient(context.Background(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	if err := session.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/no-progress.mp4", MIME: "video/mp4", Title: "no progress", LoadGeneration: 88}); err != nil {
+		t.Fatal(err)
+	}
+	session.SetDuration(100 * time.Second)
+	deadline := time.After(2 * time.Second)
+	for {
+		state := session.Snapshot(time.Now())
+		if state.PlayerState == "PLAYING" && state.LoadGeneration == 88 {
+			break
+		}
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-deadline:
+			t.Fatalf("fixture never confirmed owned PLAYING: %+v", state)
+		}
+	}
+
+	err = session.Seek(context.Background(), 40*time.Second)
+	keys := f.keys()
+	plays := countSeekKey(keys, "Play")
+	if err == nil || plays != 0 {
+		t.Fatalf("no-progress seek result=%v keys=%v; want error and no Play recovery", err, keys)
+	}
+	state := session.Snapshot(time.Now())
+	if !state.PositionUnknown || state.Position != 10*time.Second || state.PlayerState != "UNKNOWN" {
+		t.Fatalf("unconfirmed target overwrote receiver position/state: %+v", state)
+	}
+}
+
+func TestRokuDeliveredTimedOutFwdRecoversOnlyAfterFreshProgress(t *testing.T) {
+	f := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 100 * time.Second, delayFwd: 3500 * time.Millisecond, delayFwdLeft: 1}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client := roku.NewClient("127.0.0.1", roku.ECPPort)
+	client.BaseURL = server.URL
+	session, err := roku.NewSessionClient(context.Background(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	if err := session.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/timeout-delivered.mp4", MIME: "video/mp4", Title: "timeout delivered", LoadGeneration: 89}); err != nil {
+		t.Fatal(err)
+	}
+	session.SetDuration(100 * time.Second)
+	deadline := time.After(2 * time.Second)
+	for {
+		state := session.Snapshot(time.Now())
+		if state.PlayerState == "PLAYING" && state.LoadGeneration == 89 {
+			break
+		}
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-deadline:
+			t.Fatalf("fixture never confirmed owned PLAYING: %+v", state)
+		}
+	}
+
+	err = session.Seek(context.Background(), 40*time.Second)
+	keys := f.keys()
+	if err == nil || countSeekKey(keys, "Fwd") != 1 || countSeekKey(keys, "Play") != 1 {
+		t.Fatalf("delivered Fwd timeout recovery err=%v keys=%v; want one Fwd, one safe Play", err, keys)
+	}
+	state := session.Snapshot(time.Now())
+	if state.PositionUnknown || state.Position < 20*time.Second || state.Position > 27*time.Second || state.PlayerState != "PLAYING" || state.LoadGeneration != 89 {
+		t.Fatalf("fresh partial progress/state was not preserved: %+v", state)
+	}
+	if got := f.keys(); countSeekKey(got, "Fwd") != 1 {
+		t.Fatalf("receiver received more seek keys after timed out response: %v", got)
+	}
+}
+
+func TestRokuPartialAckRecoveryUsesObservedPosition(t *testing.T) {
+	f := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 100 * time.Second, failFwdLeft: 1}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client := roku.NewClient("127.0.0.1", roku.ECPPort)
+	client.BaseURL = server.URL
+	session, err := roku.NewSessionClient(context.Background(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	if err := session.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/partial-ack.mp4", MIME: "video/mp4", Title: "partial ack", LoadGeneration: 90}); err != nil {
+		t.Fatal(err)
+	}
+	session.SetDuration(100 * time.Second)
+	deadline := time.After(2 * time.Second)
+	for {
+		state := session.Snapshot(time.Now())
+		if state.PlayerState == "PLAYING" && state.LoadGeneration == 90 {
+			break
+		}
+		select {
+		case <-time.After(10 * time.Millisecond):
+		case <-deadline:
+			t.Fatalf("fixture never confirmed owned PLAYING: %+v", state)
+		}
+	}
+
+	err = session.Seek(context.Background(), 40*time.Second)
+	keys := f.keys()
+	if err == nil || countSeekKey(keys, "Fwd") != 1 || countSeekKey(keys, "Play") != 1 {
+		t.Fatalf("partial acknowledgement recovery err=%v keys=%v; want one Fwd and one safe Play", err, keys)
+	}
+	state := session.Snapshot(time.Now())
+	if state.PositionUnknown || state.Position < 20*time.Second || state.Position > 27*time.Second || state.PlayerState != "PLAYING" || state.LoadGeneration != 90 {
+		t.Fatalf("partial receiver progress was not retained as observed: %+v", state)
 	}
 }
 

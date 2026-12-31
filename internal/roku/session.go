@@ -1246,7 +1246,7 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 		for i := 0; i < batch; i++ {
 			if err := s.sendSeekKey(seekCtx, key, epoch, generation); err != nil {
 				if seekCtx.Err() == nil {
-					if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
+					if !s.reconcileSeekModeAfterProgress(seekCtx, epoch, generation, previousState, before, pos) {
 						s.markSeekUnknown(epoch, generation)
 					}
 				} else {
@@ -1280,9 +1280,9 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 			progress = -progress
 		}
 		if progress < 5*time.Second {
-			if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
-				s.markSeekUnknown(epoch, generation)
-			}
+			// A pause without confirmed movement may be a user pause or an
+			// unexpected receiver state. Do not auto-resume merely to hide it.
+			s.markSeekUnknown(epoch, generation)
 			return fmt.Errorf("Roku: búsqueda detenida; el receptor no confirmó progreso (%s)", progress)
 		}
 	}
@@ -1308,6 +1308,28 @@ func (s *Session) reconcileSeekMode(ctx context.Context, epoch, generation uint6
 	if !ok {
 		return false
 	}
+	return s.reconcileSeekModeFromObservation(ctx, epoch, generation, desired, mp)
+}
+
+func (s *Session) reconcileSeekModeAfterProgress(ctx context.Context, epoch, generation uint64, desired string, from, target time.Duration) bool {
+	mp, ok := s.observeOwnedSeek(ctx, epoch, generation)
+	if !ok || !mp.PositionKnown || !seekMovedToward(from, target, mp.Position) {
+		return false
+	}
+	return s.reconcileSeekModeFromObservation(ctx, epoch, generation, desired, mp)
+}
+
+func seekMovedToward(from, target, actual time.Duration) bool {
+	if target > from {
+		return actual-from >= 5*time.Second
+	}
+	if target < from {
+		return from-actual >= 5*time.Second
+	}
+	return false
+}
+
+func (s *Session) reconcileSeekModeFromObservation(ctx context.Context, epoch, generation uint64, desired string, mp MediaPlayer) bool {
 	want := ""
 	switch desired {
 	case "PLAYING":

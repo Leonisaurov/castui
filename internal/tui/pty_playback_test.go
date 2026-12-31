@@ -37,7 +37,8 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Fatalf("create synthetic local video: %v: %s", err, output)
 	}
 
-	receiver := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 100 * time.Second}
+	recoveryFlow := os.Getenv("CASTUI_PTY_SEEK_RECOVERY") == "1"
+	receiver := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 100 * time.Second, noProgressFwd: recoveryFlow}
 	server := httptest.NewServer(receiver)
 	t.Cleanup(server.Close)
 	client := roku.NewClient("127.0.0.1", roku.ECPPort)
@@ -89,6 +90,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Fatal("F1 did not accept the generated local frame")
 	}
 
+	queriesBefore := receiver.queryCount()
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
@@ -96,7 +98,9 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
 	}
-	time.Sleep(1200 * time.Millisecond)
+	if !recoveryFlow {
+		time.Sleep(1200 * time.Millisecond)
+	}
 	keys := receiver.keys()
 	fwd, rev, play := 0, 0, 0
 	for _, key := range keys {
@@ -108,6 +112,19 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		case "play":
 			play++
 		}
+	}
+	if recoveryFlow {
+		if fwd != 1 || rev != 0 || play != 0 || countSeekKey(keys, "Home") > 1 {
+			t.Fatalf("no-progress PTY recovery sent unexpected ECP commands: %v", keys)
+		}
+		if tb.state.PositionUnknown || tb.state.Position > 17*time.Second || tb.state.PlayerState != "PAUSED" {
+			t.Fatalf("explicit status refresh failed to show receiver-confirmed paused state: %+v", tb.state)
+		}
+		if receiver.queryCount() <= queriesBefore {
+			t.Fatalf("r did not trigger a fresh ECP status query: before=%d after=%d", queriesBefore, receiver.queryCount())
+		}
+		t.Logf("real F1 PTY %dx%d no-progress recovery: Fwd=%d Rev=%d Play=%d HomeOnUserQuit=%d statusQueries=%d; confirmed paused at %s", m.width, m.height, fwd, rev, play, countSeekKey(keys, "Home"), receiver.queryCount()-queriesBefore, tb.state.Position)
+		return
 	}
 	if fwd+rev == 0 {
 		t.Fatalf("PTY F1 seek gesture sent no receiver seek: %v", keys)

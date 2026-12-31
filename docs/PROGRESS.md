@@ -1457,6 +1457,51 @@ receiver. Keep same-app/same-duration replacement fail-closed; do not claim
 absolute seek or hardware behavior. Browser per-device appearance remains out
 of scope because previews do not have a device owner.
 
+## Phase XLVII — Roku seek recovery requires confirmed movement
+
+Adversarial reproduction found a specific false-recovery path. With a fresh,
+owned PLAYING observation, the loopback Media Assistant fixture accepted three
+Fwd requests but held position at 10s and changed to PAUSED. Before the fix,
+the no-progress branch sent `Play` and reported
+`keys=[Fwd Fwd Fwd Play]`. A pause without movement can be user initiated or an
+unexpected trickplay state; the adapter now freezes the position as unknown
+and does not resume. The regression
+`TestRokuSeekDoesNotResumeAfterPauseWithoutConfirmedProgress` passes after
+failing on that exact pre-fix result.
+
+Recovery after a partial acknowledgement or timed-out HTTP response is allowed
+only after a fresh, owned observation confirms at least one approximate step
+of movement toward the requested target. Tests cover a receiver-accepted Fwd
+whose 3s HTTP response times out, and an accepted Fwd returning HTTP 502; both
+show only one Fwd and one Play after the receiver reports the new position at
+20s. An accepted-but-no-progress pause shows no Play. Existing adapter tests
+cover Stop, remote Pause, replacement, close, unknown position, contradictory
+plugin/duration, stale response and bounded re-observation; cancellation
+invalidates the generation before another Fwd, recovery Play or Home can be
+issued.
+
+F1 errors now show the compact action `Roku: búsqueda incierta; pulsa r`.
+Pressing `r` performs an explicit status query and does not send Play, Pause,
+Stop or seek. In a real controlling PTY at 80x24, I pressed Right, observed
+PAUSED at the still-confirmed 10s with `Fwd=1 Rev=0 Play=0`, pressed `r`, then
+quit. The PTY test logged `statusQueries=12; confirmed paused at 10s`; its one
+Home was sent only by the user-requested `q` shutdown. Synthetic ECP fixture,
+not Roku hardware. The PTY output was observed live; no PNG artifact is
+claimed.
+
+`GOMAXPROCS=1 GOMEMLIMIT=768MiB bash /tmp/check test ./internal/tui -run
+'^(TestRokuSeekFailureOffersStatusRefreshWithoutPlaybackCommand|TestRokuPartialAckRecoveryUsesObservedPosition|TestRokuDeliveredTimedOutFwdRecoversOnlyAfterFreshProgress|TestRokuSeekDoesNotResumeAfterPauseWithoutConfirmedProgress)$'
+-count=1 -v` passed. The PTY flow used
+`CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_SEEK_RECOVERY=1 CASTUI_PTY_EXPECT_SIZE=80x24
+./castui_tui.test -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.v` with
+actual Right, `r`, and `q` input. Full local suite, race, vet/build and
+exact-SHA hosted workflow results are recorded below after qualification.
+
+ECP cannot prove item identity when an external replacement uses the same
+Media Assistant plugin and duration. No recovery path can resolve that
+ambiguity. Absolute 10s seek accuracy, physical timeout semantics, physical
+Roku, LAN, and hardware terminal behavior remain NOT TESTED.
+
 The descriptor pins file identity but does not freeze bytes if another process
 modifies the same inode in place; CastUI does not copy entire media files.
 Physical hardware, LAN and release actions were not used. Exact source SHA
