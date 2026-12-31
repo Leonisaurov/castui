@@ -217,3 +217,32 @@ Full local Go suite, vet, build and Roku/TUI race suites pass at code SHA
 Media Assistant ECP fixtures are not physical TV evidence, and 10s steps are
 approximate rather than absolute seeking. Next: visual responsive polish across
 compact, medium and wide terminal sizes.
+
+## Phase XXXIV checkpoint — seek identity and responsive terminal frames
+
+The long-seek re-observation path now uses the same owned-session identity
+comparison as the normal Roku poll path: Media Assistant plugin ID plus a
+known duration within 2 seconds of the duration captured for CastUI's load.
+A same-plugin observation with a different known duration immediately drops
+ownership, invalidates the load epoch and cancels the seek. This is checked at
+the first query and after every bounded batch; no more Fwd/Rev or recovery Play
+is sent after contradiction. A missing duration is inconclusive: a seek stops
+before sending keys and does not promote the observation to ownership. Roku
+ECP does not report a content URL or unique item token, so an external item in
+the same app with the same duration remains physically indistinguishable.
+
+The main screen drops the optional device rail below 28 rows so compact player
+and navigation remain visible. Queue rows truncate to terminal cell width.
+Fixture-backed frame assertions cover main, queue, browser and Settings at
+40x18, 60x20, 80x24, 100x40 and 120x30 in both Unicode and ASCII modes. A
+real isolated PTY run traversed browser, queue and Settings with keyboard,
+recorded an SGR mouse click/release, resized across the target sizes, and
+captured terminal output in
+`docs/evidence/castui-responsive-pty-synthetic-40x18-through-120x30.ansi`.
+This is terminal output from a fixture run, not a mockup or receiver evidence.
+
+Physical Roku remains NOT TESTED. The ECP fixture cannot resolve the same-app,
+same-duration identity ambiguity and Roku Fwd/Rev remains approximate rather
+than absolute. Next: determine whether ECP/Media Assistant exposes any stronger
+per-item identity that can safely distinguish such a replacement; retain
+fail-closed seek behavior while that evidence is absent.

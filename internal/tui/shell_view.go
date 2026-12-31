@@ -224,7 +224,7 @@ func (m *Model) renderStacked(b *strings.Builder, tb *tab, w int, inline bool) {
 		b.WriteString(m.remotePairView() + m.remoteTextAppsView() + "\n")
 		return
 	}
-	if m.height > 0 && m.height < 18 {
+	if m.height > 0 && m.height < 28 {
 		return // short terminal: drop the rail, keep the player visible
 	}
 	rail := m.panelStyle(false).Width(cardW).Render(m.deviceRail(tb))

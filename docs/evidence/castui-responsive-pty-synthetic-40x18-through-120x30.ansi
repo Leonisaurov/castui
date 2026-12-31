@@ -1,0 +1,134 @@
+=== RUN   TestPTYInteractiveResizeAndSettings
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ▶[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2 
+ Settings  F3 
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m  Cast · CastTestRece… [1m●[m conectado
+REPRODUCCIÓN EXTERNA[6;30H[1m PLAYING [m
+[8G[1K	  [1mDemo sintético[m
+  [1m( )[m     00:25 / 01:40  ·  -01:15
+[8G[1K   ███████░░░░░░░░░░░░░░░░░░░░░
+[8G[1K   left/right ±10s · shift+lef…[11;11H[◀◀ 10] [❚❚] [▶▶ 10]   vol ?[12;11Hcola 1/2 · siguiente: Sigui…
+espacio pausa · ? ayuda · q salir[5;8H· ▶ Demo sintético[K
+ruta Files / tmp / TestPTYInteractive…
+ › buscar en esta carpeta…█
+[1m[todo][m  video  audio  imagen[K
+╭────────────────────────────────────╮
+│ [1m> ▶ Demo sintético.m… 1.0 KB · MP4[m │
+│   ▶ Siguiente muestr… 2.0 KB · MKV │
+╰────────────────────────────────────╯
+Files · enter · ctrl+a Library · ctrl…[1;21H[1m●[m [5;7H[K[10;3H  ▶ Demo sintético.m… 1.0 KB · MP4
+[3G[1m> ▶ Siguiente muestr… 2.0 KB · MKV[m[H[2J[1m1 CastTestReceiverA ●[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2 
+ Settings  F3 
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m
+ruta Files / tmp / TestPTYInteractiveResizeAndSettings215…
+ › buscar en esta carpeta…█
+[1m[todo][m  video  audio  imagen
+╭────────────────────────────────────────────────────────╮
+│   ▶ Demo sintético.mp4[10;45H1.0 KB · MP4 │
+│ [1m> ▶ Siguiente muestra.mkv[17X[11;45H2.0 KB · MKV[m │
+╰────────────────────────────────────────────────────────╯
+buscar · enter reproducir ahora/abrir · ctrl+s añadir a c…[5;7H  Cast · CastTestReceiverA[5;50H[1m●[m conectado
+   ╭──────────────────────────────────────────────────╮[K
+   │ REPRODUCIENDO         [7;48H[1m IDLE [m │
+   │           [1m(sin medio cargado)[55G[m│
+   │   [1m( )[m     00:00 / --:--[26X[55G│[K
+   │           ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │[K
+   │           left/right ±10s · shift+left/shift+ri… │[K
+   │           [◀◀ -10s] [▶ espacio] [▶▶ +10s]  vol ? │[K
+   │           cola 1/2 · siguiente: Siguiente muest… │[K
+[4G╰──────────────────────────────────────────────────╯
+espacio play/pausa · s stop · ←/→ seek · ↑/↓ vol · m mute
+n/p cola · k mando · g remoto · Tab pestañas · 1..9 · t aña…
+ctrl+w · l archivos · u URL · c cola · ? ayuda · q salir[5;9Hcola de reproducción[K
+2 elementos · actual 1/2 · repetir: off[K
+[1m▸  1. Vídeo de prueba.mp4  [archivo]  ▶ actual[m[K
+[4G2. Siguiente muestra.mkv  [archivo][K
+[K
+p listas · h historial · ↑/↓ seleccionar · [/] reordenar · …
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[2J[1m1 CastTestReceiverA ●[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2   ·   Settings  F3 
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m  cola de reproducción
+2 elementos · actual 1/2 · repetir: off
+[1m▸  1. Vídeo de prueba.mp4  [archivo]  ▶ actual[m
+[4G2. Siguiente muestra.mkv  [archivo]
+
+p listas · h historial · ↑/↓ seleccionar · [/] reordenar · n siguiente · ctrl+x…[4;9HCast · CastTestReceiverA[4;70H[1m●[m conectado
+   ╭──────────────────────────────────────────────────────────────────────╮
+   │ REPRODUCIENDO[28X[6;68H[1m IDLE [m │
+[4G│           [1m(sin medio cargado)[m    [75G│
+[4G│   [1m( )[m     00:00 / --:--[75G│
+   │           ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░           │[K
+[4G│           left/right ±10s · shift+left/shift+right ±1s · [/] ±60s ·… │
+[4G│[11;16H[◀◀ -10s] [▶ espacio] [▶▶ +10s][11;69Hvol ? │
+[4G│[12;16Hcola 1/2 · siguiente: Siguiente muestra.mkv[75G│
+[4G╰──────────────────────────────────────────────────────────────────────╯
+espacio play/pausa · s stop · ←/→ seek · ↑/↓ vol · m mute
+n/p cola · k mando · g remoto · Tab pestañas · 1..9 · t añadir
+ctrl+w · l archivos · u URL · c cola · ? ayuda · q salir[H
+ Cast  F1 [2;41H[1m[Settings  F3][m
+[1mcastui[m  ajustes[K
+[1m[Apariencia][m  Teclas  Dispositivos  Alineación[K
+preferencias de aplicación · compartidas entre espacios de dispositivo[K
+[K
+╭──────────────────────────────────────────────────────────────────────╮[K
+│ [1m> backend de imágenes[43X[8;67Hauto[C[m│[K
+│ modo efectivo: unicode (default)[27X[9;62H[3P
+│ carátula local o sidecar; sin consultas al terminal ni a la red      │[K
+╰──────────────────────────────────────────────────────────────────────╯[K
+…/state.json · se guarda solo[K
+↑/↓ mover · ←/→/enter cambiar · tab pestaña · esc volver a Cast[K
+[K
+[K
+[K[H[2J[1m1 CastTestReceiverA ●[m │ +[K
+ Cast  F1   ·   Remote Control  F2   ·  [1m[Settings  F3][m[K
+[1mcastui[m  ajustes[K
+[1m[Apariencia][m  Teclas  Dispositivos  Alineación[K
+preferencias de aplicación · compartidas entre espacios de dispositivo[K
+[K
+╭──────────────────────────────────────────────────────────────────────╮[K
+│ [1m> backend de imágenes[43X[8;67Hauto[m │[K
+│ modo efectivo: unicode (default)[37X[9;72H│[K
+│ carátula local o sidecar; sin consultas al terminal ni a la red      │[K
+╰──────────────────────────────────────────────────────────────────────╯[K
+…/state.json · se guarda solo[K
+↑/↓ mover · ←/→/enter cambiar · tab pestaña · esc volver a Cast[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[H[2J[1m1 CastTestReceiverA ●[m │ +
+ Cast  F1   ·   Remote Control  F2   ·  [1m[Settings  F3][m
+[1mcastui[m  ajustes
+[1m[Apariencia][m  Teclas  Dispositivos  Alineación
+preferencias de aplicación · compartidas entre espacios de dispositivo
+
+╭──────────────────────────────────────────────────────────────────────╮
+│ [1m> backend de imágenes[43X[8;67Hauto[m │
+│ modo efectivo: unicode (default)[9;72H│
+│ carátula local o sidecar; sin consultas al terminal ni a la red[6C│
+╰──────────────────────────────────────────────────────────────────────╯
+…/state.json · se guarda solo
+↑/↓ mover · ←/→/enter cambiar · tab pestaña · esc volver a Cast[>4m[<1u[40d[?1049l[?25h[?2004l[?1002l[?1003l[?1006l--- PASS: TestPTYInteractiveResizeAndSettings (3.21s)
+PASS

@@ -295,6 +295,41 @@ func (s *Session) seekValidLocked(epoch, generation uint64) bool {
 		!s.stopping && s.seeking && s.loadEpoch == epoch && s.loadGeneration == generation
 }
 
+// ownedObservationLocked compares the receiver's current ECP identity with
+// the immutable identity captured by Load. A missing duration is inconclusive;
+// a different known duration is a contradiction even when the plugin matches.
+func (s *Session) ownedObservationLocked(mp MediaPlayer) (confirmed, contradiction bool) {
+	if !s.ownLoaded || s.ownPlugin == "" || mp.PluginID == "" {
+		return false, false
+	}
+	if mp.PluginID != s.ownPlugin {
+		return false, true
+	}
+	if s.hasOwnDuration && s.ownDuration > 0 {
+		if mp.Duration <= 0 {
+			return false, false
+		}
+		if absDuration(mp.Duration-s.ownDuration) > 2*time.Second {
+			return false, true
+		}
+	}
+	return true, false
+}
+
+func (s *Session) invalidateOwnedObservationLocked(now time.Time) {
+	s.ownLoaded = false
+	s.ownPlugin = ""
+	s.hasOwnDuration = false
+	s.ownGrace = 0
+	s.loadEpoch++
+	s.cancelSeekLocked()
+	s.state.LoadGeneration = 0
+	s.state.PositionUnknown = true
+	s.state.Stale = true
+	s.state.UpdatedAt = now
+	s.lastAt = now
+}
+
 func (s *Session) sendSeekKey(ctx context.Context, key string, epoch, generation uint64) error {
 	if err := s.lockCommand(ctx); err != nil {
 		return err
@@ -323,7 +358,15 @@ func (s *Session) observeOwnedSeek(ctx context.Context, epoch, generation uint64
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.seekValidLocked(epoch, generation) || mp.PluginID == "" || mp.PluginID != s.ownPlugin {
+	if !s.seekValidLocked(epoch, generation) {
+		return mp, false
+	}
+	owned, contradiction := s.ownedObservationLocked(mp)
+	if contradiction {
+		s.invalidateOwnedObservationLocked(time.Now())
+		return mp, false
+	}
+	if !owned {
 		return mp, false
 	}
 	s.applyMediaObservationLocked(mp, time.Now())
@@ -394,16 +437,10 @@ func (s *Session) pollOnce() {
 	// receiver changed plugin or media duration. Drop the owned generation
 	// immediately so a late seek response cannot act on the replacement.
 	if s.ownLoaded && s.seeking && s.ownGrace == 0 && isActiveECPState(mp.State) {
-		pluginChanged := s.ownPlugin != "" && mp.PluginID != "" && mp.PluginID != s.ownPlugin
-		durationChanged := s.hasOwnDuration && s.ownDuration > 0 && mp.Duration > 0 && absDuration(mp.Duration-s.ownDuration) > 2*time.Second
-		if pluginChanged || durationChanged {
-			s.ownLoaded = false
-			s.ownPlugin = ""
-			s.hasOwnDuration = false
-			s.ownGrace = 0
-			s.loadEpoch++
-			s.cancelSeekLocked()
-			logf("OWNERSHIP lost during seek: pluginChanged=%v durationChanged=%v", pluginChanged, durationChanged)
+		_, contradiction := s.ownedObservationLocked(mp)
+		if contradiction {
+			s.invalidateOwnedObservationLocked(now)
+			logf("OWNERSHIP lost during seek: receiver identity contradicted the loaded media")
 		}
 	}
 
@@ -434,17 +471,10 @@ func (s *Session) pollOnce() {
 				s.duration = s.ownDuration
 			}
 		} else {
-			switch {
-			case s.ownPlugin != "" && mp.PluginID != "" && mp.PluginID != s.ownPlugin:
-				s.ownLoaded = false
-				s.loadEpoch++
-				s.cancelSeekLocked()
-				logf("OWNERSHIP lost: plugin %s != %s", mp.PluginID, s.ownPlugin)
-			case s.hasOwnDuration && s.ownDuration > 0 && mp.Duration > 0 && absDuration(mp.Duration-s.ownDuration) > 2*time.Second:
-				s.ownLoaded = false
-				s.loadEpoch++
-				s.cancelSeekLocked()
-				logf("OWNERSHIP lost: duration %s != %s", mp.Duration, s.ownDuration)
+			_, contradiction := s.ownedObservationLocked(mp)
+			if contradiction {
+				s.invalidateOwnedObservationLocked(now)
+				logf("OWNERSHIP lost: receiver identity contradicted the loaded media")
 			}
 		}
 	}
@@ -476,7 +506,7 @@ func (s *Session) pollOnce() {
 
 	if mp.Error {
 		generation := uint64(0)
-		if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+		if owned, _ := s.ownedObservationLocked(mp); owned {
 			generation = s.loadGeneration
 		}
 		s.active = false
@@ -521,7 +551,7 @@ func (s *Session) pollOnce() {
 			s.state = cast.State{PlayerState: "IDLE", IdleReason: reason, Position: pos, Duration: s.duration, UpdatedAt: now}
 		} else {
 			generation := uint64(0)
-			if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+			if owned, _ := s.ownedObservationLocked(mp); owned {
 				generation = s.loadGeneration
 			}
 			s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration,
@@ -576,7 +606,11 @@ func (s *Session) pollOnce() {
 			return // ActiveApp lookup completed after another Load/Stop transition
 		}
 		generation := uint64(0)
-		if s.ownLoaded && s.loadGeneration == observedGeneration && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+		ownedFinish, contradiction := s.ownedObservationLocked(mp)
+		if contradiction {
+			s.invalidateOwnedObservationLocked(now)
+		}
+		if ownedFinish && s.loadGeneration == observedGeneration {
 			generation = s.loadGeneration
 		}
 		finalTolerance := 2 * time.Second
@@ -586,8 +620,7 @@ func (s *Session) pollOnce() {
 		}
 		nearConfirmedEnd := mp.PositionKnown && closeDuration > 0 && pos+finalTolerance >= closeDuration
 		finished := mp.State == "close" && observed && !s.stopping && nearConfirmedEnd &&
-			s.ownLoaded && s.loadGeneration == observedGeneration &&
-			s.ownPlugin != "" && mp.PluginID == s.ownPlugin && appErr == nil && app.ID == MediaAssistantAppID
+			ownedFinish && s.ownLoaded && s.loadGeneration == observedGeneration && appErr == nil && app.ID == MediaAssistantAppID
 		if finished {
 			if s.duration > 0 {
 				pos = s.duration
@@ -627,7 +660,7 @@ func (s *Session) pollOnce() {
 		if dur == 0 && s.ownLoaded && s.hasOwnDuration {
 			dur = s.ownDuration
 		}
-		ownedIdentity := s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin
+		ownedIdentity, _ := s.ownedObservationLocked(mp)
 		atEnd := ownedIdentity && mp.State == "play" && dur > 0 && mp.PositionKnown && mp.Position > 0 &&
 			mp.Position+200*time.Millisecond >= dur && !graceSkip && !stopping
 
@@ -651,7 +684,7 @@ func (s *Session) pollOnce() {
 			if !backward {
 				s.active = false
 				generation := uint64(0)
-				if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+				if owned, _ := s.ownedObservationLocked(mp); owned {
 					generation = s.loadGeneration
 				}
 				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur, LoadGeneration: generation}
@@ -680,7 +713,7 @@ func (s *Session) pollOnce() {
 					endDur = dur
 				}
 				generation := uint64(0)
-				if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+				if owned, _ := s.ownedObservationLocked(mp); owned {
 					generation = s.loadGeneration
 				}
 				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur, LoadGeneration: generation}
@@ -708,7 +741,7 @@ func (s *Session) pollOnce() {
 		s.active = true
 		s.observedPlay = true
 		generation := uint64(0)
-		if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+		if owned, _ := s.ownedObservationLocked(mp); owned {
 			generation = s.loadGeneration
 		}
 		s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration, UpdatedAt: now, PositionUnknown: !mp.PositionKnown, LoadGeneration: generation}

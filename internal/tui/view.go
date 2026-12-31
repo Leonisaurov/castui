@@ -546,6 +546,7 @@ func (m *Model) queueView() string {
 		if i == tb.q.Index() {
 			line += "  " + m.glyphs().play + " actual"
 		}
+		line = m.truncate(line, m.width)
 		if i == m.queueIdx {
 			b.WriteString(selectedStyle.Render(line))
 		} else if i == tb.q.Index() {

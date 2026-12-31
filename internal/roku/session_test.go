@@ -560,6 +560,108 @@ func TestLongSeekStopsWhenReceiverPositionBecomesUnknown(t *testing.T) {
 	}
 }
 
+func TestAuditLongSeekRejectsSamePluginDifferentKnownDuration(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+	f.simulatePlaybackKeys()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 110}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(100 * time.Second)
+	s.mu.Lock()
+	s.active = true
+	s.ownGrace = 0
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 110}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+
+	// The receiver changes content after its previous poll but keeps the same
+	// Media Assistant plugin. The first fresh query is the only chance to stop
+	// before a batch; the plugin identity alone is insufficient.
+	f.setMedia(fixtureMediaPlayerPlugin("play", false, MediaAssistantAppID, 10*time.Second, 300*time.Second))
+	err := s.Seek(context.Background(), 70*time.Second)
+	posts := f.postList()
+	t.Logf("same plugin reports 300s vs owned 100s: err=%v owns=%v posts=%v", err, s.OwnsPlayback(), posts)
+	if err == nil || s.OwnsPlayback() || countKey(t, posts, "Fwd") != 0 || countKey(t, posts, "Play") != 0 {
+		t.Fatal("same-plugin different-duration media was treated as the owned seek target")
+	}
+}
+
+func TestLongSeekDropsOwnershipWhenDurationChangesBetweenBatches(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+	f.simulatePlaybackKeys()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 111}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(100 * time.Second)
+	s.mu.Lock()
+	s.active, s.ownGrace = true, 0
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 111}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+	// The first query confirms the owned item. Before the next batch's query,
+	// the same app now reports another item's incompatible known duration.
+	f.enqueueMedia(fixtureMediaPlayerPlugin("play", false, MediaAssistantAppID, 10*time.Second, 100*time.Second),
+		fixtureMediaPlayerPlugin("play", false, MediaAssistantAppID, 40*time.Second, 300*time.Second))
+	err := s.Seek(context.Background(), 70*time.Second)
+	posts := f.postList()
+	t.Logf("duration changes between batches: err=%v owns=%v posts=%v", err, s.OwnsPlayback(), posts)
+	if err == nil || s.OwnsPlayback() || countKey(t, posts, "Fwd") != 3 || countKey(t, posts, "Play") != 0 {
+		t.Fatal("seek continued or resumed after ownership contradicted between batches")
+	}
+}
+
+func TestLongSeekDoesNotPromoteUnknownDurationToOwnership(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 112}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(100 * time.Second)
+	s.mu.Lock()
+	s.active, s.ownGrace = true, 0
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 112}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+	f.setMedia(fixtureMediaPlayerPlugin("play", false, MediaAssistantAppID, 10*time.Second, 0))
+	err := s.Seek(context.Background(), 20*time.Second)
+	posts := f.postList()
+	t.Logf("unknown duration: err=%v owns=%v posts=%v", err, s.OwnsPlayback(), posts)
+	if err == nil || !s.OwnsPlayback() || countKey(t, posts, "Fwd") != 0 || countKey(t, posts, "Play") != 0 {
+		t.Fatal("unknown duration was used to renew seek ownership or send receiver keys")
+	}
+}
+
+func TestLongSeekAllowsKnownDurationWithinTolerance(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 102*time.Second))
+	f.simulatePlaybackKeys()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 113}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(100 * time.Second)
+	s.mu.Lock()
+	s.active, s.ownGrace = true, 0
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 113}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+	if err := s.Seek(context.Background(), 20*time.Second); err != nil {
+		t.Fatalf("duration delta at the documented 2s tolerance was rejected: %v", err)
+	}
+	if !s.OwnsPlayback() || countKey(t, f.postList(), "Fwd") != 1 {
+		t.Fatalf("tolerated duration did not preserve the owned seek: owns=%v posts=%v", s.OwnsPlayback(), f.postList())
+	}
+}
+
 func TestLongSeekRejectsPastFiniteKeyBudget(t *testing.T) {
 	f := newFakeECP()
 	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 3000*time.Second))
@@ -1120,7 +1222,7 @@ func TestRefreshStateKeepsOwnDuration(t *testing.T) {
 	}
 
 	// Seek (which refreshes state) must keep our duration too.
-	f.setMedia(fixtureMediaPlayer("play", false, 60*time.Second, 5263847*time.Millisecond))
+	f.setMedia(fixtureMediaPlayer("play", false, 60*time.Second, 66*time.Second))
 	f.simulatePlaybackKeys()
 	s.mu.Lock()
 	s.state.PlayerState = "PLAYING"

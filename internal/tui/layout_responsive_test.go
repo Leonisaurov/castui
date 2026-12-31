@@ -9,6 +9,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/queue"
 )
 
 func TestInlineRemoteSideBySideWide(t *testing.T) {
@@ -168,4 +169,58 @@ func TestBrowserUnsupportedMouseClickExplains(t *testing.T) {
 	if !strings.Contains(m.notice, "formato no soportado") {
 		t.Fatalf("unsupported mouse click gave no feedback: notice=%q", m.notice)
 	}
+}
+
+func TestPrimaryScreensStayWithinRequestedResponsiveFrames(t *testing.T) {
+	type frame struct{ w, h int }
+	frames := []frame{{40, 18}, {60, 20}, {80, 24}, {100, 40}, {120, 30}}
+	for _, ascii := range []bool{false, true} {
+		SetASCIIOverride(ascii)
+		for _, size := range frames {
+			for _, screen := range []string{"main", "queue", "browser", "settings"} {
+				m, _ := newTestModel(t)
+				m.tab().mediaTitle = "Demo sintético"
+				m.tab().state = cast.State{PlayerState: "PLAYING", Position: 25 * time.Second, Duration: 100 * time.Second}
+				m.tab().q.Replace(
+					queue.Item{ID: "one", Title: "Vídeo de prueba.mp4", Source: queue.Source{Path: "/fixture/video.mp4"}},
+					queue.Item{ID: "two", Title: "Siguiente muestra.mkv", Source: queue.Source{Path: "/fixture/next.mkv"}},
+				)
+				m.browserOpen = false
+				m.queueOpen = false
+				m.fullSettingsOpen = false
+				m.tab().workspace.mode = workspaceCast
+				m.browserDir = "/fixture/videos"
+				m.browserList = []browserEntry{
+					{name: "Demo sintético.mp4", path: "/fixture/videos/Demo sintético.mp4", kind: kindVideo, size: 1024},
+					{name: "Siguiente muestra.mkv", path: "/fixture/videos/Siguiente muestra.mkv", kind: kindVideo, size: 2048},
+				}
+				m.browserEntries = append([]browserEntry(nil), m.browserList...)
+				m.browserIdx = 0
+				switch screen {
+				case "queue":
+					m.queueOpen = true
+				case "browser":
+					m.browserOpen = true
+				case "settings":
+					m.tab().workspace.mode = workspaceSettings
+				}
+				_, _ = m.Update(tea.WindowSizeMsg{Width: size.w, Height: size.h})
+				view := stripANSI(renderString(m))
+				lines := strings.Split(strings.TrimRight(view, "\n"), "\n")
+				if len(lines) > size.h {
+					t.Errorf("%s ASCII=%v at %dx%d rendered %d rows:\n%s", screen, ascii, size.w, size.h, len(lines), view)
+				}
+				for i, line := range lines {
+					if got := lipgloss.Width(line); got > size.w {
+						t.Errorf("%s ASCII=%v at %dx%d row %d is %d cells wide: %q", screen, ascii, size.w, size.h, i+1, got, line)
+					}
+				}
+				want := map[string]string{"main": "REPRODUC", "queue": "cola", "browser": "ruta", "settings": "Apariencia"}[screen]
+				if !strings.Contains(view, want) {
+					t.Errorf("%s ASCII=%v at %dx%d lost landmark %q:\n%s", screen, ascii, size.w, size.h, want, view)
+				}
+			}
+		}
+	}
+	SetASCIIOverride(false)
 }
