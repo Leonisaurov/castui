@@ -561,14 +561,14 @@ type Model struct {
 	// Versioned settings document (config.State v2 fields), loaded in New
 	// and written back by saveConfig. The C settings screen edits these;
 	// "o" keeps the alignment overlay.
-	cfgDevices         []config.RegisteredDevice
-	cfgLibraryFolders  []config.LibraryFolder
-	cfgKeybindings     map[string]string
-	cfgAppearance      config.Appearance
+	cfgDevices          []config.RegisteredDevice
+	cfgLibraryFolders   []config.LibraryFolder
+	cfgKeybindings      map[string]string
+	cfgAppearance       config.Appearance
 	cfgDeviceAppearance map[string]config.DeviceAppearance
-	cfgRemoteLayouts   map[string]map[string]string
-	cfgAdapterSettings map[string]map[string]string
-	autoAdvance        bool
+	cfgRemoteLayouts    map[string]map[string]string
+	cfgAdapterSettings  map[string]map[string]string
+	autoAdvance         bool
 
 	// Universal device service: physical devices + autonomous remote
 	// sessions, keyed by stable device ID. Wired by the composition root
