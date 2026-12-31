@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -78,5 +79,38 @@ func TestGenerateVideoThumbnailFailsClearlyWithoutFFmpeg(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	if _, err := GenerateVideoThumbnail(context.Background(), "local.mp4"); err == nil {
 		t.Fatal("thumbnail generation succeeded without ffmpeg")
+	}
+}
+
+func TestGenerateVideoThumbnailHandlesVeryShortAndOrdinaryVideos(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("optional local ffmpeg is unavailable")
+	}
+	for _, tc := range []struct {
+		name, duration string
+	}{
+		{name: "short", duration: "0.4"},
+		{name: "ordinary", duration: "2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), tc.name+".mp4")
+			cmd := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c=green:s=64x48:d="+tc.duration, "-t", tc.duration, "-pix_fmt", "yuv420p", path)
+			if output, err := cmd.CombinedOutput(); err != nil {
+				t.Fatalf("create synthetic video: %v: %s", err, output)
+			}
+			before, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := GenerateVideoThumbnail(context.Background(), path)
+			if err != nil || len(got) == 0 {
+				t.Fatalf("GenerateVideoThumbnail() = %d bytes, %v", len(got), err)
+			}
+			after, err := os.ReadFile(path)
+			if err != nil || !bytes.Equal(after, before) {
+				t.Fatalf("thumbnail extraction modified source media: read error=%v", err)
+			}
+		})
 	}
 }

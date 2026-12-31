@@ -1650,3 +1650,51 @@ newly added Replay key on hardware. The exact source SHA
 (`53035833564`). The workflow includes Go 1.26.0, selected race tests,
 protocol fixtures, all four Termux Runtime architectures and all five package
 targets. Physical Roku Replay behavior remains NOT TESTED.
+
+## Phase XLI — short video frame and Roku F1 long seek
+
+The independent audit archive `castui-02518-f1-independent.zip` was fetched
+from the private Library and checked against SHA-256
+`255d9fbab4161bbd663efba2716540e960ce40709bc7f49be96c6ba65d21ee8d` before
+reading its source. Its real-ffmpeg 0.4-second synthetic-video test reproduced
+`frame_bytes=0` / no decodable preview frame. `GenerateVideoThumbnail` now
+retries at timestamp zero only when the one-second attempt yields no frame;
+both attempts share the same four-second context deadline. The independent
+replacement test confirms rejected B preserves A, late A cannot replace B,
+and actual generated images remain distinct. A follow-up native test covers
+0.4s and 2s synthetic video and confirms source bytes are unchanged.
+
+Auto/off changes on active video artwork now invalidate and cancel pending
+generated results, reload under the new setting, clear generated frames when
+auto is turned off, and preserve explicit sidecar/embedded art. TUI tests cover
+both pending-result invalidation and explicit cover preservation.
+
+Roku F1 long-drag uses finite ECP batches, owned session reobservation,
+per-operation deadlines, cancellation and no-progress/unknown-position stops.
+A deterministic loopback ECP/TUI drag toward 400s from 10s reports:
+
+```text
+F1 drag target=400s confirmed=6m40s Fwd=39 Play=1 statusQueries=17
+```
+
+The UI identifies target/pending, estimated and observed TV position plus
+observation age separately. Real Bubble Tea program PTY checks ran against
+synthetic local video and loopback ECP at both requested terminal geometries:
+
+```text
+real F1 PTY 100x40 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic ffmpeg frame
+--- PASS: TestPTYF1SyntheticRokuPlayback (65.96s)
+PASS
+real F1 PTY 40x18 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic ffmpeg frame
+--- PASS: TestPTYF1SyntheticRokuPlayback (9.48s)
+PASS
+```
+
+Local gates on source passed: `bash /tmp/check test ./... -count=1` (all Go
+packages; TUI 44.241s), `bash /tmp/check vet ./...`, and
+`bash /tmp/check build ./cmd/castui`. TCR used Go 1.27.5, one job, and its
+1 GiB free-memory guard; it warned that `oom_score_adj` is read-only in this
+container, but did not disable the guard. The hosted CI, Termux Runtime and
+distribution runs for the pushed exact code commit are appended below after
+qualification. Real Roku, receiver-app behavior, owner terminal, physical
+mouse, Kitty/SIXEL and LAN remain NOT TESTED.

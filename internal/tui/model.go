@@ -217,12 +217,13 @@ type (
 		err   error
 	}
 	artworkResultMsg struct {
-		tabID       int
-		gen         uint64
-		mediaPath   string
-		artworkPath string
-		data        []byte
-		err         error
+		tabID          int
+		gen            uint64
+		mediaPath      string
+		artworkPath    string
+		generatedVideo bool
+		data           []byte
+		err            error
 	}
 	resolveResultMsg struct {
 		tabID int
@@ -311,6 +312,7 @@ type tab struct {
 	serverURL         string
 	artworkPath       string
 	artwork           []byte
+	artworkGenerated  bool
 	artworkGen        uint64
 	artworkCancel     context.CancelFunc
 
@@ -1117,6 +1119,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		tb.artworkPath = msg.artworkPath
 		tb.artwork = append(tb.artwork[:0], msg.data...)
+		tb.artworkGenerated = msg.generatedVideo
 		return m, nil
 
 	case browserPreviewResultMsg:

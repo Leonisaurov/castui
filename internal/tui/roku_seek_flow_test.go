@@ -20,13 +20,14 @@ import (
 // finite ECP keypress requests, and each one changes the receiver position by
 // the app's documented approximate ten-second step.
 type seekECPFixture struct {
-	mu           sync.Mutex
-	state        string
-	position     time.Duration
-	duration     time.Duration
-	posts        []string
-	delayFwd     time.Duration
-	delayFwdLeft int
+	mu            sync.Mutex
+	state         string
+	position      time.Duration
+	duration      time.Duration
+	posts         []string
+	delayFwd      time.Duration
+	delayFwdLeft  int
+	statusQueries int
 }
 
 func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,6 +40,7 @@ func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`<active-app><app id="782875" type="appl">Media Assistant</app></active-app>`))
 	case r.Method == http.MethodGet && r.URL.Path == "/query/media-player":
 		f.mu.Lock()
+		f.statusQueries++
 		body := fmt.Sprintf(`<player state=%q error="false"><plugin id="782875" name="Media Assistant"/><position>%d ms</position><duration>%d ms</duration></player>`, f.state, f.position.Milliseconds(), f.duration.Milliseconds())
 		f.mu.Unlock()
 		_, _ = w.Write([]byte(body))
@@ -85,6 +87,12 @@ func (f *seekECPFixture) keys() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return append([]string(nil), f.posts...)
+}
+
+func (f *seekECPFixture) queryCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.statusQueries
 }
 
 func TestRokuRepeatedTUISeekPressesReleaseToOneFiniteECPGesture(t *testing.T) {
@@ -200,4 +208,88 @@ func TestRokuRepeatedTUISeekPressesReleaseToOneFiniteECPGesture(t *testing.T) {
 	if got := len(f.keys()); got != len(keys) {
 		t.Fatalf("receiver continued advancing after release: commands before=%v after=%v", keys, f.keys())
 	}
+}
+
+func TestRokuF1LongDragUsesReobservedFiniteBatches(t *testing.T) {
+	f := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 1000 * time.Second}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client := roku.NewClient("127.0.0.1", roku.ECPPort)
+	client.BaseURL = server.URL
+	session, err := roku.NewSessionClient(context.Background(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	if err := session.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/long-owned.mp4", MIME: "video/mp4", Title: "long owned", LoadGeneration: 76}); err != nil {
+		t.Fatal(err)
+	}
+	session.SetDuration(1000 * time.Second)
+	var observed cast.State
+	deadline := time.After(2 * time.Second)
+	for observed.PlayerState != "PLAYING" || observed.LoadGeneration != 76 {
+		select {
+		case ev := <-session.Events():
+			if ev.Type == cast.EventStatus && ev.State.PlayerState == "PLAYING" && ev.State.LoadGeneration == 76 {
+				observed = ev.State
+			}
+		case <-deadline:
+			t.Fatalf("loopback ECP did not confirm long F1 fixture: %+v", observed)
+		}
+	}
+
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.dev.Kind = device.KindRoku
+	tb.session = session
+	tb.events = session.Events()
+	tb.mediaURL = "http://fixture.invalid/long-owned.mp4"
+	tb.loadGeneration = 76
+	tb.connected = true
+	tb.acceptSample(observed)
+	m.bindSessionCapabilities(tb)
+	queriesBefore := f.queryCount()
+	m.mainSeek = &mainSeekGeom{lineY: 4, barX0: 0, barX1: 100}
+	_, _ = m.handleMainSeekMouse(mouseAt(40, 4, teaMousePress))
+	if tb.seek == nil || tb.seek.drag == nil || tb.seek.target != 400*time.Second {
+		t.Fatalf("F1 drag preview = %#v, want 400s", tb.seek)
+	}
+	if got := countSeekKey(f.keys(), "Fwd"); got != 0 {
+		t.Fatalf("drag preview sent ECP before release: %v", f.keys())
+	}
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	_, _ = m.handleMainSeekMouse(mouseAt(40, 4, teaMouseRelease))
+	cmd := m.advanceSeek(tb, now)
+	if cmd == nil {
+		t.Fatal("released long drag did not create one F1 seek command")
+	}
+	reply := make(chan tea.Msg, 1)
+	go func() { reply <- cmd() }()
+	select {
+	case msg := <-reply:
+		runCmdUpdate(t, m, func() tea.Msg { return msg })
+	case <-time.After(8 * time.Second):
+		t.Fatal("bounded long F1 drag did not finish")
+	}
+	keys := f.keys()
+	fwd, play := countSeekKey(keys, "Fwd"), countSeekKey(keys, "Play")
+	queriesAfter := f.queryCount()
+	t.Logf("F1 drag target=400s confirmed=%s Fwd=%d Play=%d statusQueries=%d", tb.observed.Position, fwd, play, queriesAfter-queriesBefore)
+	if fwd != 39 || play != 1 || tb.observed.Position != 400*time.Second || tb.seek != nil {
+		t.Fatalf("long F1 drag result: target=%s observed=%s Fwd=%d Play=%d plan=%#v posts=%v", formatDuration(400*time.Second), tb.observed.Position, fwd, play, tb.seek, keys)
+	}
+	if queriesAfter-queriesBefore < 15 {
+		t.Fatalf("long drag did not reobserve between finite batches: media-player queries=%d", queriesAfter-queriesBefore)
+	}
+}
+
+func countSeekKey(keys []string, target string) int {
+	count := 0
+	for _, key := range keys {
+		if strings.EqualFold(key, target) {
+			count++
+		}
+	}
+	return count
 }

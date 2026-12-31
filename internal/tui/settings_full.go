@@ -228,7 +228,8 @@ func (m *Model) switchFullSettingsTab(delta int) {
 	m.fullSettingsMsg = ""
 }
 
-func (m *Model) fullSettingsAdjust(delta int) {
+func (m *Model) fullSettingsAdjust(delta int) tea.Cmd {
+	var cmd tea.Cmd
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
 		if m.fullSettingsIdx == 0 {
@@ -239,6 +240,7 @@ func (m *Model) fullSettingsAdjust(delta int) {
 			next := cycleVideoArtwork(m.currentVideoArtwork(), delta)
 			m.cfgAppearance.VideoArtwork = next
 			m.fullSettingsMsg = "fotograma de vídeo automático: " + next
+			cmd = m.reloadActiveVideoArtwork()
 		} else {
 			next := cycleRemoteLayout(m.currentRemoteLayout(), delta)
 			m.cfgAppearance.RemoteLayout = next
@@ -251,6 +253,7 @@ func (m *Model) fullSettingsAdjust(delta int) {
 	case fullTabAlignment:
 		m.settingsSet(m.fullSettingsIdx, cycleAlignment(m.settingsCurrent(m.fullSettingsIdx), delta))
 	}
+	return cmd
 }
 
 func (m *Model) fullSettingsResetRow() {
@@ -416,11 +419,9 @@ func (m *Model) fullSettingsKey(key string) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case "left", "h":
-		m.fullSettingsAdjust(-1)
-		return m, nil
+		return m, m.fullSettingsAdjust(-1)
 	case "right", "l":
-		m.fullSettingsAdjust(+1)
-		return m, nil
+		return m, m.fullSettingsAdjust(+1)
 	case "enter", " ", "space":
 		switch m.fullSettingsTab {
 		case fullTabKeybindings:
@@ -431,7 +432,7 @@ func (m *Model) fullSettingsKey(key string) (tea.Model, tea.Cmd) {
 				m.fullSettingsMsg = ""
 			}
 		default:
-			m.fullSettingsAdjust(+1)
+			return m, m.fullSettingsAdjust(+1)
 		}
 		return m, nil
 	case "backspace", "delete":

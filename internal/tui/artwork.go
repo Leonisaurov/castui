@@ -30,22 +30,25 @@ func (m *Model) artworkCmd(tb *tab, mediaPath string, gen uint64) tea.Cmd {
 			return nil
 		}
 		data, artworkPath, err := termimage.LoadForMedia(mediaPath)
+		generatedVideo := false
 		if err == nil && len(data) == 0 && autoVideoFrame {
 			data, err = termimage.GenerateVideoThumbnail(ctx, mediaPath)
 			if err == nil && len(data) > 0 {
 				artworkPath = mediaPath
+				generatedVideo = true
 			}
 		}
 		if ctx.Err() != nil {
 			return nil
 		}
 		return artworkResultMsg{
-			tabID:       tabID,
-			gen:         gen,
-			mediaPath:   mediaPath,
-			artworkPath: artworkPath,
-			data:        data,
-			err:         err,
+			tabID:          tabID,
+			gen:            gen,
+			mediaPath:      mediaPath,
+			artworkPath:    artworkPath,
+			generatedVideo: generatedVideo,
+			data:           data,
+			err:            err,
 		}
 	}
 }
@@ -61,6 +64,23 @@ func (m *Model) clearArtwork(tb *tab) {
 	tb.artworkGen++
 	tb.artworkPath = ""
 	tb.artwork = nil
+	tb.artworkGenerated = false
+}
+
+// reloadActiveVideoArtwork applies a changed auto/off preference to the
+// currently owned local video. It invalidates in-flight results before
+// restarting lookup; explicit sidecar or embedded art remains authoritative.
+func (m *Model) reloadActiveVideoArtwork() tea.Cmd {
+	tb := m.tab()
+	if tb == nil || tb.filePath == "" || tb.mediaURL == "" || classifyPath(tb.filePath) != kindVideo {
+		return nil
+	}
+	if tb.artworkCancel == nil && len(tb.artwork) > 0 &&
+		(m.currentVideoArtwork() == "auto" || !tb.artworkGenerated) {
+		return nil
+	}
+	m.clearArtwork(tb)
+	return m.artworkCmd(tb, tb.filePath, tb.artworkGen)
 }
 
 func (m *Model) artworkTile(tb *tab, kind mediaKind, widthCells, heightCells int) string {

@@ -10,6 +10,7 @@ import (
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/streaming"
 )
 
 const (
@@ -257,6 +258,45 @@ func TestFineSeekShortcutUsesSavedKeybinding(t *testing.T) {
 	m.globalKey(tb, "z")
 	if tb.seek == nil || tb.seek.target != 11*time.Second {
 		t.Fatalf("saved fine seek key target = %#v", tb.seek)
+	}
+}
+
+func TestProgressLabelSeparatesSeekTargetEstimateAndSampleAge(t *testing.T) {
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	now := time.Date(2026, 12, 31, 20, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	tb.dev.Kind = device.KindRoku
+	tb.observed = streaming.State{PlayerState: "PLAYING", Position: 24 * time.Second, Duration: time.Minute, UpdatedAt: now.Add(-2 * time.Second)}
+	tb.state = tb.observed.ProgressAt(now)
+	tb.seek = &seekPlan{target: 30 * time.Second, sent: now, url: "http://fixture.invalid/owned.mp4"}
+	got := m.progressLabel(tb)
+	for _, want := range []string{"Pendiente ~10s 00:30", "TV 00:24", "2s"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("pending progress label %q missing %q", got, want)
+		}
+	}
+	tb.seek = nil
+	got = m.progressLabel(tb)
+	for _, want := range []string{"Estimado 00:26", "TV 00:24", "2s"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("projected progress label %q missing %q", got, want)
+		}
+	}
+	tb.observed.PositionUnknown = true
+	tb.state = tb.observed
+	got = m.progressLabel(tb)
+	if !strings.Contains(got, "Posición desconocida") {
+		t.Fatalf("unknown receiver position was hidden: %q", got)
+	}
+	tb.observed.PositionUnknown = false
+	tb.observed.UpdatedAt = now.Add(-9 * time.Second)
+	tb.state = tb.observed.ProgressAt(now)
+	got = m.progressLabel(tb)
+	for _, want := range []string{"Sin señal", "TV 00:24", "9s"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("stale progress label %q missing %q", got, want)
+		}
 	}
 }
 

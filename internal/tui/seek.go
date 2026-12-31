@@ -302,25 +302,54 @@ func (m *Model) seekInput(tb *tab, key string) {
 	}
 }
 
-func (tb *tab) progressLabel() string {
+func (m *Model) progressLabel(tb *tab) string {
+	if tb == nil {
+		return ""
+	}
+	st := tb.observedState()
+	age := progressSampleAge(st, m.clockNow())
+	receiver := "TV ?"
+	if !st.PositionUnknown {
+		receiver = "TV " + formatDuration(st.Position)
+	}
 	if tb.seekEntry {
 		return "Ir a (mm:ss o %) > " + tb.seekText + "_"
 	}
 	if tb.seek != nil {
-		label := "objetivo"
+		label := "Objetivo"
 		if tb.seek.drag == nil {
-			label = "pendiente"
+			label = "Pendiente"
 		}
 		if tb.dev.Kind == device.KindRoku {
 			label += " ~10s"
 		}
-		return fmt.Sprintf("%s %s", label, formatDuration(tb.seek.target))
+		return fmt.Sprintf("%s %s · %s · %s", label, formatDuration(tb.seek.target), receiver, age)
 	}
 	if tb.state.PositionUnknown {
-		return "Posición desconocida"
+		return "Posición desconocida · " + age
 	}
 	if tb.state.Stale {
-		return "Sin actualizar " + formatDuration(tb.state.Position)
+		return "Sin señal · " + receiver + " · " + age
+	}
+	if tb.state.PositionProjected {
+		return "Estimado " + formatDuration(tb.state.Position) + " · " + receiver + " · " + age
 	}
 	return ""
+}
+
+func progressSampleAge(st streaming.State, now time.Time) string {
+	if st.UpdatedAt.IsZero() {
+		return "edad ?"
+	}
+	age := now.Sub(st.UpdatedAt)
+	if age < 0 {
+		age = 0
+	}
+	if age < time.Second {
+		return "<1s"
+	}
+	if age < time.Minute {
+		return fmt.Sprintf("%ds", int(age/time.Second))
+	}
+	return fmt.Sprintf("%dm", int(age/time.Minute))
 }

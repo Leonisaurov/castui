@@ -24,10 +24,10 @@ import (
 //	│        siguiente: song.flac (2/5)         │
 //	└──────────────────────────────────────────┘
 //
-// Honesty rules: artwork is a generated "cover" tile from the title's
-// extension/kind only (no fabricated image); metadata (codec/resolution)
-// comes from ffprobe via probeInfo and is omitted when unknown; the
-// remaining time is derived from receiver position + duration. When
+// Honesty rules: artwork uses local explicit covers or a bounded local video
+// frame (otherwise a generated text tile); metadata (codec/resolution) comes
+// from ffprobe via probeInfo and is omitted when unknown; the remaining time
+// is derived from receiver position + duration. When
 // nothing is loaded, the panel offers the real next actions (l archivos,
 // u URL, g remoto) instead of a bare "(sin medio cargado)".
 // ---------------------------------------------------------------------------
@@ -223,7 +223,7 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 		times += "  ·  -" + formatDuration(rem)
 	}
 	tc = append(tc, mutedStyle.Render(times))
-	if detail := tb.progressLabel(); detail != "" {
+	if detail := m.progressLabel(tb); detail != "" {
 		tc = append(tc, mutedStyle.Render(detail))
 	}
 

@@ -89,6 +89,67 @@ func TestVideoArtworkOffSkipsFFmpegAndKeepsTileFallback(t *testing.T) {
 	}
 }
 
+func TestVideoArtworkSettingOffInvalidatesPendingGeneratedThumbnail(t *testing.T) {
+	mediaPath := independentVideo(t, t.TempDir(), "pending", "green", "2")
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.filePath = mediaPath
+	tb.mediaURL = "http://fixture.invalid/pending.mp4"
+	tb.artworkGen = 4
+	m.cfgAppearance.VideoArtwork = "auto"
+	late := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
+	if late.err != nil || !late.generatedVideo || len(late.data) == 0 {
+		t.Fatalf("synthetic auto thumbnail = bytes:%d generated:%t error:%v", len(late.data), late.generatedVideo, late.err)
+	}
+	m.fullSettingsTab = fullTabAppearance
+	m.fullSettingsIdx = 1
+	offCmd := m.fullSettingsAdjust(1)
+	if m.currentVideoArtwork() != "off" || offCmd == nil || tb.artworkGen == late.gen {
+		t.Fatalf("off transition did not invalidate pending frame: mode=%q cmd=%t oldgen=%d newgen=%d", m.currentVideoArtwork(), offCmd != nil, late.gen, tb.artworkGen)
+	}
+	m.Update(late)
+	if len(tb.artwork) != 0 {
+		t.Fatal("late generated frame became visible after turning automatic artwork off")
+	}
+	current, ok := offCmd().(artworkResultMsg)
+	if !ok || current.err != nil || current.generatedVideo || len(current.data) != 0 {
+		t.Fatalf("off-mode replacement = (%t, generated:%t bytes:%d err:%v)", ok, current.generatedVideo, len(current.data), current.err)
+	}
+	m.Update(current)
+	if len(tb.artwork) != 0 || tb.artworkGenerated {
+		t.Fatal("off mode retained a generated thumbnail")
+	}
+}
+
+func TestVideoArtworkSettingOffPreservesExplicitSidecar(t *testing.T) {
+	mediaPath := independentVideo(t, t.TempDir(), "explicit", "blue", "2")
+	explicit := filepath.Join(filepath.Dir(mediaPath), "explicit.cover.png")
+	want := artworkPNG(t)
+	if err := os.WriteFile(explicit, want, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.filePath = mediaPath
+	tb.mediaURL = "http://fixture.invalid/explicit.mp4"
+	tb.artworkGen = 5
+	m.cfgAppearance.VideoArtwork = "auto"
+	msg, ok := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
+	if !ok || msg.err != nil || msg.generatedVideo || msg.artworkPath != explicit || len(msg.data) == 0 {
+		t.Fatalf("explicit sidecar result = (%t, path:%q generated:%t bytes:%d err:%v)", ok, msg.artworkPath, msg.generatedVideo, len(msg.data), msg.err)
+	}
+	m.Update(msg)
+	before := append([]byte(nil), tb.artwork...)
+	m.fullSettingsTab = fullTabAppearance
+	m.fullSettingsIdx = 1
+	if cmd := m.fullSettingsAdjust(1); cmd != nil {
+		t.Fatal("turning off auto artwork unnecessarily reloaded an already visible explicit sidecar")
+	}
+	if m.currentVideoArtwork() != "off" || tb.artworkGenerated || tb.artworkPath != explicit || !bytes.Equal(tb.artwork, before) {
+		t.Fatal("turning off automatic thumbnails removed or replaced explicit artwork")
+	}
+}
+
 func TestArtworkLoadDropsStaleTabResults(t *testing.T) {
 	m, _ := newTestModel(t)
 	tb := m.tab()

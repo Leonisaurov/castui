@@ -540,3 +540,15 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Local Go tests, vet, build | PASS | `bash /tmp/check test ./... -count=1`, `bash /tmp/check vet ./...`, and `bash /tmp/check build ./cmd/castui`; see Phase XL in `docs/PROGRESS.md`. |
 | Exact-SHA hosted qualification | PASS | SHA `02518a6c39f87f6ff85beb8ce21edf1de3e52425`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53035833553), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53035833547), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53035833564). |
 | Physical Roku / mouse | NOT TESTED | No physical hardware or LAN used. |
+
+## Phase XLI — short video artwork and Roku F1 long seek
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Short local video thumbnail | PASS | If the one-second ffmpeg preview has no frame, retry at zero under the same four-second deadline; real synthetic 0.4s and 2s clips, unchanged source bytes. |
+| Artwork Auto/off races | PASS | Pending generated frame is invalidated on setting change; visible explicit sidecar/embedded covers are preserved when Auto turns off. |
+| Roku F1 long drag | PASS | Loopback ECP reobserved between finite batches; 400s target from 10s confirmed using 39 Fwd, one Play, 17 status queries. |
+| Target vs actual progress | PASS | TUI reports target/pending, estimate, receiver-observed value and observation age separately. |
+| Real PTY F1 playback | PASS | Bubble Tea program with synthetic media and ECP fixture at 100x40 and 40x18; both reported one Fwd and one Play and real generated artwork. |
+| Physical Roku and terminal graphics | NOT TESTED | No physical receiver, LAN, owner terminal, Kitty/SIXEL, or physical input was used. |
+| Local Go validation | PASS | Full `go test ./...`, `go vet ./...` and `go build ./cmd/castui` under TCR; exact hosted CI qualification follows after push. |

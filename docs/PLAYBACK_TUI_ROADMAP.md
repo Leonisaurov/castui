@@ -441,3 +441,36 @@ Termux Runtime 4/4
 ([53035833547](https://github.com/Leonisaurov/castui/actions/runs/53035833547)),
 and distribution 5/5
 ([53035833564](https://github.com/Leonisaurov/castui/actions/runs/53035833564)).
+
+## Phase XLI — short video artwork and bounded Roku F1 seek
+
+FFmpeg thumbnail extraction now retries at the beginning of a clip when its
+one-second preview point is beyond EOF. Both attempts share one four-second
+deadline and the existing bounded PNG output; extraction remains local and
+does not modify the media. Tests cover real synthetic 0.4-second and 2-second
+videos and unchanged source bytes. Changing artwork Auto/off invalidates a
+pending generated result before applying the new preference; explicit
+sidecar/embedded covers remain visible when automatic extraction is disabled.
+
+Roku F1 long drag uses finite batches of at most three approximate 10-second
+ECP Fwd presses, reobserves owned receiver status between batches, and stops
+on target, unknown position, no progress, timeout, cancellation, or ownership,
+epoch, or duration contradiction. The TUI keeps target, estimate, observed
+receiver position and sample age distinct. A long F1 drag fixture sought 400
+seconds from 10 seconds using 39 Fwd commands, one Play and 17 status queries.
+Real Bubble Tea PTY keyboard fixtures at 100x40 and 40x18 showed the generated
+synthetic frame and confirmed the finite gesture (one Fwd and one Play each).
+These are loopback ECP fixtures, not physical Roku precision evidence.
+
+Local qualification: `bash /tmp/check test ./... -count=1`,
+`bash /tmp/check vet ./...` and `bash /tmp/check build ./cmd/castui` passed.
+The independent artwork audit archive was SHA-256 checked as
+`255d9fbab4161bbd663efba2716540e960ce40709bc7f49be96c6ba65d21ee8d`; its
+replacement/privacy test passed, and its 0.4-second thumbnail test changed
+from no frame to 1411 PNG bytes. Exact commit and hosted workflow evidence are
+recorded after push in `docs/PROGRESS.md`.
+
+Next: review this checkpoint, then continue visual F2 remote refinement and
+artwork/backend options. Long-seek behavior remains approximate by receiver
+key granularity; real Roku hardware, receiver app variants, physical terminal,
+Kitty/SIXEL and local-network behavior remain NOT TESTED.
