@@ -577,4 +577,4 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Real desktop PTY | PASS | 40x18 and 100x40 production view; actual keyboard and mouse commands exactly `[left down home]` against synthetic Roku session. Terminal frames observed, PNG file export unavailable from shell because no X-server access. |
 | Roku hardware / LAN | NOT TESTED | No physical receiver or network used. |
 | Local Go tests, vet, build | PASS | Full suite, vet, and `cmd/castui` build passed under TCR. |
-| Exact-SHA hosted qualification | PENDING | Dispatch after the normal branch push; record CI, Termux Runtime and distribution results against the exact commit. |
+| Exact-SHA hosted qualification | PASS | Source SHA `295e0a275497ad362b1399a2bf7701ef6cd4a3a4`: CI 6/6 (`53045487848`), Termux Runtime 4/4 (`53045487834`), distribution 5/5 (`53045487785`); each run's head SHA matched. |

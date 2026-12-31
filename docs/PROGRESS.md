@@ -1787,3 +1787,10 @@ image file is claimed as a repository artifact.
 LAN, and physical terminal behavior remain NOT TESTED. This increment changes
 remote focus activation and evidence only; it does not change playback or
 claim physical receiver behavior.
+
+Exact pushed source SHA `295e0a275497ad362b1399a2bf7701ef6cd4a3a4` passed
+hosted CI 6/6 ([53045487848](https://github.com/Leonisaurov/castui/actions/runs/53045487848)),
+Termux Runtime 4/4 ([53045487834](https://github.com/Leonisaurov/castui/actions/runs/53045487834)),
+and distribution 5/5 ([53045487785](https://github.com/Leonisaurov/castui/actions/runs/53045487785)).
+The three push-triggered run records were read after completion; each job
+conclusion was `success` and each run head SHA matched the source SHA.
