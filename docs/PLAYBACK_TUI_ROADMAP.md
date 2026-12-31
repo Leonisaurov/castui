@@ -253,3 +253,20 @@ hosted [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/52945764151),
 and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52945764156).
 Local full tests, vet, build, Roku/TUI race and the isolated real-PTY capture
 also passed; commands are in `docs/PROGRESS.md`.
+
+## Phase XXXV checkpoint — pin selected media identity
+
+The local media server now keeps an open descriptor for the exact regular
+file selected by `SetFile`. Replacing or retargeting the original pathname
+cannot cause a capability URL to serve different file bytes. Per-request
+`SectionReader`s preserve independent concurrent ranges; reload retires the
+old descriptor only after active requests finish, and Close releases it after
+the same lease boundary. Header size/read and idle keep-alive are bounded
+without a full-stream timeout. See `docs/PROGRESS.md` for local commands and
+hosted exact-SHA run results.
+
+Official Roku ECP `query/media-player` reports state, position and running
+time but no stable current-item identity. Its `contentID` launch parameter is
+sender-defined input, not a receiver-side identity. The same-plugin,
+same-duration replacement case therefore remains ambiguous; physical Roku
+remains NOT TESTED.

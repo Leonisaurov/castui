@@ -1310,3 +1310,49 @@ Termux Runtime 4/4 for aarch64, armv7, i686 and x86_64
 ([run 52945764137](https://github.com/Leonisaurov/castui/actions/runs/52945764137));
 and distribution 5/5 ([run 52945764156](https://github.com/Leonisaurov/castui/actions/runs/52945764156)).
 No release, merge, hardware, AVD, or LAN action was performed.
+
+## Phase XXXV — pin selected media identity (VERIFIED)
+
+Independent audit found that `/media` capabilities retained only a pathname;
+after selection, replacing that path could make the same capability serve
+different bytes. `SetFile` now opens the chosen file once, validates regularity
+and nonzero size with `f.Stat`, and pins that descriptor. Each GET/HEAD request
+leases the selected descriptor and gets its own `io.SectionReader`, so
+concurrent byte ranges do not share offsets. Reload rotates the token and
+retires the old descriptor after in-flight requests finish; `Close` uses the
+same lease cleanup. Failed reloads leave the previous selection intact.
+
+The HTTP server now bounds request headers to 16 KiB, header reads to 5s, and
+idle keep-alive to 90s. No write or full-body read timeout is set, so a long
+media stream is not cut off by those limits. Server logs continue to omit the
+capability query token and source path; file-open errors returned by
+`SetFile` are now path-free.
+
+Tests reproduce path rename/replacement and symlink retargeting; both GET and
+HEAD keep the original selected file identity. Additional fixtures check four
+simultaneous byte ranges, token rotation on reload, active-request completion
+across reload, and descriptor close after reload/Close. Existing DLNA headers,
+Cast CORS, range behavior, and token checks remain covered. Local Go 1.27.5
+Linux/amd64 results under TCR (one job, 1 GiB reserve):
+
+```text
+bash /tmp/check test -p=1 ./internal/media -count=1 -timeout=60s PASS
+bash /tmp/check test -race -p=1 ./internal/media -count=1 -timeout=90s PASS
+bash /tmp/check test -p=1 ./... -count=1 -timeout=120s PASS
+bash /tmp/check vet ./... PASS
+bash /tmp/check build -p=1 ./... PASS
+```
+
+Exact code checkpoint `bb7f6f82bf1133331051ef730bc27c6acb58d632` is pushed to
+`work/product-maturation-distribution`. Hosted exact-SHA qualification passed:
+[CI 6/6, including Go 1.26.0](https://github.com/Leonisaurov/castui/actions/runs/52948213435),
+[Termux Runtime 4/4 across aarch64, armv7, i686 and x86_64](https://github.com/Leonisaurov/castui/actions/runs/52948213461),
+and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52948213506).
+The Roku official ECP `query/media-player` contract exposes
+player state, position and running time, but not a stable item identity for
+current playback. Its `contentID` launch parameter is sender-defined input,
+not a receiver-side identity observation. Therefore same-plugin/same-duration
+replacement remains ambiguous; seek and finish ownership stay fail-closed.
+Physical Roku, receiver, terminal and network playback remain NOT TESTED.
+Next: add real PTY evidence for visible Settings, queue and remote navigation
+at 40x18 and 100x40 with synthetic fixtures; no physical device is required.

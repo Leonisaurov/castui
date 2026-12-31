@@ -1,5 +1,21 @@
 # CastUI product development and qualification matrix
 
+## Phase XXXV — selected media identity pinning (VERIFIED)
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Selected file identity | PASS | `SetFile` opens and validates one descriptor; later pathname replacement or symlink retarget cannot swap the bytes served by that capability. |
+| GET/HEAD and concurrent byte ranges | PASS | Pinned descriptor with independent `io.SectionReader`s; deterministic tests verify selected bytes, HEAD length, and four simultaneous ranges. |
+| Reload, Close and descriptor lifetime | PASS | Reload rotates capability and retires the old descriptor after its active request lease ends; Close follows the same lifecycle. Tests cover active response through reload and Close. |
+| HTTP bounds and privacy | PASS | 16 KiB headers, 5s header-read and 90s idle-keepalive limits; no stream read/write timeout. Logs omit path and token; SetFile open errors omit paths. |
+| Local Go 1.27.5 | PASS | Media focused tests, media race tests, full `./...`, vet and build all passed under one-job TCR with 1 GiB reserve. |
+| Exact-SHA hosted qualification | PASS | Code SHA `bb7f6f82bf1133331051ef730bc27c6acb58d632`: [CI 6/6, including Go 1.26.0](https://github.com/Leonisaurov/castui/actions/runs/52948213435), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52948213461), and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52948213506). |
+| Roku item identity | LIMITED / NOT TESTED | Official ECP `query/media-player` has no stable current-item identifier; same-plugin/same-duration replacement remains ambiguous. No physical Roku or LAN tested. |
+
+Next: add real PTY evidence for visible Settings, queue and remote navigation
+at 40x18 and 100x40 with synthetic fixtures. Keep Roku ambiguous identity
+fail-closed.
+
 
 ## Phase XXXIII — Roku cancellation and bounded long seek (VERIFIED)
 
