@@ -531,6 +531,7 @@ func TestPlayerControlsRespectReportedCapabilities(t *testing.T) {
 		t.Fatal("Seek was advertised even though the transport did not report it")
 	}
 	line := m.transportLine(tb, m.glyphs(), 100)
+	line = stripANSI(line)
 	if strings.Contains(line, "10") || strings.Contains(line, "s]") {
 		t.Fatalf("unsupported seek/stop controls were rendered: %q", line)
 	}
