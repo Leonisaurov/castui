@@ -289,4 +289,7 @@ reloaded from config; a click sent one Pause to a fake remote. Evidence:
 the running terminal, not composed UI images. Exact commands and two PTY PASS
 results are in `docs/PROGRESS.md`. Hardware and receiver playback remain
 NOT TESTED. Next is UX refinement against these captures, then exact-SHA
-hosted qualification before the following roadmap increment.
+hosted qualification before the following roadmap increment. Source SHA
+`735ec4f7be05ba51ea80f9617d051a33c54b09eb` passed CI 6/6
+(`52951527236`), Termux Runtime 4/4 (`52951527241`) and distribution 5/5
+(`52951527246`); links are in `docs/PROGRESS.md`.

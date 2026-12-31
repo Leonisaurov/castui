@@ -1354,8 +1354,7 @@ current playback. Its `contentID` launch parameter is sender-defined input,
 not a receiver-side identity observation. Therefore same-plugin/same-duration
 replacement remains ambiguous; seek and finish ownership stay fail-closed.
 Physical Roku, receiver, terminal and network playback remain NOT TESTED.
-Next: add real PTY evidence for visible Settings, queue and remote navigation
-at 40x18 and 100x40 with synthetic fixtures; no physical device is required.
+Phase XXXVI adds those PTY captures and guards FIFO opens; see below.
 
 ## Phase XXXVI — nonblocking media selection and interactive terminal proof
 
@@ -1409,6 +1408,11 @@ NOT TESTED.
 
 The descriptor pins file identity but does not freeze bytes if another process
 modifies the same inode in place; CastUI does not copy entire media files.
-Physical hardware, LAN and release actions were not used. Next: continue the
-roadmap's TUI polish from actual PTY evidence, then qualify the resulting exact
-source SHA through hosted CI, Termux Runtime and distribution workflows.
+Physical hardware, LAN and release actions were not used. Exact source SHA
+`735ec4f7be05ba51ea80f9617d051a33c54b09eb` passed hosted [CI 6/6, including
+Go 1.26.0](https://github.com/Leonisaurov/castui/actions/runs/52951527236),
+[Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52951527241),
+and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52951527246).
+All run records were queried by this exact commit SHA and completed successfully.
+Next: continue UX refinement against these actual captures and identify the
+next responsive improvements before another hosted checkpoint.
