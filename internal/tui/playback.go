@@ -219,6 +219,7 @@ func (m *Model) openQueue(tb *tab) {
 		return
 	}
 	m.queueOpen = true
+	m.playlist = nil
 	m.queueIdx = tb.q.Index()
 }
 
@@ -250,6 +251,8 @@ func (m *Model) queueKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
+	case "p":
+		m.playlist = &playlistPanel{}
 	case "esc", "c", "?":
 		m.queueOpen = false
 	case "r":

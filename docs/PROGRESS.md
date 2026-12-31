@@ -1,5 +1,22 @@
 # CastUI — Master Roadmap Progress Record
 
+## Phase XXIV — optional local playlists
+
+Queue → p now saves named, ordered local references on request. Snapshot
+edits use the existing atomic settings writer and roll back on failure.
+Reopen skips missing files, refuses busy tabs and blocks automatic advance.
+URL entries are excluded. The live queue stays session-only.
+
+Cloud Linux amd64, Go 1.27.5, TCR -j 1 -m 3072 -r 1024, GOMAXPROCS=1,
+GOMEMLIMIT=768MiB. Focused checks passed:
+- `go test -p=1 ./internal/config ./internal/queue ./internal/tui -run 'TestPlaylist|TestQueue|TestSave|TestLoad' -count=1`
+- `go test -p=1 ./internal/queue -count=1`
+- `go build -p=1 -o /tmp/castui ./cmd/castui` and isolated
+  `--init-config` preserved the fixture playlist at mode 0600.
+
+TUI keyboard tests use a fake session. Physical receivers NOT TESTED.
+Next: opt-in device history and explicit resume/restart gated by seek support.
+
 ## Phase XXIII — product stabilization and Termux Runtime (2026-12-30)
 
 - Verified start ref `work/product-maturation-distribution` at

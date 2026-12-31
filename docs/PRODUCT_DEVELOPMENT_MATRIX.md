@@ -4,6 +4,13 @@ This matrix is the current status view; `plan-maestro.md` remains a historical
 roadmap. “Implemented” describes source, not a build, install, runtime, protocol
 or hardware qualification.
 
+## Phase XXIV — optional local playlists
+
+Named local playlists implemented and verified with Cloud TUI fixtures
+and isolated config migration (see PROGRESS). No physical receiver tested.
+Next: per-device history and explicit resume/restart. Earlier qualification
+tables below refer to their original checkpoints.
+
 ## Qualification categories
 
 | Category | Evidence required |

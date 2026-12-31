@@ -339,6 +339,8 @@ type Model struct {
 	lastScanResults []device.Device
 
 	queueOpen bool
+	playlists []config.Playlist
+	playlist  *playlistPanel
 	queueIdx  int
 
 	browserOpen          bool
@@ -612,6 +614,7 @@ func New(parent context.Context, opts Options) *Model {
 	}
 	m.lastDevice, m.lastHost, m.lastDir, m.lastDeviceID = st.LastDevice, st.LastHost, st.LastDir, st.LastDeviceID
 	m.cfgDevices = st.Devices
+	m.playlists = st.Playlists
 	m.cfgLibraryFolders = config.SanitizeLibraryFolders(st.LibraryFolders)
 	m.cfgKeybindings = st.Keybindings
 	m.cfgAppearance = st.Appearance
@@ -1324,6 +1327,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m.handleBrowserMouse(m.unalignMouse(msg, screenBrowser))
 		}
 		if m.queueOpen {
+			if m.playlist != nil {
+				return m, nil
+			}
 			return m.handleQueueMouse(m.unalignMouse(msg, screenQueue))
 		}
 		if m.remoteOpen || m.showRemoteInline {
@@ -1433,6 +1439,10 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		return m.quit()
 	}
 
+	if m.queueOpen && m.playlist != nil {
+		m.playlistKey(k)
+		return m, nil
+	}
 	// Modals capture the keyboard; only the keys they implement are active.
 	// Pairing is a sub-mode of the remote overlay and captures first so
 	// codes/digits are not interpreted as remote shortcuts.

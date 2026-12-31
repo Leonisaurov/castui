@@ -1,7 +1,7 @@
 // Package config persists castui state across restarts: last device and
 // directory (v1, legacy fields preserved), plus the versioned v2 settings
 // document (registered devices, keybindings, appearance, remote layouts,
-// terminal image preferences). The queue is never saved. See
+// terminal image preferences). Only explicit local playlist snapshots are saved. See
 // docs/architecture.md §5.
 package config
 
@@ -65,9 +65,10 @@ func AllAlignments() []Alignment {
 
 // State is the on-disk state. Fields are additive and optional.
 type State struct {
-	LastDevice string `json:"last_device,omitempty"`
-	LastHost   string `json:"last_host,omitempty"`
-	LastDir    string `json:"last_dir,omitempty"`
+	Playlists  []Playlist `json:"playlists,omitempty"`
+	LastDevice string     `json:"last_device,omitempty"`
+	LastHost   string     `json:"last_host,omitempty"`
+	LastDir    string     `json:"last_dir,omitempty"`
 
 	// LastDeviceID is the stable physical-device ID (see internal/device)
 	// of the last device used. It is the identity pin for recall and
@@ -645,4 +646,10 @@ func existingStateVersion() (int, error) {
 		return 0, fmt.Errorf("%w: %v (archivo: %s; corrígelo o bórralo a mano para recuperarte)", ErrCorrupt, err, Path())
 	}
 	return st.Version, nil
+}
+
+// Playlist stores only explicitly saved local references, never session URLs.
+type Playlist struct {
+	Name  string   `json:"name"`
+	Paths []string `json:"paths"`
 }

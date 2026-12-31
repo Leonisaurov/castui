@@ -130,6 +130,7 @@ Cola:
 | `enter` | reproducir el seleccionado |
 | `x` / `d` | eliminar el seleccionado (si es el actual, lo detiene) |
 | `[` / `]` | mover el seleccionado arriba/abajo sin cambiar el medio actual |
+| `p` (panel de cola) | listas locales · `n` guardar copia · `r` renombrar · `e` editar pistas |
 | `n` (panel de cola) | marcar la pista seleccionada como siguiente |
 | `r` / `s` (panel de cola) | repetir off/todo/una pista; mezclar pistas siguientes |
 | `ctrl+x` (panel de cola) | quitar pistas pendientes; conservar el medio actual si CastUI lo posee |
@@ -422,7 +423,15 @@ usa `-d <ip>`. Dedupe por host entre SSDP y barrido.
 {"last_device": "CastTestReceiver", "last_host": "receiver.example", "last_dir": "/path/to/videos"}
 ```
 
-Un JSON corrupto se ignora. La cola y el medio actual no se persisten.
+En **c → p**, guarda explícitamente las rutas absolutas de archivos locales
+en la configuración. Las URLs se omiten. Usa las flechas para seleccionar,
+`[` y `]` para ordenar y `x` para quitar una lista o una referencia sin
+borrar archivos. Pulsa `Esc` para volver. `Enter` sustituye la cola inactiva
+con los archivos disponibles y muestra el número de ausentes. Si faltan
+todos o hay reproducción activa se conserva la cola. Para reproducir,
+pulsa `Enter` de nuevo en la cola.
+
+Un JSON corrupto se conserva. La cola activa y el medio actual no se persisten.
 
 ## Preflight
 
