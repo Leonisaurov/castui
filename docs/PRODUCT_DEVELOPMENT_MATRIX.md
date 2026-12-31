@@ -28,10 +28,11 @@ approximate 10-second granularity. Keep ambiguous Roku identity fail-closed.
 | Real PTY screenshots | PASS as captures | Live terminal PNGs at 40x18 and 100x40 are in `docs/evidence/castui-pty-*-after.png`; the 40x18 remote PNG predates the last D-pad label-only fix, and 100x40 was captured before a later resize. Final labels are covered by fixtures/live PTY observation. |
 | Interactive terminal resize | NOT TESTED | The Cloud window drifted to 134x51; an exact 100x40 assertion then failed. No clean held-focus physical-window resize is claimed. |
 | Full local Go suite, vet and build | PASS | `bash /tmp/check test -p=1 ./... -count=1 -timeout=180s`, `bash /tmp/check vet ./...`, `bash /tmp/check build -p=1 ./...`. |
+| Hosted exact-SHA qualification (`a9ed5ce88a8928c9333b30a8c5e586c46a3ab3ca`) | PASS | [CI](https://github.com/Leonisaurov/castui/actions/runs/52957531229), [distribution](https://github.com/Leonisaurov/castui/actions/runs/52957531155), [Termux Runtime](https://github.com/Leonisaurov/castui/actions/runs/52957531209), all successful; Termux 4/4 architectures. |
 
-No receiver, LAN, physical terminal, merge or release was used. Exact hosted
-qualification is pending for this new source SHA; the prior 735ec4f checkpoint
-is not evidence for these TUI changes.
+No receiver, LAN, physical terminal, merge or release was used. The hosted
+records above qualify source SHA `a9ed5ce88a8928c9333b30a8c5e586c46a3ab3ca`;
+they do not qualify a later documentation-only tip.
 
 
 ## Phase XXXIII — Roku cancellation and bounded long seek (VERIFIED)

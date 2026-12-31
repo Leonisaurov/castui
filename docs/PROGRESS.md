@@ -1475,3 +1475,11 @@ Next increment: Roku long-distance seek batches with bounded commands,
 receiver re-observation and no-progress/cancel coverage. Keep 10-second ECP
 Fwd/Rev granularity explicit; do not claim absolute seek or physical Roku
 qualification.
+
+Hosted qualification for code SHA `a9ed5ce88a8928c9333b30a8c5e586c46a3ab3ca`:
+CI [52957531229](https://github.com/Leonisaurov/castui/actions/runs/52957531229)
+PASS, distribution [52957531155](https://github.com/Leonisaurov/castui/actions/runs/52957531155)
+PASS, and Termux Runtime [52957531209](https://github.com/Leonisaurov/castui/actions/runs/52957531209)
+PASS (four architecture jobs). All three records report that exact code SHA.
+Termux emitted the existing Node 20 deprecation annotation; all architecture
+jobs completed successfully.
