@@ -478,12 +478,13 @@ func (m *Model) nowPlaying(tb *tab) string {
 		title = "(sin medio cargado)"
 	}
 	dur := m.duration(tb)
-	ts := formatDuration(tb.state.Position) + " / " + formatDurationOrDash(dur)
+	pos := tb.state.Position
+	ts := formatDuration(pos) + " / " + formatDurationOrDash(dur)
 	lines := []string{
 		labelStyle.Render(m.playbackHeader(tb)),
 		titleStyle.Render(title),
 		m.badge(tb) + "  " + ts + "  " + m.glyphs().dot + "  " + m.queueLine(tb),
-		m.progressBar(tb.state.Position, dur, m.barWidth()),
+		m.progressBar(pos, dur, m.barWidth()),
 		m.transportHint(tb),
 	}
 	if warn := tb.probeInfo.Warning(); warn != "" {

@@ -135,7 +135,7 @@ func fixtureMediaPlayer(state string, isErr bool, pos, dur time.Duration) string
 func fixtureMediaPlayerPlugin(state string, isErr bool, pluginID string, pos, dur time.Duration) string {
 	s := fmt.Sprintf(`<player state=%q error="%v">`, state, isErr)
 	s += fmt.Sprintf("\n  <plugin id=%q name=\"Media Assistant\" bandwidth=\"0\"/>", pluginID)
-	if pos > 0 {
+	if pos >= 0 {
 		s += fmt.Sprintf("\n  <position>%d ms</position>", pos.Milliseconds())
 	}
 	if dur > 0 {

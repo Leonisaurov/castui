@@ -768,6 +768,53 @@ func TestSessionStatusMapsUPnPStateAndPosition(t *testing.T) {
 	}
 }
 
+func TestStatusDistinguishesExplicitZeroFromMissingPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name, relTime string
+		unknown       bool
+	}{
+		{name: "explicit zero", relTime: `<RelTime>00:00:00</RelTime>`, unknown: false},
+		{name: "missing", relTime: "", unknown: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				action := strings.Trim(r.Header.Get("SOAPACTION"), `"`)
+				action = action[strings.LastIndex(action, "#")+1:]
+				switch action {
+				case "GetProtocolInfo":
+					writeSOAPResponse(w, action, `<Sink>http-get:*:video/mp4:*</Sink>`)
+				case "GetTransportInfo":
+					writeSOAPResponse(w, action, `<CurrentTransportState>PLAYING</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus>`)
+				case "GetPositionInfo":
+					writeSOAPResponse(w, action, `<TrackDuration>00:01:00</TrackDuration>`+tc.relTime)
+				case "GetMediaInfo":
+					writeSOAPResponse(w, action, `<CurrentURI>http://127.0.0.1/fixture.mp4</CurrentURI><MediaDuration>00:01:00</MediaDuration>`)
+				default:
+					writeSOAPResponse(w, action, "")
+				}
+			}))
+			defer server.Close()
+			session, err := NewSession(context.Background(), SessionConfig{
+				AVTransportControlURL:       server.URL + "/avtransport",
+				ConnectionManagerControlURL: server.URL + "/connectionmanager",
+				Client:                      server.Client(),
+				PollInterval:                time.Hour,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer session.Close()
+			state, err := session.Status(context.Background())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if state.PositionUnknown != tc.unknown || (!tc.unknown && state.Position != 0) {
+				t.Fatalf("status position=%s unknown=%v; want zero/unknown=%v", state.Position, state.PositionUnknown, tc.unknown)
+			}
+		})
+	}
+}
+
 func TestParseDIDLTitleForObservedPlayback(t *testing.T) {
 	metadata := `<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/"><item><dc:title>External &amp; Shared Movie</dc:title></item></DIDL-Lite>`
 	if got := parseDIDLTitle(metadata); got != "External & Shared Movie" {

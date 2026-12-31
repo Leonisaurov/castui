@@ -281,7 +281,12 @@ type tab struct {
 	muted       bool
 	volumeKnown bool
 
-	state cast.State
+	state      cast.State
+	seek       *seekPlan
+	seekFlight *seekPlan
+	seekCancel context.CancelFunc
+	seekEntry  bool
+	seekText   string
 
 	lastBookmark      time.Time
 	historySuppressed bool
@@ -321,6 +326,7 @@ type tab struct {
 // Model is the Bubble Tea model.
 type Model struct {
 	viewMu sync.Mutex // View records per-frame widget geometry on the model.
+	now    func() time.Time
 
 	ctx    context.Context
 	cancel context.CancelFunc
@@ -830,10 +836,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		now := time.Now()
+		if m.now != nil {
+			now = m.now()
+		}
 		var cmds []tea.Cmd
 		for _, tb := range m.tabs {
 			if tb.session != nil {
-				tb.state = tb.session.Snapshot(now)
+				sample := tb.session.Snapshot(now)
+				tb.acceptSample(sample)
+			}
+			if cmd := m.advanceSeek(tb, now); cmd != nil {
+				cmds = append(cmds, cmd)
 			}
 			if tb.media != nil {
 				tb.stats = tb.media.Stats()
@@ -841,7 +854,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.syncOwnership(tb)
 			m.recordHistory(tb, now)
 			if tb.session != nil && tb.connected && !tb.advancing &&
-				time.Since(tb.lastNetRefresh) >= 5*time.Second {
+				now.Sub(tb.lastNetRefresh) >= 5*time.Second {
 				tb.lastNetRefresh = now
 				caps, reportsCaps := tb.session.(CapabilityReporter)
 				if !reportsCaps || !caps.Capabilities().PushStatus {
@@ -950,13 +963,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return m, nil
 		}
-		tb.state = msg.state
+		tb.acceptSample(msg.state)
 		m.noteExternal(tb)
 		m.syncOwnership(tb)
 		m.debugf("STATUS tab=%d playerState=%s idleReason=%s pos=%s dur=%s mediaSessionId=%d errorCode=%d",
 			tb.id, msg.state.PlayerState, msg.state.IdleReason, msg.state.Position, msg.state.Duration,
 			msg.state.MediaSessionID, msg.state.ErrorCode)
 		return m, nil
+	case seekReply:
+		return m, m.seekResult(msg)
 
 	case volumeMsg:
 		tb := m.tabByID(msg.tabID)
@@ -1341,6 +1356,17 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseMsg:
+		if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
+			g := *tb.seek.drag
+			switch msg.Action {
+			case tea.MouseActionMotion:
+				m.dragSeek(tb, g, msg.X, false)
+				return m, nil
+			case tea.MouseActionRelease:
+				m.dragSeek(tb, g, msg.X, true)
+				return m, nil
+			}
+		}
 		if m.browserOpen {
 			return m.handleBrowserMouse(m.unalignMouse(msg, screenBrowser))
 		}
@@ -1389,7 +1415,9 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 		tb.id, ev.Type, ev.State.PlayerState, ev.State.IdleReason, ev.State.ErrorCode, ev.Err)
 	switch ev.Type {
 	case cast.EventStatus:
-		tb.state = ev.State
+		if !tb.acceptSample(ev.State) {
+			return nil
+		}
 		m.noteExternal(tb)
 		m.syncOwnership(tb)
 		if ev.State.PlayerState == "IDLE" && !tb.advancing {
@@ -1406,7 +1434,9 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 			}
 		}
 	case cast.EventFinished:
-		tb.state = ev.State
+		if !tb.acceptSample(ev.State) {
+			return nil
+		}
 		m.noteExternal(tb)
 		m.syncOwnership(tb)
 		dup := ev.State.MediaSessionID != 0 && ev.State.MediaSessionID == tb.lastFinishedMedia
@@ -1422,7 +1452,8 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 		}
 		return cmd
 	case cast.EventFailed:
-		tb.state = ev.State
+		tb.acceptSample(ev.State)
+		tb.cancelSeek()
 		tb.mediaURL = ""
 		tb.filePath = ""
 		m.clearArtwork(tb)
@@ -1438,6 +1469,7 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 		}
 	case cast.EventDisconnected:
 		tb.connected = false
+		tb.cancelSeek()
 		if m.tabIsActive(tb) {
 			if ev.Err != nil {
 				m.errLine = "desconectado: " + ev.Err.Error()
@@ -1451,12 +1483,15 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 
 func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
-
-	// Ctrl+C always quits, even inside a modal.
 	if key == "ctrl+c" {
 		return m.quit()
 	}
+	if tb := m.tab(); tb != nil && tb.seekEntry {
+		m.seekInput(tb, key)
+		return m, nil
+	}
 
+	// Ctrl+C always quits, even inside a modal.
 	if m.queueOpen && m.historyPanel != nil {
 		return m, m.historyKey(key)
 	}
@@ -1706,6 +1741,18 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		m.showHelp = true
 		return m, nil
 	}
+	if key == m.effectiveKey(config.KeySeekBack) {
+		return m, m.seekCmd(tb, -10*time.Second)
+	}
+	if key == m.effectiveKey(config.KeySeekForward) {
+		return m, m.seekCmd(tb, 10*time.Second)
+	}
+	if key == m.effectiveKey(config.KeySeekFineBack) {
+		return m, m.seekCmd(tb, -time.Second)
+	}
+	if key == m.effectiveKey(config.KeySeekFineAhead) {
+		return m, m.seekCmd(tb, time.Second)
+	}
 	switch key {
 	case "ctrl+w":
 		return m, m.closeTab(m.active)
@@ -1772,10 +1819,10 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		// stop never auto-advances. Any new play clears the block.
 		tb.advanceBlocked = true
 		return m, cmd
-	case "left":
-		return m, m.seekCmd(tb, -10*time.Second)
-	case "right":
-		return m, m.seekCmd(tb, 10*time.Second)
+	case "ctrl+g":
+		tb.seekEntry = true
+		tb.seekText = ""
+		return m, nil
 	case "[", "h":
 		return m, m.seekCmd(tb, -60*time.Second)
 	case "]":
@@ -1943,6 +1990,7 @@ func (m *Model) stopOwnMediaCmd(tb *tab) tea.Cmd {
 	if tb == nil || tb.session == nil || !tb.ownsActiveMedia() {
 		return nil
 	}
+	tb.cancelSeek()
 	sess, id := tb.session, tb.id
 	return func() tea.Msg {
 		ctx, cancel := m.timeoutCtx(tb, 5*time.Second)
@@ -2248,26 +2296,6 @@ func (m *Model) duration(tb *tab) time.Duration {
 		return tb.state.Duration
 	}
 	return tb.probeInfo.Duration
-}
-
-func (m *Model) seekCmd(tb *tab, delta time.Duration) tea.Cmd {
-	if tb == nil || tb.session == nil {
-		return nil
-	}
-	if !capabilitiesFor(tb).Seek {
-		m.setNotice("búsqueda no disponible: el transporte no admite Seek", noticeWarn)
-		return nil
-	}
-	pos := tb.state.Position + delta
-	if pos < 0 {
-		pos = 0
-	}
-	if dur := m.duration(tb); dur > 0 && pos > dur {
-		pos = dur
-	}
-	tb.state.Position = pos
-	sess := tb.session
-	return m.opCmd(tb, "seek", func(ctx context.Context) error { return sess.Seek(ctx, pos) })
 }
 
 func (m *Model) opCmd(tb *tab, action string, fn func(context.Context) error) tea.Cmd {

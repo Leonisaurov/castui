@@ -414,12 +414,7 @@ func (s *Session) seekLocked(ctx context.Context, position time.Duration) error 
 	}); err != nil {
 		return fmt.Errorf("AVTransport Seek: %w", err)
 	}
-	s.mu.Lock()
-	s.state.Position = position
-	s.state.UpdatedAt = time.Now()
-	state := s.state
-	s.mu.Unlock()
-	s.emit(streaming.Event{Type: streaming.EventStatus, State: state})
+	// An accepted SOAP action does not confirm the new position.
 	return nil
 }
 
@@ -458,9 +453,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 			state.Duration = s.state.Duration
 		}
 	}
-	if state.Position == 0 && state.PlayerState == "PLAYING" && s.state.Position > 0 {
-		state.Position = s.state.Position
-	}
+	state.PositionUnknown = strings.Count(position["RelTime"], ":") != 2
 	if s.ownedURI != "" {
 		if mediaInfo["CurrentURI"] != s.ownedURI {
 			s.ownsPlayback = false
@@ -508,14 +501,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 func (s *Session) Snapshot(now time.Time) streaming.State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	state := s.state
-	if state.PlayerState == "PLAYING" && !state.UpdatedAt.IsZero() {
-		state.Position += now.Sub(state.UpdatedAt)
-		if state.Duration > 0 && state.Position > state.Duration {
-			state.Position = state.Duration
-		}
-	}
-	return state
+	return s.state.ProgressAt(now)
 }
 
 // OwnsPlayback is consumed by the TUI's stop-if-owned policy.

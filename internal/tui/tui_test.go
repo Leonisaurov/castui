@@ -363,6 +363,12 @@ func runCmdUpdate(t *testing.T, m *Model, cmd tea.Cmd) {
 	}
 }
 
+func flushPendingSeek(t *testing.T, m *Model) {
+	t.Helper()
+	now := m.clockNow().Add(time.Second)
+	runCmdUpdate(t, m, m.advanceSeek(m.tab(), now))
+}
+
 func newTestModel(t *testing.T) (*Model, *fakeSession) {
 	t.Helper()
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
@@ -414,27 +420,43 @@ func TestSpaceTogglesPlayPause(t *testing.T) {
 
 func TestSeekKeysClamp(t *testing.T) {
 	m, sess := newTestModel(t)
+	now := time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 5 * time.Second, Duration: 30 * time.Second}
+	flush := func() {
+		now = now.Add(250 * time.Millisecond)
+		if m.tab().seek != nil {
+			sess.state = cast.State{PlayerState: "PLAYING", Position: m.tab().seek.target, Duration: 30 * time.Second, UpdatedAt: now.Add(time.Second)}
+		}
+		runCmdUpdate(t, m, m.advanceSeek(m.tab(), now))
+	}
 
 	runCmd(t, update(t, m, key("right")))
+	flush()
 	if !sess.has("Seek:15s") {
 		t.Fatalf("right did not seek to 15s: %v", sess.calls)
 	}
 
+	m.tab().state.Position = 15 * time.Second
 	runCmd(t, update(t, m, key("right"))) // 25s
+	flush()
+	m.tab().state.Position = 25 * time.Second
 	runCmd(t, update(t, m, key("right"))) // clamps to 30s
+	flush()
 	if !sess.has("Seek:30s") {
 		t.Fatalf("right did not clamp to duration: %v", sess.calls)
 	}
 
 	m.tab().state.Position = 5 * time.Second
 	runCmd(t, update(t, m, key("left")))
+	flush()
 	if !sess.has("Seek:0s") {
 		t.Fatalf("left did not clamp at 0: %v", sess.calls)
 	}
 
 	m.tab().state.Position = 10 * time.Second
 	runCmd(t, update(t, m, key("]")))
+	flush()
 	if !sess.has("Seek:30s") {
 		t.Fatalf("] did not clamp to duration: %v", sess.calls)
 	}

@@ -54,6 +54,7 @@ type Session struct {
 	ownDuration    time.Duration
 	hasOwnDuration bool
 	ownPlugin      string
+	legacyPlayback bool
 	ownGrace       int // polls left where stale receiver state is tolerated after Load
 	endCount       int // consecutive polls at the natural end (position >= duration)
 	endLatched     bool
@@ -70,9 +71,11 @@ func (s *Session) Protocol() string { return "roku-ecp" }
 // Capabilities reports Roku's implemented media operations independently of
 // its autonomous ECP remote-control adapter.
 func (s *Session) Capabilities() streaming.Capabilities {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return streaming.Capabilities{
 		LoadLocal: true, LoadURL: true, Play: true, Pause: true,
-		Stop: true, Seek: true, Status: true, PushStatus: true,
+		Stop: true, Seek: !s.legacyPlayback, Status: true, PushStatus: true,
 		AutoAdvance: true,
 	}
 }
@@ -107,7 +110,7 @@ func NewSessionClient(ctx context.Context, c *Client) (*Session, error) {
 	if mp, err := c.GetMediaPlayer(ctx); err == nil {
 		s.lastAt = time.Now()
 		s.duration = mp.Duration
-		s.state = cast.State{Position: mp.Position, Duration: mp.Duration}
+		s.state = cast.State{Position: mp.Position, Duration: mp.Duration, PositionUnknown: !mp.PositionKnown}
 		switch {
 		case mp.Error:
 			s.state.PlayerState = "IDLE"
@@ -323,11 +326,11 @@ func (s *Session) pollOnce() {
 	prevActive := s.active
 	prevState := s.state.PlayerState
 	pos := s.state.Position
-	if prevState == "PLAYING" && !s.lastAt.IsZero() {
-		pos += now.Sub(s.lastAt)
+	if prevState == "PLAYING" && !s.lastAt.IsZero() && !s.state.PositionUnknown {
+		pos += min(7*time.Second, max(0, now.Sub(s.lastAt)))
 	}
 	// Media Assistant reports the real position and duration in ms.
-	if mp.Position > 0 {
+	if mp.PositionKnown {
 		pos = mp.Position
 	}
 	if s.ownLoaded && s.hasOwnDuration {
@@ -466,7 +469,7 @@ func (s *Session) pollOnce() {
 			if endDur > 0 && endDur/2 < margin {
 				margin = endDur / 2
 			}
-			backward := endDur > 0 && mp.Position+margin < endDur
+			backward := mp.PositionKnown && endDur > 0 && mp.Position+margin < endDur
 			if !backward {
 				s.active = false
 				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur}
@@ -516,7 +519,7 @@ func (s *Session) pollOnce() {
 
 		s.active = true
 		s.observedPlay = true
-		s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration}
+		s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration, UpdatedAt: now, PositionUnknown: !mp.PositionKnown}
 		st := s.state
 		s.mu.Unlock()
 		s.emit(cast.Event{Type: cast.EventStatus, State: st})
@@ -540,9 +543,14 @@ func (s *Session) refreshState(ctx context.Context) {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if mp.Position > 0 {
+	if !isActiveECPState(mp.State) || mp.Error {
+		return
+	}
+	s.state.PositionUnknown = !mp.PositionKnown
+	if mp.PositionKnown {
 		s.state.Position = mp.Position
 	}
+	s.lastAt = time.Now()
 	// The receiver's duration must not overwrite our probe duration while we
 	// own the playback (a residual external movie's duration may still be
 	// reported right after Load or after a seek).
@@ -569,9 +577,7 @@ func (s *Session) Snapshot(now time.Time) cast.State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	st := s.state
-	if st.PlayerState == "PLAYING" && !s.lastAt.IsZero() {
-		st.Position += now.Sub(s.lastAt)
-	}
+
 	if s.endLatched {
 		// The latched FINISHED state keeps the recorded end duration; a later
 		// poll's mp.Duration must not corrupt it.
@@ -595,7 +601,7 @@ func (s *Session) Snapshot(now time.Time) cast.State {
 		st.Position = 0
 	}
 	st.UpdatedAt = s.lastAt
-	return st
+	return st.ProgressAt(now)
 }
 
 // Status returns the snapshot, or an error when the Roku stopped answering.
@@ -640,6 +646,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	}
 
 	ownPlugin := ""
+	legacyPlayback := false
 	switch {
 	case HasApp(apps, MediaAssistantAppID):
 		ownPlugin = MediaAssistantAppID
@@ -654,6 +661,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 			}
 		}
 	case s.hasPlayOnRoku:
+		legacyPlayback = true
 		legacy := url.Values{}
 		legacy.Set("t", q.Get("t"))
 		legacy.Set("u", m.URL)
@@ -678,6 +686,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	// external movie's) is discarded; SetDuration repopulates it from ffprobe.
 	s.ownLoaded = true
 	s.ownPlugin = ownPlugin
+	s.legacyPlayback = legacyPlayback
 	s.ownDuration = 0
 	s.hasOwnDuration = false
 	s.ownGrace = 2
@@ -784,8 +793,8 @@ func (s *Session) isActive() bool {
 	return s.active
 }
 
-// Seek approximates an absolute position with Left/Right keypresses (10s per
-// press, never Fwd/Rev which are scan). The target is clamped to
+// Seek uses Media Assistant Fwd/Rev (approximately ten seconds per press).
+// Limit each gesture to six keys. The target is clamped to
 // [0, duration-5s] when the duration is known.
 func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 	if pos < 0 {
@@ -805,6 +814,10 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 			pos = maxPos
 		}
 	}
+	if s.legacyPlayback || s.seeking || s.state.PositionUnknown || (!s.lastAt.IsZero() && time.Since(s.lastAt) > 7*time.Second) {
+		s.mu.Unlock()
+		return errors.New("Roku: posición o búsqueda no disponible")
+	}
 	cur := s.state.Position
 	if s.state.PlayerState == "PLAYING" && !s.lastAt.IsZero() {
 		cur += time.Since(s.lastAt)
@@ -818,8 +831,8 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 
 	delta := pos - cur
 	steps := int(math.Round(math.Abs(delta.Seconds()) / 10))
-	if steps == 0 && delta != 0 {
-		steps = 1 // a non-zero jump always gets one keypress
+	if steps > 6 {
+		return errors.New("Roku: máximo 60 s por ajuste")
 	}
 	if steps == 0 {
 		return nil
@@ -833,6 +846,7 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 
 	s.mu.Lock()
 	s.seeking = true
+	s.endCount = 0
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
@@ -846,16 +860,12 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 		}
 	}
 	// Fwd/Rev pause the video: resume only if it was playing before.
-	if prevState == "PLAYING" || prevState == "BUFFERING" {
+	if prevState == "PLAYING" {
 		if err := s.client.Keypress(ctx, "Play"); err != nil {
 			return err
 		}
 	}
 	s.refreshState(ctx)
-	s.mu.Lock()
-	s.state.Position = pos
-	s.lastAt = time.Now()
-	s.mu.Unlock()
 	return nil
 }
 

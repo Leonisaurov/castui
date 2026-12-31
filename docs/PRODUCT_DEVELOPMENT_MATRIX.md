@@ -4,6 +4,23 @@ This matrix is the current status view; `plan-maestro.md` remains a historical
 roadmap. “Implemented” describes source, not a build, install, runtime, protocol
 or hardware qualification.
 
+## Phase XXVII — playback clock and seek
+
+Implemented and locally verified against synthetic Roku ECP, Cast, DLNA and
+Bubble Tea fixtures. The TUI keeps receiver position authoritative, marks
+unknown/stale samples, caps extrapolation to seven seconds in PLAYING only,
+coalesces seek intent and waits for receiver confirmation. Roku Media
+Assistant is approximate at 10-second steps, capped at 60 seconds per gesture;
+legacy PlayOnRoku is seek-incapable. Fine/coarse shortcuts are configurable
+in Settings and `ctrl+g` takes time or percent. Local Go test/build/vet PASS;
+exact-SHA hosted CI, Termux Runtime and distribution results are recorded on
+the [coordination board](https://chatgpt.com/space/page_e8fd1a546150819199f4de5dca96dcfd).
+Physical Roku and real terminal PTY capture NOT TESTED.
+
+Next increment: configurable automatic queue advance ON by default, one time
+per confirmed natural FINISHED for owned media, preserving repeat/end-of-queue
+and excluding stop/error/external/replaced playback.
+
 ## Phase XXVI — independent remote lifecycle
 
 Cloud fixtures passed for cancellation, timeout, explicit retry, pairing

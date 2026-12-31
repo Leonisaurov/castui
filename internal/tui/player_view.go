@@ -6,6 +6,8 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
+	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/device"
 )
 
 // ---------------------------------------------------------------------------
@@ -55,13 +57,24 @@ func (g *mainSeekGeom) percentAt(x int) (int, bool) {
 	return pct, true
 }
 
-// handleMainSeekMouse seeks when a press lands on the drawn main bar.
+// handleMainSeekMouse previews while dragging and sends once on release.
 func (m *Model) handleMainSeekMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
-		return m, nil
-	}
 	tb := m.tab()
 	if tb == nil || m.mainSeek == nil {
+		return m, nil
+	}
+	if tb.seek != nil && tb.seek.drag != nil {
+		g := *tb.seek.drag
+		if msg.Action == tea.MouseActionMotion {
+			m.dragSeek(tb, g, msg.X, false)
+			return m, nil
+		}
+		if msg.Action == tea.MouseActionRelease {
+			m.dragSeek(tb, g, msg.X, true)
+			return m, nil
+		}
+	}
+	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
 		return m, nil
 	}
 	if !capabilitiesFor(tb).Seek {
@@ -70,11 +83,9 @@ func (m *Model) handleMainSeekMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	if msg.Y != m.mainSeek.lineY {
 		return m, nil
 	}
-	pct, ok := m.mainSeek.percentAt(msg.X)
-	if !ok {
-		return m, nil
-	}
-	return m, m.seekToPercent(tb, pct)
+	g := *m.mainSeek
+	m.dragSeek(tb, g, msg.X, false)
+	return m, nil
 }
 
 // coverTile renders the artwork fallback: a block of cells tinted by kind
@@ -211,6 +222,9 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 		times += "  ·  -" + formatDuration(rem)
 	}
 	tc = append(tc, mutedStyle.Render(times))
+	if detail := tb.progressLabel(); detail != "" {
+		tc = append(tc, mutedStyle.Render(detail))
+	}
 
 	barW := innerW - tileW
 	if barW < 8 {
@@ -224,8 +238,24 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	if barW < 6 {
 		barW = 6
 	}
-	bar := m.progressBar(pos, dur, barW)
+	barPos := pos
+	if tb.seek != nil {
+		barPos = tb.seek.target
+	}
+	bar := m.progressBar(barPos, dur, barW)
 	tc = append(tc, bar)
+	if capabilitiesFor(tb).Seek {
+		fine := fmt.Sprintf("%s/%s ±1s", m.effectiveKey(config.KeySeekFineBack), m.effectiveKey(config.KeySeekFineAhead))
+		if tb.dev.Kind == device.KindRoku {
+			fine = fmt.Sprintf("%s/%s <10s no soportado", m.effectiveKey(config.KeySeekFineBack), m.effectiveKey(config.KeySeekFineAhead))
+		}
+		keys := fmt.Sprintf("%s/%s ±10s · %s · [/] ±60s · ctrl+g hora/%% · click/arrastra",
+			m.effectiveKey(config.KeySeekBack), m.effectiveKey(config.KeySeekForward), fine)
+		if tb.dev.Kind == device.KindRoku {
+			keys += " · Roku aprox. 10s, máx. 60s"
+		}
+		tc = append(tc, mutedStyle.Render(m.truncate(keys, max(8, innerW-tileW))))
+	}
 
 	// Transport line: glyph buttons with key hints + volume meter.
 	// The volume joins the same line only when it fits whole; truncating

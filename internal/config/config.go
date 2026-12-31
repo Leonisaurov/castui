@@ -167,6 +167,10 @@ const (
 	KeyHelp          = "help"                // default "?"
 	KeyQuit          = "quit"                // default "q"
 	KeyAlignment     = "alignment"           // default "o" (legacy overlay)
+	KeySeekBack      = "seek_back"           // default "left"
+	KeySeekForward   = "seek_forward"        // default "right"
+	KeySeekFineBack  = "seek_fine_back"      // default "shift+left"
+	KeySeekFineAhead = "seek_fine_forward"   // default "shift+right"
 )
 
 // Defaults maps every action to its current built-in key. The table is the
@@ -193,6 +197,10 @@ func DefaultKeybindings() map[string]string {
 		KeyHelp:          "?",
 		KeyQuit:          "q",
 		KeyAlignment:     "o",
+		KeySeekBack:      "left",
+		KeySeekForward:   "right",
+		KeySeekFineBack:  "shift+left",
+		KeySeekFineAhead: "shift+right",
 	}
 }
 

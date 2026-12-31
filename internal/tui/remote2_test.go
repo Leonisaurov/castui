@@ -129,6 +129,7 @@ func TestRemoteMouseClickAndSeek(t *testing.T) {
 	m, sess := newTestModel(t)
 	rs := &fakeRemoteSession{}
 	attachRemoteSvc(t, m, rs, "TESTSERIAL0001")
+	m.tab().session = &ownershipTestSession{fakeSession: sess, owned: true}
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 0, Duration: 100 * time.Second}
 	update(t, m, key("k"))
 	_ = m.View()
@@ -156,6 +157,7 @@ func TestRemoteMouseClickAndSeek(t *testing.T) {
 	sess.calls = nil
 	midX := l.seek.barX0 + (l.seek.barW-1)/2
 	runCmd(t, update(t, m, tea.MouseMsg{X: l.originX + 2 + midX, Y: l.originY + 1 + l.seek.bodyY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	flushPendingSeek(t, m)
 	// duration 100s, barW>=16 => ~48-52s acceptable, inside bar.
 	ok := false
 	for _, c := range sess.calls {

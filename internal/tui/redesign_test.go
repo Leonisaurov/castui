@@ -405,6 +405,7 @@ func TestMainSeekMouseMapsToPercent(t *testing.T) {
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 0, Duration: 100 * time.Second}
 	m.tab().mediaTitle = "movie.mp4"
 	m.tab().mediaURL = "http://x/media.mp4?t=1"
+	m.tab().session = &ownershipTestSession{fakeSession: sess, owned: true}
 	_ = m.View()
 	g := m.mainSeek
 	if g == nil {
@@ -412,6 +413,8 @@ func TestMainSeekMouseMapsToPercent(t *testing.T) {
 	}
 	midX := g.barX0 + (g.barX1-g.barX0)/2
 	runCmd(t, update(t, m, tea.MouseMsg{X: midX, Y: g.lineY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tea.MouseMsg{X: midX, Y: g.lineY, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	runCmdUpdate(t, m, m.advanceSeek(m.tab(), time.Now().Add(time.Second)))
 	found := false
 	for _, c := range sess.calls {
 		if strings.HasPrefix(c, "Seek:") {
@@ -432,6 +435,8 @@ func TestMainSeekMouseMapsToPercent(t *testing.T) {
 	// endpoints
 	sess.calls = nil
 	runCmd(t, update(t, m, tea.MouseMsg{X: g.barX0, Y: g.lineY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tea.MouseMsg{X: g.barX0, Y: g.lineY, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	runCmdUpdate(t, m, m.advanceSeek(m.tab(), time.Now().Add(time.Second)))
 	if !sess.has("Seek:0s") {
 		t.Fatalf("bar start should seek 0: %v", sess.calls)
 	}
@@ -623,6 +628,7 @@ func TestMainSeekClicksRenderedBar(t *testing.T) {
 					tb.state = cast.State{PlayerState: "PLAYING", Position: 42 * time.Second, Duration: 100 * time.Second}
 					tb.mediaTitle = "movie.mp4"
 					tb.mediaURL = "http://x/movie.mp4?t=1"
+					tb.session = &ownershipTestSession{fakeSession: sess, owned: true}
 					if sub {
 						tb.filePath = "$HOME/Videos/movie.mp4"
 					}
@@ -637,7 +643,14 @@ func TestMainSeekClicksRenderedBar(t *testing.T) {
 							ascii, sub, m.mainSeek.lineY, m.mainSeek.barX0, m.mainSeek.barX1, row, x0, x1, frame)
 					}
 					click := func(x, y int) {
+						now := time.Now().Add(time.Second)
+						m.now = func() time.Time { return now }
 						runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+						runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+						if m.tab().seek != nil {
+							sess.state = cast.State{PlayerState: "PLAYING", Position: m.tab().seek.target, Duration: 100 * time.Second, UpdatedAt: now.Add(time.Second)}
+						}
+						runCmdUpdate(t, m, m.advanceSeek(m.tab(), now.Add(250*time.Millisecond)))
 					}
 					// first cell -> 0%, last cell -> 100%
 					sess.calls = nil
@@ -862,6 +875,7 @@ func TestAlignedMainSeekClick(t *testing.T) {
 	tb.state = cast.State{PlayerState: "PLAYING", Position: 42 * time.Second, Duration: 100 * time.Second}
 	tb.mediaTitle = "movie.mp4"
 	tb.mediaURL = "http://x/movie.mp4?t=1"
+	tb.session = &ownershipTestSession{fakeSession: sess, owned: true}
 	tb.filePath = "$HOME/Videos/movie.mp4"
 	frame := stripANSI(m.View())
 	row, x0, x1 := findRenderedProgressBar(t, frame, m.glyphs())
@@ -874,11 +888,15 @@ func TestAlignedMainSeekClick(t *testing.T) {
 	}
 	sess.calls = nil
 	runCmd(t, update(t, m, tea.MouseMsg{X: x0, Y: row, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tea.MouseMsg{X: x0, Y: row, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	flushPendingSeek(t, m)
 	if !sess.has("Seek:0s") {
 		t.Fatalf("click on aligned first cell: calls=%v", sess.calls)
 	}
 	sess.calls = nil
 	runCmd(t, update(t, m, tea.MouseMsg{X: x1, Y: row, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tea.MouseMsg{X: x1, Y: row, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	flushPendingSeek(t, m)
 	if !sess.has("Seek:1m40s") {
 		t.Fatalf("click on aligned last cell: calls=%v", sess.calls)
 	}

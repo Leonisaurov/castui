@@ -81,8 +81,8 @@ func TestSnapshotExtrapolatesWhilePlaying(t *testing.T) {
 	}
 	// Clamped at duration.
 	far := s.Snapshot(now.Add(10 * time.Minute))
-	if far.Position != 60*time.Second {
-		t.Fatalf("Position = %v, want clamp at 60s", far.Position)
+	if !far.Stale || far.Position != 12*time.Second {
+		t.Fatalf("unbounded extrapolation: %+v", far)
 	}
 }
 

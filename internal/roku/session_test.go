@@ -301,8 +301,8 @@ func TestSeekClampsToDuration(t *testing.T) {
 	if got := countKey(t, posts, "Fwd"); got != 6 {
 		t.Fatalf("Fwd presses = %d, want 6 for the 60s clamp (%v)", got, posts)
 	}
-	if st := s.Snapshot(time.Now()); st.Position < 60*time.Second || st.Position > 61*time.Second {
-		t.Fatalf("position = %v, want ~60s", st.Position)
+	if st := s.Snapshot(time.Now()); st.Position >= time.Second {
+		t.Fatalf("unconfirmed target reported: %v", st.Position)
 	}
 }
 
@@ -469,8 +469,8 @@ func TestSnapshotExtrapolatesAndClamps(t *testing.T) {
 	if st.Position < 6*time.Second || st.Position > 8*time.Second {
 		t.Fatalf("position = %v, want ~7s", st.Position)
 	}
-	if st := s.Snapshot(now.Add(10 * time.Minute)); st.Position != 60*time.Second {
-		t.Fatalf("position = %v, want clamp at 60s", st.Position)
+	if st := s.Snapshot(now.Add(10 * time.Minute)); !st.Stale || st.Position != 12*time.Second {
+		t.Fatalf("unbounded extrapolation: %+v", st)
 	}
 }
 
@@ -1364,5 +1364,32 @@ func TestRelativeVolumeOnly(t *testing.T) {
 	posts := f.postList()
 	if countKey(t, posts, "VolumeUp") != 1 || countKey(t, posts, "VolumeDown") != 1 || countKey(t, posts, "VolumeMute") != 2 {
 		t.Fatalf("posts = %v", posts)
+	}
+}
+
+func TestReceiverPositionOverridesSeekIntent(t *testing.T) {
+	f := newFakeECP()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://example.invalid/fixture.mp4", MIME: "video/mp4"}); err != nil {
+		t.Fatal(err)
+	}
+	f.setMedia(fixtureMediaPlayer("pause", false, 11*time.Second, time.Minute))
+	s.pollOnce()
+	if err := s.Seek(context.Background(), 31*time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Snapshot(time.Now()).Position; got != 11*time.Second {
+		t.Fatalf("receiver reported 11s, got %s", got)
+	}
+}
+func TestReceiverReportsZeroAfterRewind(t *testing.T) {
+	f := newFakeECP()
+	s := bareSession(t, fakeClient(t, f))
+	f.setMedia(fixtureMediaPlayer("pause", false, 11*time.Second, time.Minute))
+	s.pollOnce()
+	f.setMedia(`<player state="pause"><position>0 ms</position></player>`)
+	s.pollOnce()
+	if got := s.Snapshot(time.Now()).Position; got != 0 {
+		t.Fatalf("reported zero became %s", got)
 	}
 }

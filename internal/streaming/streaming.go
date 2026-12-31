@@ -32,15 +32,16 @@ type Media struct {
 
 // State is the normalized playback snapshot shared by all transports.
 type State struct {
-	PlayerState    string
-	IdleReason     string
-	ErrorMessage   string
-	MediaTitle     string
-	Position       time.Duration
-	Duration       time.Duration
-	MediaSessionID int
-	ErrorCode      int
-	UpdatedAt      time.Time
+	PositionUnknown, Stale bool
+	PlayerState            string
+	IdleReason             string
+	ErrorMessage           string
+	MediaTitle             string
+	Position               time.Duration
+	Duration               time.Duration
+	MediaSessionID         int
+	ErrorCode              int
+	UpdatedAt              time.Time
 }
 
 // EventType classifies asynchronous playback notifications.
@@ -228,4 +229,20 @@ func (s *Service) Open(ctx context.Context, target Target) (Session, Endpoint, e
 		return session, endpoint, nil
 	}
 	return nil, Endpoint{}, fmt.Errorf("device %q has no registered media-playback endpoint", target.ID)
+}
+
+// ProgressAt projects one receiver sample for display. Never feed the
+// projection back into the sample, history confirmation or end detection.
+func (s State) ProgressAt(now time.Time) State {
+	if s.PlayerState == "PLAYING" && !s.UpdatedAt.IsZero() && !s.PositionUnknown {
+		age := max(time.Duration(0), now.Sub(s.UpdatedAt))
+		const horizon = 7 * time.Second
+		s.Stale = age > horizon
+		s.Position += min(age, horizon)
+	}
+	s.Position = max(0, s.Position)
+	if s.Duration > 0 {
+		s.Position = min(s.Duration, s.Position)
+	}
+	return s
 }

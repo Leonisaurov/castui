@@ -1,4 +1,4 @@
-# Owner priorities after Phase XXVI
+# Owner priorities after Phase XXVII
 
 This sequence supersedes earlier scheduling in PROGRESS, the matrix and
 the historical master plan. Keep each checkpoint separate on
@@ -8,15 +8,18 @@ board. Use isolated fixtures, injected clocks and synthetic terminal input.
 No discovery on a real LAN, physical receiver, Cast AVD, owner installation,
 merge or release. Leave physical qualification explicitly NOT TESTED.
 
-1. **Playback clock and seek.** Reproduce the frozen progress and lost
-   repeated presses against Cast, DLNA and Roku fixtures. Track authoritative
+1. **Playback clock and seek.** Roku seek/progress is implemented in Phase
+   XXVII with fixtures; continue with natural queue completion and exact
+   `FINISHED` ownership across Cast, DLNA and Roku as part of item 2. Track authoritative
    samples per device and media session, reject stale observations, bound
    monotonic interpolation to PLAYING and freeze PAUSED/BUFFERING/IDLE.
-   Show unknown or stale progress honestly. Provide fine/coarse configurable
-   keys, direct percentage and timestamp input, pointer click and drag
-   preview. Debounce bursts, commit once on release, preserve the latest
-   intention and reconcile pending, failure and confirmation against actual
-   backend status. Exercise unsupported transports and source changes.
+   Show unknown or stale progress honestly. Fine/coarse seek shortcuts are
+   editable in Settings; `ctrl+g` accepts a percentage or timestamp. Pointer
+   press and drag preview, then release queues one debounced command. Preserve
+   the latest intention and reconcile pending, failure and confirmation
+   against actual backend status. Exercise unsupported transports and source
+   changes. Keep terminal capture evidence explicit: fixture TUI assertions do
+   not qualify an owner terminal or physical receiver.
 2. **Queue.** Default automatic advance ON including legacy configurations.
    Persist a discoverable Settings toggle atomically. Keep manual n when off.
    Exactly one advance on confirmed owned natural completion. Exercise repeat,
@@ -59,3 +62,12 @@ official ECP contract, distinguish missing samples from reported zero,
 and trace temporary pause, ownership loss and duplicate finish handling.
 DLNA queue progression is a separate sender-side decision based on strong
 evidence that the owned URI ended naturally.
+
+Phase XXVII seek evidence: ECP's `/query/media-player` millisecond position
+is authoritative when present, including zero. Media Assistant Fwd/Rev fixture
+behavior is approximately ten seconds per key; ECP does not document an
+absolute-seek command. The TUI sends a single debounced latest intent, caps a
+gesture at 60 seconds, requires session ownership and reports pending/error or
+stale/unknown state. Legacy PlayOnRoku is marked seek-incapable. The real Roku,
+actual installed receiver app, real seek precision, and physical terminal are
+NOT TESTED. See `docs/PROGRESS.md` for the exact local and hosted evidence.

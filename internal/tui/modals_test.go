@@ -251,9 +251,11 @@ func TestProbeInfoDrivesCardAndDurationFallback(t *testing.T) {
 	if m.duration(m.tab()) != 66*time.Second {
 		t.Fatalf("duration fallback = %v", m.duration(m.tab()))
 	}
+	m.tab().session = &ownershipTestSession{fakeSession: sess, owned: true}
 
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 60 * time.Second}
 	runCmd(t, update(t, m, key("right")))
+	flushPendingSeek(t, m)
 	if !sess.has("Seek:1m6s") {
 		t.Fatalf("seek did not clamp to the probe duration: %v", sess.calls)
 	}

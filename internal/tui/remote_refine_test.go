@@ -63,6 +63,7 @@ func TestInlineMouseClickAndSeek(t *testing.T) {
 	m, sess := newTestModel(t)
 	rs := &fakeRemoteSession{}
 	attachRemoteSvc(t, m, rs, "TESTSERIAL0001")
+	m.tab().session = &ownershipTestSession{fakeSession: sess, owned: true}
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 0, Duration: 100 * time.Second}
 	runCmd(t, update(t, m, key("g"))) // inline only, remoteOpen stays false
 	if m.remoteOpen || !m.showRemoteInline {
@@ -89,19 +90,21 @@ func TestInlineMouseClickAndSeek(t *testing.T) {
 	// seek endpoints + outside (streaming-side, unchanged)
 	sess.calls = nil
 	runCmd(t, update(t, m, clickAt(l, l.seek.barX0, l.seek.bodyY)))
+	flushPendingSeek(t, m)
 	if !sess.has("Seek:0s") {
 		t.Fatalf("seek start should be 0s: %v", sess.calls)
 	}
 	sess.calls = nil
 	runCmd(t, update(t, m, clickAt(l, l.seek.barX1, l.seek.bodyY)))
+	flushPendingSeek(t, m)
 	found100 := false
 	for _, c := range sess.calls {
 		if strings.HasPrefix(c, "Seek:1m40s") || strings.HasPrefix(c, "Seek:100s") {
 			found100 = true
 		}
 	}
-	if !found100 {
-		t.Fatalf("seek end should be 100s: %v", sess.calls)
+	if found100 || !strings.Contains(m.notice, "máximo 60 s") {
+		t.Fatalf("Roku should refuse a >60s adjustment instead of flooding Fwd/Rev: calls=%v notice=%q", sess.calls, m.notice)
 	}
 	sess.calls = nil
 	// just left of the bar (on the left time string) and just past it: no seek

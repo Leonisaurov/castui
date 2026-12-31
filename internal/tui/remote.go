@@ -806,9 +806,9 @@ func (m *Model) seekToPercent(tb *tab, pct int) tea.Cmd {
 		return nil
 	}
 	pos := time.Duration(float64(dur) * float64(clamp(pct, 0, 100)) / 100)
-	tb.state.Position = pos
-	sess := tb.session
-	return m.opCmd(tb, "seek", func(ctx context.Context) error { return sess.Seek(ctx, pos) })
+	m.requestSeek(tb, pos)
+	m.flashSeek()
+	return nil
 }
 
 // --- keyboard ---------------------------------------------------------------
@@ -945,9 +945,7 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 			m.setNotice("sin sesión de streaming: buscar no disponible", noticeWarn)
 			return m, nil
 		}
-		return m, m.opCmd(tb, "seek", func(ctx context.Context) error {
-			return tb.session.Seek(ctx, clampPos(m.duration(tb), tb.state.Position+amt))
-		})
+		return m, m.seekCmd(tb, amt)
 	}
 	return m, nil
 }

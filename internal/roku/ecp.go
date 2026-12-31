@@ -82,15 +82,16 @@ type App struct {
 	Name string
 }
 
-// MediaPlayer is /query/media-player. Position and Duration are parsed from
-// the millisecond elements when present (0 when missing).
+// MediaPlayer is /query/media-player. PositionKnown distinguishes an explicit
+// zero millisecond report from an absent or malformed position element.
 type MediaPlayer struct {
-	State      string
-	Error      bool
-	PluginID   string
-	PluginName string
-	Position   time.Duration
-	Duration   time.Duration
+	PositionKnown bool
+	State         string
+	Error         bool
+	PluginID      string
+	PluginName    string
+	Position      time.Duration
+	Duration      time.Duration
 }
 
 // GetDeviceInfo reads /query/device-info.
@@ -330,29 +331,25 @@ func parseMediaPlayer(body []byte) (MediaPlayer, error) {
 	if err := xml.Unmarshal(sanitizeXML(body), &raw); err != nil {
 		return MediaPlayer{}, fmt.Errorf("ECP media-player XML: %w", err)
 	}
-	return MediaPlayer{
+	pos, known := millis(raw.Position)
+	return MediaPlayer{PositionKnown: known,
 		State:      Sanitize(strings.ToLower(strings.TrimSpace(raw.State))),
 		Error:      strings.EqualFold(strings.TrimSpace(raw.Error), "true"),
 		PluginID:   Sanitize(strings.TrimSpace(raw.Plugin.ID)),
 		PluginName: Sanitize(strings.TrimSpace(raw.Plugin.Name)),
-		Position:   parseMillis(raw.Position),
+		Position:   pos,
 		Duration:   parseMillis(raw.Duration),
 	}, nil
 }
 
 // parseMillis reads Roku's millisecond fields ("45009 ms" or "45009"). A
 // missing or malformed value is 0, never an error: the position is optional.
-func parseMillis(s string) time.Duration {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
+func parseMillis(s string) time.Duration { d, _ := millis(s); return d }
+
+func millis(s string) (time.Duration, bool) {
+	n, err := strconv.ParseInt(strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(s), "ms")), 10, 64)
+	if err != nil || n < 0 || n > int64((1<<63-1)/time.Millisecond) {
+		return 0, false
 	}
-	if i := strings.IndexByte(s, ' '); i >= 0 {
-		s = s[:i]
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n <= 0 {
-		return 0
-	}
-	return time.Duration(n) * time.Millisecond
+	return time.Duration(n) * time.Millisecond, true
 }

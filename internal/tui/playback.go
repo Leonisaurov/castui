@@ -46,6 +46,7 @@ func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.
 	if tb == nil {
 		return nil
 	}
+	tb.cancelSeek()
 	if tb.session == nil {
 		tb.autoplay = true
 		tb.advanceBlocked = false

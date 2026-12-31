@@ -56,6 +56,10 @@ var keybindingActions = []string{
 	config.KeyHelp,
 	config.KeyOpenSettings,
 	config.KeyAlignment,
+	config.KeySeekBack,
+	config.KeySeekForward,
+	config.KeySeekFineBack,
+	config.KeySeekFineAhead,
 }
 
 func keybindingLabel(action string) string {
@@ -74,6 +78,14 @@ func keybindingLabel(action string) string {
 		return "mando: avance rápido"
 	case config.KeyRemoteRewind:
 		return "mando: rebobinar"
+	case config.KeySeekBack:
+		return "retroceder 10 s"
+	case config.KeySeekForward:
+		return "avanzar 10 s"
+	case config.KeySeekFineBack:
+		return "retroceso fino 1 s"
+	case config.KeySeekFineAhead:
+		return "avance fino 1 s"
 	case config.KeyRemoteVolUp:
 		return "mando: volumen +"
 	case config.KeyRemoteVolDown:

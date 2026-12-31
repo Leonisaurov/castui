@@ -264,8 +264,8 @@ func (s *Session) onMediaMessage(_ string, payload json.RawMessage) {
 		// Sparse pushes (BUFFERING/PLAYING without the media object) must not
 		// erase what we already know: keep the media (duration, tracks) and
 		// the last position instead of regressing to 0 / --:--.
-		if s.last.Media == nil {
-			if s.haveStatus && s.last.CurrentTime == 0 && prev.CurrentTime > 0 {
+		if s.last.Media == nil && (s.last.MediaSessionID == 0 || s.last.MediaSessionID == s.mediaSessionID) {
+			if s.haveStatus && s.last.PlayerState == "BUFFERING" && s.last.CurrentTime == 0 && prev.CurrentTime > 0 {
 				s.last.CurrentTime = prev.CurrentTime
 			}
 			s.last.Media = prev.Media
@@ -319,16 +319,7 @@ func (s *Session) snapshotLocked(now time.Time) State {
 	} else {
 		st.Duration = s.duration
 	}
-	if st.PlayerState == "PLAYING" && !s.lastAt.IsZero() {
-		st.Position += now.Sub(s.lastAt)
-	}
-	if st.Position < 0 {
-		st.Position = 0
-	}
-	if st.Duration > 0 && st.Position > st.Duration {
-		st.Position = st.Duration
-	}
-	return st
+	return st.ProgressAt(now)
 }
 
 // Snapshot returns the current state without touching the network: the last

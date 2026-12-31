@@ -1,5 +1,47 @@
 # CastUI — Master Roadmap Progress Record
 
+## Phase XXVII — Roku progress and bounded seek (local PASS)
+
+The partial Roku seek work was recovered intact on the authorized feature
+branch at `9f9f98cf95251f77131fe97313e51f097852f591`; no adapter changes were
+discarded. This phase replaces optimistic UI position writes with authoritative
+receiver samples. Missing Roku time is distinct from reported zero. Progress
+uses monotonic extrapolation only while PLAYING, capped at seven seconds, and
+is marked stale after that. PAUSED/BUFFERING/IDLE do not interpolate.
+
+Roku Media Assistant Fwd/Rev is approximate at ten seconds per key. Every UI
+gesture is coalesced to its latest target and bounded to six steps (60 s),
+then reconciled with a fresh receiver status. No target is represented as
+confirmed position. Seek is rejected without current session ownership or
+when status/capability is unknown; legacy PlayOnRoku is seek-incapable. TUI
+supports pointer preview and release, timestamp/percentage entry (`ctrl+g`),
+and configurable fine/coarse keybindings in Settings; sub-10-second Roku
+input is explicitly unavailable instead of being advertised as precise.
+New playback, stop,
+disconnect, IDLE, or a media-session change cancels pending work. Cast and
+DLNA also stopped reporting an accepted seek request as a confirmed position.
+
+Cloud-local fixture evidence (Go 1.27.5, Linux amd64, TCR one job and 1 GiB
+reserve):
+- `bash /tmp/check test -p=1 ./... -count=1` PASS after all changes.
+- `bash /tmp/check build -p=1 ./...` PASS.
+- `bash /tmp/check vet -p=1 ./...` PASS.
+- Fake ECP/session fixtures cover Media Assistant 10-second Fwd/Rev,
+  authoritative 11-second position after a 31-second request, explicit zero
+  after rewind, missing position, temporary seek state and PlayOnRoku ownership.
+- Bubble Tea fixtures cover coalescing/latest-intent, receiver confirmation,
+  ownership refusal, backend failure, timestamp/percent validation, and
+  pointer preview/release. No physical Roku, LAN, AVD, Kitty/SIXEL terminal,
+  or owner workstation was used. Physical seek precision and a real terminal
+  PTY capture are NOT TESTED.
+
+Exact-SHA hosted CI, Termux Runtime and distribution results are linked in the
+[coordination board](https://chatgpt.com/space/page_e8fd1a546150819199f4de5dca96dcfd).
+Next product increment: default-on, configurable
+automatic queue advance, exactly once on confirmed natural completion of
+CastUI-owned playback, including conservative DLNA URI evidence. Do not repeat
+playlist, history, remote lifecycle, or stabilization work.
+
 ## Phase XXVI — independent remote lifecycle
 
 The first hosted checkpoint `5a0c814` failed CI. The expanded host TUI

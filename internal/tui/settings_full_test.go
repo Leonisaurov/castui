@@ -154,6 +154,22 @@ func TestFullSettingsRemoteShortcutBindingAndReservedKey(t *testing.T) {
 	}
 }
 
+func TestFullSettingsExposesSeekBindings(t *testing.T) {
+	_, _ = newTestModel(t)
+	for _, action := range []string{config.KeySeekBack, config.KeySeekForward, config.KeySeekFineBack, config.KeySeekFineAhead} {
+		found := false
+		for _, candidate := range keybindingActions {
+			if candidate == action {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("seek key action %q missing from Settings", action)
+		}
+	}
+}
+
 func TestFullSettingsDevicesRemovalPersists(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	journal := devicesvc.NewFileCredentialCleanupJournal(t.TempDir())
