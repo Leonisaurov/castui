@@ -1582,3 +1582,14 @@ bash /tmp/check build -p=1 ./... PASS
 TCR printed its environment warning that `/proc/<pid>/oom_score_adj` is
 read-only; its 1 GiB free-memory guard remained active. The exact hosted
 qualification below will be recorded after the F2 checkpoint is pushed.
+
+The first hosted race run on code SHA `47dcbd49a77f8fd0ab617676bdcd4edb1b789bbf`
+exposed a timing flaw in `TestRemoveCancelsPairSessionBeforeCredentialCleanup`:
+the cleanup callback sampled a channel the test goroutine closed only after the
+tracked wrapper returned. `pairingOperation.done` already followed the
+transport `PairSession.Finish` and close. The fixture now signals at the end of
+the blocking transport `Finish` method itself, which is the lifetime boundary
+that removal must await. This retains the ordering assertion and removes the
+extra scheduler-dependent wrapper gap. Local `go test -race` passed the case
+10/10 and the full `internal/devicesvc` race package. A fresh hosted run on the
+next checkpoint is required to qualify this correction.

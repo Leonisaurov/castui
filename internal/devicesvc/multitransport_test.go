@@ -348,6 +348,7 @@ func (p *mtPairSession) Close() error { p.closed = true; return nil }
 
 type blockingPairSession struct {
 	finishStarted chan struct{}
+	finishEnded   chan struct{}
 	release       chan struct{}
 	closed        chan struct{}
 	closeOnce     sync.Once
@@ -394,6 +395,7 @@ func (p *blockingInputPairer) PairWithInput(ctx context.Context, _ remote.PairRe
 }
 
 func (p *blockingPairSession) Finish(ctx context.Context, _ map[string]string) error {
+	defer close(p.finishEnded)
 	close(p.finishStarted)
 	select {
 	case <-ctx.Done():
@@ -459,6 +461,7 @@ func TestRemoveCancelsPairSessionBeforeCredentialCleanup(t *testing.T) {
 	svc := New(nil)
 	blocked := &blockingPairSession{
 		finishStarted: make(chan struct{}),
+		finishEnded:   make(chan struct{}),
 		release:       make(chan struct{}),
 		closed:        make(chan struct{}),
 	}
@@ -474,11 +477,10 @@ func TestRemoveCancelsPairSessionBeforeCredentialCleanup(t *testing.T) {
 	if _, err := svc.Register(dev); err != nil {
 		t.Fatal(err)
 	}
-	finishReturned := make(chan struct{})
 	cleanupDrained := make(chan bool, 1)
 	svc.SetCredentialCleanup(func(string) error {
 		select {
-		case <-finishReturned:
+		case <-blocked.finishEnded:
 			cleanupDrained <- true
 		default:
 			cleanupDrained <- false
@@ -491,7 +493,6 @@ func TestRemoveCancelsPairSessionBeforeCredentialCleanup(t *testing.T) {
 	}
 	go func() {
 		_ = pairSession.Finish(context.Background(), map[string]string{"code": "123456"})
-		close(finishReturned)
 	}()
 	select {
 	case <-blocked.finishStarted:
