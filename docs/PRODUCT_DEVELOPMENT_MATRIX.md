@@ -609,3 +609,15 @@ and physical Roku behavior remains NOT TESTED.
 
 Next evidence gate: owner-supplied physical receiver/app-version validation if
 available; do not infer ECP timing or same-item identity from fixtures.
+
+## Phase XLVIII — plausible Roku recovery
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Independent Fwd/Rev overshoots | ADDED — hosted pending | Exact Library archive SHA-256 `5c2142b6241e62105d4059b64cbb1ae8782adb535ff1ce253beea313cf4ffef1`; both counterexamples retained as loopback regression. |
+| Acknowledged batch overshoot | ADDED — hosted pending | Stop after the finite batch, retain the receiver sample, and send no correction or Play. |
+| Budget exhaustion | ADDED — hosted pending | Receiver mode and position remain observed; no false target success or recovery Play. |
+| Definite HTTP refusal | ADDED — hosted pending | 403 sends no recovery command and preserves the last confirmed position/state. |
+| Recovery uncertainty UX | ADDED — hosted pending | Known sample and truly unknown position get distinct F1 progress labels. |
+| Local Go suite | NOT RUN | TCR failed CPU-group admission after five attempts; no local compile retry. |
+| Physical Roku / LAN | NOT TESTED | No hardware or receiver network was contacted. Same-plugin/same-duration replacement remains unidentifiable through ECP. |

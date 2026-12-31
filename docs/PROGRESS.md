@@ -1935,3 +1935,38 @@ that redundant note, `GOMAXPROCS=1 GOMEMLIMIT=768MiB bash /tmp/check test ./... 
 passed across all packages. This slice has synthetic file and device fixtures;
 real terminal image protocol rendering and physical Roku behavior remain
 NOT TESTED.
+
+## Phase XLVIII — bound Roku recovery to plausible progress
+
+The independent overshoot archive was materialized from Library ID
+`libfile_85a0e93678688191a7baa12be46f620f`; verified SHA-256
+`5c2142b6241e62105d4059b64cbb1ae8782adb535ff1ce253beea313cf4ffef1`.
+Its two HTTP-loopback reproductions failed before this correction: Fwd from
+10s toward 40s observed 90s and Rev from 90s toward 60s observed 10s, yet each
+sent `Play`. The independent test is retained in
+`internal/tui/independent_seek_overshoot_test.go`.
+
+Recovery now requires a fresh sample from the still-owned generation, at least
+5s of movement toward the target, a displacement bounded by the number of
+possibly delivered ECP keys, and no overshoot beyond Roku's approximate 5s
+tolerance. The same predicate gates acknowledged batches and partial-ack
+recovery. An invalid sample cannot trigger another correction batch or
+automatic Play/Pause. Reaching the finite key budget without reaching the
+target returns an error and does not resume playback. A definite 4xx response
+is treated as refusal; 5xx and transport timeout remain ambiguous and require
+fresh status before any mode recovery.
+
+Fresh but implausible receiver position/state remains visible and is tagged
+`SeekRecoveryUncertain`; it is distinct from a genuinely unknown position.
+F1 progress text shows the TV sample plus `recuperación incierta`, or the
+unknown sample plus the same recovery marker. No ECP ownership identity is
+inferred from the position. Same-plugin/same-duration replacement remains
+unidentifiable. The added tests cover both archived overshoots, a normally
+acknowledged overshoot, budget exhaustion, 403 refusal, no-progress pause,
+valid partial acknowledgement/timeout recovery, and the F1 label distinction.
+
+Local Go qualification was not run: TCR failed admission after five attempts
+to acquire its CPU group (`no se pudo adquirir un grupo de CPUs`); per
+`AGENTS.md`, no retry was made. Formatting and `git diff --check` completed.
+Hosted qualification is pending. Physical Roku, LAN, and hardware accuracy
+remain NOT TESTED.

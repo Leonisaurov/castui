@@ -329,6 +329,12 @@ func (m *Model) progressLabel(tb *tab) string {
 		}
 		return fmt.Sprintf("%s %s · %s · %s", label, formatDuration(tb.seek.target), receiver, age)
 	}
+	if tb.state.SeekRecoveryUncertain {
+		if tb.state.PositionUnknown {
+			return "Posición desconocida · recuperación incierta · " + age
+		}
+		return "TV " + formatDuration(tb.state.Position) + " · recuperación incierta · " + age
+	}
 	if tb.state.PositionUnknown {
 		return "Posición desconocida · " + age
 	}

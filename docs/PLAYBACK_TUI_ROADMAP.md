@@ -613,3 +613,26 @@ Next evidence gate is an owner-supplied Roku/Media Assistant version and
 physical test only if an approved receiver is available. Same-plugin,
 same-duration external replacement remains unidentifiable in ECP and must
 stay fail-closed. Cloud tests cannot establish physical Fwd timing or accuracy.
+
+## Phase XLVIII — plausible progress and visible recovery uncertainty
+
+Fwd/Rev recovery now validates both displacement and distance-to-target. A
+fresh sample that jumps too far, moves away from the target, or overshoots it
+outside the approximate 5s tolerance cannot authorize automatic mode recovery
+or a follow-up batch. Budget exhaustion leaves the receiver mode as observed.
+HTTP 4xx is a definite refusal; HTTP 5xx and timeout are ambiguous until fresh
+owned status is read.
+
+The TUI retains a known receiver position/state while exposing a separate
+recovery-uncertainty marker. A genuinely unknown sample stays labeled unknown.
+Independent loopback tests preserve both archived forward/reverse counterexamples,
+acknowledged overshoot, budget exhaustion, definite refusal and valid partial
+recovery. See Phase XLVIII in `docs/PROGRESS.md` for exact reproducer identity
+and qualification status. Cloud device behavior remains synthetic; hardware is
+NOT TESTED.
+
+Next viable Cloud slice: continue terminal-facing playback evidence around
+the pending/confirmed/uncertain states using the production F1 fixture and
+deterministic PTY dimensions, without interpreting fixture output as Roku
+hardware accuracy. Any same-plugin/same-duration item identity claim remains
+blocked by the ECP protocol's missing item token.

@@ -42,16 +42,20 @@ type State struct {
 	PositionUnknown, Stale bool
 	ObservedPosition       time.Duration
 	PositionProjected      bool
-	LoadGeneration         uint64
-	PlayerState            string
-	IdleReason             string
-	ErrorMessage           string
-	MediaTitle             string
-	Position               time.Duration
-	Duration               time.Duration
-	MediaSessionID         int
-	ErrorCode              int
-	UpdatedAt              time.Time
+	// SeekRecoveryUncertain means the receiver sample is fresh and visible, but
+	// the last seek could not be reconciled safely with its requested target.
+	// It is distinct from PositionUnknown: the sample itself may be known.
+	SeekRecoveryUncertain bool
+	LoadGeneration        uint64
+	PlayerState           string
+	IdleReason            string
+	ErrorMessage          string
+	MediaTitle            string
+	Position              time.Duration
+	Duration              time.Duration
+	MediaSessionID        int
+	ErrorCode             int
+	UpdatedAt             time.Time
 }
 
 // EventType classifies asynchronous playback notifications.

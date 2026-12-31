@@ -386,6 +386,9 @@ func (s *Session) observeOwnedSeek(ctx context.Context, epoch, generation uint64
 
 func (s *Session) applyMediaObservationLocked(mp MediaPlayer, now time.Time) {
 	s.state.PositionUnknown = !mp.PositionKnown
+	// A newer receiver sample supersedes any uncertainty recorded by an older
+	// seek attempt. The UI can still retain a notice for the failed gesture.
+	s.state.SeekRecoveryUncertain = false
 	if mp.PositionKnown {
 		s.state.Position = mp.Position
 	}
@@ -826,7 +829,25 @@ func (s *Session) markSeekUnknown(epoch, generation uint64) {
 	}
 	s.state.PlayerState = "UNKNOWN"
 	s.state.PositionUnknown = true
+	s.state.SeekRecoveryUncertain = false
 	s.state.Stale = true
+	s.state.UpdatedAt = now
+	s.lastAt = now
+	st := s.state
+	s.mu.Unlock()
+	s.emit(cast.Event{Type: cast.EventStatus, State: st})
+}
+
+// markSeekRecoveryUncertain preserves the latest known receiver position and
+// state while flagging that the requested seek could not be safely reconciled.
+func (s *Session) markSeekRecoveryUncertain(epoch, generation uint64) {
+	now := time.Now()
+	s.mu.Lock()
+	if s.closed || !s.ownLoaded || s.loadEpoch != epoch || s.loadGeneration != generation {
+		s.mu.Unlock()
+		return
+	}
+	s.state.SeekRecoveryUncertain = true
 	s.state.UpdatedAt = now
 	s.lastAt = now
 	st := s.state
@@ -1246,7 +1267,8 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 		for i := 0; i < batch; i++ {
 			if err := s.sendSeekKey(seekCtx, key, epoch, generation); err != nil {
 				if seekCtx.Err() == nil {
-					if !s.reconcileSeekModeAfterProgress(seekCtx, epoch, generation, previousState, before, pos) {
+					attempted := i + 1
+					if !definiteSeekRefusal(err) && !s.reconcileSeekModeAfterProgress(seekCtx, epoch, generation, previousState, before, pos, time.Duration(attempted)*15*time.Second) {
 						s.markSeekUnknown(epoch, generation)
 					}
 				} else {
@@ -1275,21 +1297,19 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 			s.markSeekUnknown(epoch, generation)
 			return errors.New("Roku: no se pudo reobservar la posición de la sesión propia")
 		}
-		progress := current.Position - before
-		if remaining < 0 {
-			progress = -progress
-		}
-		if progress < 5*time.Second {
-			// A pause without confirmed movement may be a user pause or an
-			// unexpected receiver state. Do not auto-resume merely to hide it.
-			s.markSeekUnknown(epoch, generation)
-			return fmt.Errorf("Roku: búsqueda detenida; el receptor no confirmó progreso (%s)", progress)
+		if !seekProgressConfirmed(before, pos, current.Position, time.Duration(batch)*15*time.Second) {
+			// A changed but implausible position, movement away from the goal,
+			// or overshoot beyond tolerance is visible as the receiver reported
+			// it, but never authorizes another batch or mode recovery.
+			s.markSeekRecoveryUncertain(epoch, generation)
+			return fmt.Errorf("Roku: búsqueda incierta; el receptor no confirmó un paso plausible hacia el objetivo")
 		}
 	}
 	if absDuration(pos-current.Position) > 5*time.Second && used >= budget {
-		if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
-			s.markSeekUnknown(epoch, generation)
-		}
+		// Exhausting the finite budget does not prove the requested position
+		// was reached. Keep the observed receiver position and mode; do not
+		// send Play/Pause as a cosmetic recovery.
+		s.markSeekRecoveryUncertain(epoch, generation)
 		return errors.New("Roku: búsqueda detenida al alcanzar el presupuesto de pasos")
 	}
 	if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
@@ -1311,22 +1331,42 @@ func (s *Session) reconcileSeekMode(ctx context.Context, epoch, generation uint6
 	return s.reconcileSeekModeFromObservation(ctx, epoch, generation, desired, mp)
 }
 
-func (s *Session) reconcileSeekModeAfterProgress(ctx context.Context, epoch, generation uint64, desired string, from, target time.Duration) bool {
+func (s *Session) reconcileSeekModeAfterProgress(ctx context.Context, epoch, generation uint64, desired string, from, target, maxDisplacement time.Duration) bool {
 	mp, ok := s.observeOwnedSeek(ctx, epoch, generation)
-	if !ok || !mp.PositionKnown || !seekMovedToward(from, target, mp.Position) {
+	if !ok || !mp.PositionKnown {
 		return false
 	}
-	return s.reconcileSeekModeFromObservation(ctx, epoch, generation, desired, mp)
+	if !seekProgressConfirmed(from, target, mp.Position, maxDisplacement) {
+		s.markSeekRecoveryUncertain(epoch, generation)
+		return true
+	}
+	if !s.reconcileSeekModeFromObservation(ctx, epoch, generation, desired, mp) {
+		s.markSeekRecoveryUncertain(epoch, generation)
+	}
+	return true
 }
 
-func seekMovedToward(from, target, actual time.Duration) bool {
-	if target > from {
-		return actual-from >= 5*time.Second
+func seekProgressConfirmed(from, target, actual, maxDisplacement time.Duration) bool {
+	displacement := absDuration(actual - from)
+	if displacement < 5*time.Second || maxDisplacement <= 0 || displacement > maxDisplacement {
+		return false
 	}
-	if target < from {
-		return from-actual >= 5*time.Second
+	beforeDistance := absDuration(target - from)
+	afterDistance := absDuration(target - actual)
+	if beforeDistance-afterDistance < 5*time.Second {
+		return false
 	}
-	return false
+	// Accept only coarse step rounding at the target. Passing it by more than
+	// Roku's approximate tolerance is an overshoot, not a successful seek.
+	if (target > from && actual > target || target < from && actual < target) && afterDistance > 5*time.Second {
+		return false
+	}
+	return true
+}
+
+func definiteSeekRefusal(err error) bool {
+	var status ecpPostStatus
+	return errors.As(err, &status) && status.status >= 400 && status.status < 500
 }
 
 func (s *Session) reconcileSeekModeFromObservation(ctx context.Context, epoch, generation uint64, desired string, mp MediaPlayer) bool {

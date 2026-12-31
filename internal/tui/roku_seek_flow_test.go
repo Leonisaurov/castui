@@ -20,16 +20,23 @@ import (
 // finite ECP keypress requests, and each one changes the receiver position by
 // the app's documented approximate ten-second step.
 type seekECPFixture struct {
-	mu            sync.Mutex
-	state         string
-	position      time.Duration
-	duration      time.Duration
-	posts         []string
-	delayFwd      time.Duration
-	delayFwdLeft  int
-	noProgressFwd bool
-	failFwdLeft   int
-	statusQueries int
+	mu                sync.Mutex
+	state             string
+	position          time.Duration
+	duration          time.Duration
+	posts             []string
+	delayFwd          time.Duration
+	delayFwdLeft      int
+	noProgressFwd     bool
+	failFwdLeft       int
+	failSeekKey       string
+	failSeekStatus    int
+	seekStep          time.Duration
+	postOverrideKey   string
+	postOverrideAt    int
+	postOverridePos   time.Duration
+	postOverrideState string
+	statusQueries     int
 }
 
 func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -50,11 +57,21 @@ func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		key := strings.TrimPrefix(r.URL.Path, "/keypress/")
 		f.mu.Lock()
 		f.posts = append(f.posts, key)
+		if f.failSeekKey != "" && strings.EqualFold(key, f.failSeekKey) && f.failSeekStatus >= 400 && f.failSeekStatus < 500 {
+			status := f.failSeekStatus
+			f.mu.Unlock()
+			w.WriteHeader(status)
+			return
+		}
 		fail := false
 		delay := time.Duration(0)
+		step := f.seekStep
+		if step <= 0 {
+			step = 10 * time.Second
+		}
 		if strings.EqualFold(key, "Fwd") {
 			if !f.noProgressFwd {
-				f.position = min(f.duration, f.position+10*time.Second)
+				f.position = min(f.duration, f.position+step)
 			}
 			f.state = "pause" // Media Assistant pauses during its trickplay step.
 			if f.delayFwdLeft > 0 {
@@ -67,7 +84,7 @@ func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if strings.EqualFold(key, "Rev") {
-			f.position -= 10 * time.Second
+			f.position -= step
 			if f.position < 0 {
 				f.position = 0
 			}
@@ -75,6 +92,15 @@ func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if f.delayFwdLeft > 0 {
 				delay = f.delayFwd
 				f.delayFwdLeft--
+			}
+		}
+		if strings.EqualFold(key, f.failSeekKey) && f.failSeekKey != "" {
+			fail = true
+		}
+		if strings.EqualFold(key, f.postOverrideKey) && f.postOverrideAt > 0 && len(f.posts) == f.postOverrideAt {
+			f.position = f.postOverridePos
+			if f.postOverrideState != "" {
+				f.state = f.postOverrideState
 			}
 		}
 		if strings.EqualFold(key, "Play") {
@@ -85,7 +111,11 @@ func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			time.Sleep(delay)
 		}
 		if fail {
-			w.WriteHeader(http.StatusBadGateway)
+			status := f.failSeekStatus
+			if status < 500 || status > 599 {
+				status = http.StatusBadGateway
+			}
+			w.WriteHeader(status)
 		} else {
 			w.WriteHeader(http.StatusOK)
 		}
@@ -332,8 +362,8 @@ func TestRokuSeekDoesNotResumeAfterPauseWithoutConfirmedProgress(t *testing.T) {
 		t.Fatalf("no-progress seek result=%v keys=%v; want error and no Play recovery", err, keys)
 	}
 	state := session.Snapshot(time.Now())
-	if !state.PositionUnknown || state.Position != 10*time.Second || state.PlayerState != "UNKNOWN" {
-		t.Fatalf("unconfirmed target overwrote receiver position/state: %+v", state)
+	if state.PositionUnknown || state.Position != 10*time.Second || state.PlayerState != "PAUSED" || !state.SeekRecoveryUncertain {
+		t.Fatalf("fresh no-progress receiver sample was not preserved as uncertain: %+v", state)
 	}
 }
 
