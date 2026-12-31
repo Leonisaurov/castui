@@ -147,6 +147,39 @@ func TestRemoteFocusRevalidatesCapabilitiesAndViewport(t *testing.T) {
 	}
 }
 
+func TestRemoteFocusResetsWhenTargetDeviceChanges(t *testing.T) {
+	m, _ := newTestModel(t)
+	svc, conn := newRemoteTargetTestService(t)
+	m.devicesSvc = svc
+	m.width, m.height = 100, 40
+	m.remoteOpen = true
+	m.remoteFocus = "home"
+
+	_, cmd := m.openRemoteForDevice("physical:target-alpha")
+	if m.remoteFocus != "" {
+		t.Fatalf("opening the first device retained stale focus %q", m.remoteFocus)
+	}
+	runCmdUpdate(t, m, cmd)
+	m.remoteFocus = "home" // unsupported by the fixture, modeling prior-device focus
+
+	_, cmd = m.openRemoteForDevice("physical:target-beta")
+	if m.remoteFocus != "" {
+		t.Fatalf("switching devices retained prior focus %q", m.remoteFocus)
+	}
+	runCmdUpdate(t, m, cmd)
+	m.ensureRemoteFocus()
+	if m.remoteFocus == "home" || m.remoteFocus == "" || !m.buttonEnabled(m.tab(), mustRemoteButton(t, m.remoteFocus)) {
+		t.Fatalf("focus after target switch is stale or unavailable: %q", m.remoteFocus)
+	}
+	runCmd(t, update(t, m, key("enter")))
+	if m.remoteDeviceID != "physical:target-beta" || conn.sessionCount() != 2 {
+		t.Fatalf("target switch = %q sessions=%d; want Beta with both remote sessions retained", m.remoteDeviceID, conn.sessionCount())
+	}
+	if len(m.tabs) != 1 || m.tab().session == nil {
+		t.Fatal("remote focus/device switch changed the streaming tab")
+	}
+}
+
 func mustRemoteButton(t *testing.T, id string) remoteButton {
 	t.Helper()
 	b, ok := buttonByID(id)
