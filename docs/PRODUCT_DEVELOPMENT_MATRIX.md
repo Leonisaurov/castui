@@ -620,4 +620,5 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Definite HTTP refusal | ADDED — hosted pending | 403 sends no recovery command and preserves the last confirmed position/state. |
 | Recovery uncertainty UX | ADDED — hosted pending | Known sample and truly unknown position get distinct F1 progress labels. |
 | Local Go suite | NOT RUN | TCR failed CPU-group admission after five attempts; no local compile retry. |
+| First hosted attempt | PARTIAL | SHA `4820668eeb9da4da9ab9ebe23c57e654ce72a99e`: distribution 5/5 passed ([53056709320](https://github.com/Leonisaurov/castui/actions/runs/53056709320)); CI/Termux failed on three stale tests that expected the prior unknown-position/error-string contract. Follow-up SHA pending. |
 | Physical Roku / LAN | NOT TESTED | No hardware or receiver network was contacted. Same-plugin/same-duration replacement remains unidentifiable through ECP. |

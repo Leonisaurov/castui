@@ -1968,5 +1968,5 @@ valid partial acknowledgement/timeout recovery, and the F1 label distinction.
 Local Go qualification was not run: TCR failed admission after five attempts
 to acquire its CPU group (`no se pudo adquirir un grupo de CPUs`); per
 `AGENTS.md`, no retry was made. Formatting and `git diff --check` completed.
-Hosted qualification is pending. Physical Roku, LAN, and hardware accuracy
-remain NOT TESTED.
+The first hosted run on `4820668eeb9da4da9ab9ebe23c57e654ce72a99e` passed
+distribution 5/5 ([53056709320](https://github.com/Leonisaurov/castui/actions/runs/53056709320)) but CI, race, and Termux fixtures exposed three legacy tests still expecting the old unknown-position behavior or error text. Those test expectations now match the known-sample/uncertain contract; qualification of the follow-up SHA is pending. Physical Roku, LAN, and hardware accuracy remain NOT TESTED.

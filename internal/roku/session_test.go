@@ -351,7 +351,7 @@ func TestSeekDeadlineCancelsLastFwdWithoutLatePlay(t *testing.T) {
 	}
 }
 
-func TestFailedSeekRecoveryFreezesPositionAsUnknown(t *testing.T) {
+func TestFailedSeekRecoveryPreservesObservedPositionAsUncertain(t *testing.T) {
 	f := newFakeECP()
 	f.setActive(MediaAssistantAppID, "Media Assistant")
 	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
@@ -378,8 +378,8 @@ func TestFailedSeekRecoveryFreezesPositionAsUnknown(t *testing.T) {
 		t.Fatal("failed Fwd unexpectedly succeeded")
 	}
 	st, err := s.Status(context.Background())
-	if err != nil || st.PlayerState != "UNKNOWN" || !st.PositionUnknown || !st.Stale || st.LoadGeneration != 73 {
-		t.Fatalf("failed recovery did not freeze owned progress as unknown: state=%+v err=%v", st, err)
+	if err != nil || st.PlayerState != "PAUSED" || st.PositionUnknown || st.Position != 20*time.Second || !st.SeekRecoveryUncertain || st.LoadGeneration != 73 {
+		t.Fatalf("failed recovery did not preserve the fresh receiver sample as uncertain: state=%+v err=%v", st, err)
 	}
 }
 
@@ -911,7 +911,7 @@ func TestSeekClampsToDuration(t *testing.T) {
 	s.mu.Unlock()
 
 	before := len(f.postList())
-	if err := s.Seek(ctx, 100*time.Second); err == nil || !strings.Contains(err.Error(), "no confirmó progreso") {
+	if err := s.Seek(ctx, 100*time.Second); err == nil || !strings.Contains(err.Error(), "incierta") {
 		t.Fatalf("unmoving fake receiver should stop at first bounded batch: %v", err)
 	}
 	posts := postsAfter(f, before)
@@ -2015,7 +2015,7 @@ func TestReceiverPositionOverridesSeekIntent(t *testing.T) {
 	}
 	f.setMedia(fixtureMediaPlayer("pause", false, 11*time.Second, time.Minute))
 	s.pollOnce()
-	if err := s.Seek(context.Background(), 31*time.Second); err == nil || !strings.Contains(err.Error(), "no confirmó progreso") {
+	if err := s.Seek(context.Background(), 31*time.Second); err == nil || !strings.Contains(err.Error(), "incierta") {
 		t.Fatalf("no-progress receiver should reject the seek: %v", err)
 	}
 	if got := s.Snapshot(time.Now()).Position; got != 11*time.Second {
