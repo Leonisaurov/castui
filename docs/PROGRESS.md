@@ -1073,3 +1073,64 @@ and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/529302
 No physical device, LAN, AVD, or owner terminal was used; these remain NOT
 TESTED. Next increment remains isolated Bubble Tea v2 stable/module Go-floor/
 platform verification, then responsive TUI interaction and PTY evidence.
+
+## Phase XXXI — Bubble Tea v2 migration (VERIFIED)
+
+Official module metadata was checked on 2026-12-31. `charm.land/bubbletea/v2`
+v2.4.2 and `charm.land/lipgloss/v2` v2.1.2 are current stable releases and
+both declare Go 1.26.0. `charm.land/bubbles/v2` v2.2.2 also declares Go 1.26.0;
+it was not added because CastUI currently uses no Bubbles components. The
+official Bubble Tea and Lip Gloss upgrade guides informed the API changes.
+
+Migrated all source and tests to the v2 module paths. `Model.View` returns
+`tea.View` and declares alternate-screen plus cell-motion mouse modes;
+program construction no longer passes removed v1 options. Keyboard input now
+comes through `KeyPressMsg`, mouse input through typed click/motion/release/
+wheel events, with text, Unicode, space and modifiers retained for TUI
+navigation and editing. Lip Gloss v2 adaptive colors use its compat types.
+The v2 width/padding change is covered by the 40-column compact remote
+breakpoint test. Settings, seek coalescing, default-on configurable queue
+advance, focus, ASCII fallback, and previous input flows remain covered.
+
+A dedicated CI job runs full tests, vet and build under Go 1.26.0. Existing
+jobs remain on Go 1.27.5. On the first run, a TUI test falsely found `10` in
+Lip Gloss's ANSI RGB sequence; stripping ANSI before checking visible control
+text fixed that test. At the exact final code SHA
+`f0e81b634a0fe66ffcf3445599e4b6c21e0d2173` the hosted gates passed:
+
+- [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/52933621041),
+  including the full suite, protocol fixtures, selected race tests, native
+  smoke and the Go 1.26.0 minimum job.
+- [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52933621034):
+  aarch64, ARMv7, i686 and x86_64 package/runtime smoke.
+- [Distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52933621062).
+
+Cloud local environment: Linux amd64, Go 1.27.5, TCR one job with 1024 MiB
+reserve. Commands passed at the final code SHA:
+
+```bash
+bash /tmp/check test -p=1 ./... -count=1 -timeout=180s
+bash /tmp/check vet ./...
+bash /tmp/check build -p=1 ./...
+GITHUB_ACTIONS=true bash /tmp/check test -p=1 ./internal/tui -run '^TestPlayerControlsRespectReportedCapabilities$' -count=1 -v
+```
+
+Real PTY evidence used a deterministic in-process receiver fixture and a
+Linux `xterm-256color` PTY sized 40x18. Keyboard `C` opened Settings and `q`
+exited the program; the test process returned 0. The raw ANSI capture is
+[`docs/evidence/bubbletea-v2-settings-40x18.ansi`](evidence/bubbletea-v2-settings-40x18.ansi),
+SHA-256 `738b837bda2357e7b6da967532c8387d156d42b7dc75c624c8bcccdd1c12071d`.
+This qualifies a fixture TUI in a Linux PTY only. Physical receiver/terminal,
+Kitty/SIXEL, physical mouse/wheel behavior and the owner's machine remain NOT
+TESTED.
+
+The selected Cloud skill catalog had no Bubble Tea, TUI design or `mousebot`
+skill. Microsoft's `tui-test` skill was read at commit
+`7da315a6fe85fe0f583ad5ec3259e2d14d78f878`, verified as MIT licensed, and used
+as terminal-test guidance only; no external program or script was installed
+or executed. See [`BUBBLETEA_V2.md`](BUBBLETEA_V2.md) for migration details.
+
+Next increment: investigate bounded, cancelable Roku long-distance seeking
+with fresh receiver re-observation and visible correction/error states; then
+continue visual TUI refinement at compact, medium and wide terminal sizes.
+DLNA STOPPED remains ambiguous and does not authorize automatic queue advance.

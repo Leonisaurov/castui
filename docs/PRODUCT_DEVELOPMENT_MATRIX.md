@@ -4,6 +4,22 @@ This matrix is the current status view; `plan-maestro.md` remains a historical
 roadmap. “Implemented” describes source, not a build, install, runtime, protocol
 or hardware qualification.
 
+## Phase XXXI — Bubble Tea v2 migration
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Current stable modules and Go floor | PASS | Official module proxy metadata: Bubble Tea v2.4.2, Lip Gloss v2.1.2, Bubbles v2.2.2; all declare Go 1.26.0. Bubbles is unused and was not added. |
+| TUI API migration | PASS | v2 typed `KeyPressMsg` and mouse events, declarative `tea.View` alt-screen/mouse modes, Lip Gloss v2 colors and width semantics. Existing responsive breakpoint regression covered. |
+| Existing keyboard, settings, seek, queue and fallback fixtures | PASS | Full TUI suite covers focus/navigation, configurable queue default, coalesced seek, Unicode, ASCII and narrow terminals. |
+| PTY terminal interaction | PASS | Real isolated Linux PTY, 40x18, deterministic receiver fixture; sent `C` to open Settings then `q` to exit. Raw capture is in `docs/evidence/bubbletea-v2-settings-40x18.ansi`. This is not physical-terminal evidence. |
+| Go 1.26.0 minimum | PASS | Dedicated hosted CI job runs full tests, vet and build at the exact declared module floor. |
+| Go 1.27.5 CI / Termux / distribution | PASS | Exact-SHA results are linked in `docs/PROGRESS.md`; Termux Runtime covers aarch64, ARMv7, i686 and x86_64. |
+| Physical terminal, Kitty/SIXEL and devices | NOT TESTED | No owner machine, LAN, receiver or physical mouse was used. Kitty/SIXEL and hardware terminal behavior remain pending. |
+
+Next: bounded/cancelable Roku long-distance seek with confirmed position
+re-observation, followed by additional responsive TUI visual polish. DLNA
+STOPPED remains ambiguous and does not authorize automatic advance.
+
 ## Phase XXVIII — receiver-faithful seek confirmation
 
 | Gate | Status | Evidence / limit |

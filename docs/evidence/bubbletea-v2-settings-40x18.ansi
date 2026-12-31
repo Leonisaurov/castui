@@ -1,0 +1,26 @@
+=== RUN   TestPTYFixtureCapture
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ●[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2 
+ Settings  F3 
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m  Cast · CastTestRece… [1m●[m conectado
+REPRODUCIENDO			[1m IDLE [m
+[8G[1K	  [1m(sin medio cargado)[m
+  [1m( )[m     00:00 / --:--
+[8G[1K   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+[8G[1K   left/right ±10s · shift+lef…[11;11H[◀◀ 10] [▶] [▶▶ 10]    vol ?[12;11Hcola vacía · l archivos par…
+espacio pausa · ? ayuda · q salir[H
+ Cast  F1 
+[1m[Settings  F3][m
+[1mcastui[m  ajustes[K
+[1m[Apariencia][m  Teclas  Dispositivos  A…[K
+preferencias de aplicación · comparti…
+[K
+╭────────────────────────────────────╮
+│ [1m> backend de imágenes         auto[m │
+│ modo efectivo: unicode (env:COLOR… │
+│ carátula local o sidecar; sin con… │
+╰────────────────────────────────────╯
+…/state.json · se guarda solo[K
+↑/↓ mover · ←/→/enter cambiar · tab p…[>4m[<1u[4B[?1049l[?25h[?2004l[?1002l[?1003l[?1006l[c--- PASS: TestPTYFixtureCapture (0.54s)
+PASS

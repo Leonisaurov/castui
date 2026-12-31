@@ -1,78 +1,61 @@
-# Bubble Tea v1 → v2 assessment
+# Bubble Tea v2 migration
 
-## Current state (verified from go.mod)
+## Official versions and Go floor
 
-- `github.com/charmbracelet/bubbletea v1.3.10`, `lipgloss v1.1.0`.
-- Code uses the classic v1 surface throughout `internal/tui` and
-  `cmd/castui`: `View() string`, `tea.KeyMsg` with stringly keys
-  (`k.String()`, including `" "` for space), `tea.MouseMsg` with
-  `MouseActionPress` and button constants, `tea.WithAltScreen()` /
-  `tea.WithMouseCellMotion()` program options, `tea.Tick`,
-  `tea.Batch`, `p.Send(tea.Quit())`.
+Checked 2026-12-31 against the module proxy records (including their upstream
+Git tags):
 
-## What v2 changes (from the official upgrade guide / release notes)
+| Module | Stable version | Minimum Go | CastUI use |
+|---|---:|---:|---|
+| `charm.land/bubbletea/v2` | `v2.4.2` | `1.26.0` | Direct dependency |
+| `charm.land/lipgloss/v2` | `v2.1.2` | `1.26.0` | Direct dependency |
+| `charm.land/bubbles/v2` | `v2.2.2` | `1.26.0` | Not added; CastUI does not use its widgets |
 
-- Module path: `charm.land/bubbletea/v2` (and `charm.land/lipgloss/v2`).
-- `View() tea.View` — declarative view struct (alt-screen, mouse mode,
-  cursor) replaces program options.
-- Key messages split: `tea.KeyMsg` interface → `tea.KeyPressMsg` /
-  `tea.KeyReleaseMsg`; fields `Type`/`Runes`/`Alt` → `Code`/`Text`/`Mod`;
-  space reports as `"space"` instead of `" "`. `msg.String()` remains for
-  matching.
-- Mouse messages split: `MouseClickMsg`, `MouseReleaseMsg`,
-  `MouseWheelMsg`, `MouseMotionMsg` with renamed button constants.
-- Misc renames: `tea.WindowSize()` → `tea.RequestWindowSize` (now a
-  `Msg`, not a `Cmd`); `tea.Sequentially` → `tea.Sequence`; several
-  message types became structs.
-- Benefits: key release/repeat events, cleaner mouse typing, faster
-  renderer, declarative options. Correction: auto-repeat and mouse
-  release/motion already exist in v1 (`WithMouseCellMotion`); the real v1
-  gap is terminal-dependent `KeyReleaseMsg` (release detection is not
-  programmable portably in v1), which is not required here.
+The source of migration details is the upstream [Bubble Tea v2 upgrade
+guide](https://github.com/charmbracelet/bubbletea/blob/main/UPGRADE_GUIDE_V2.md)
+and the [Lip Gloss v2 upgrade guide](https://github.com/charmbracelet/lipgloss/blob/main/UPGRADE_GUIDE_V2.md).
+The module versions and Go directives were read from `proxy.golang.org` at the
+exact versions above. CastUI's Actions workflows used Go 1.27.5; `go.mod` now
+declares the actual dependency floor, Go 1.26.0, and CI has a dedicated job at
+that exact version.
 
-## Recommendation
+## Migration completed
 
-**Defer migration; it is not required for this architecture.**
-The universal device model (`internal/device` physical model,
-`internal/remote`, `internal/devicesvc`) is framework-agnostic. The
-migration is mechanical but touches every key/mouse switch in
-`internal/tui` (space handling, focus navigation, remote geometry
-hit-tests) plus `cmd/castui` program setup and many tests referencing
-v1 message types. Doing it as its own change, after the new boundaries
-are frozen, keeps both diffs reviewable.
+- Replaced the v1 import paths with `charm.land/bubbletea/v2` and
+  `charm.land/lipgloss/v2`; updated the minimum Go directive to `1.26.0`.
+- `Model.View` now returns `tea.View`, declaring alternate-screen and
+  cell-motion mouse modes there. Program startup no longer relies on removed
+  v1 options.
+- The application receives v2 `KeyPressMsg` and typed mouse messages. Input
+  normalization preserves text, Unicode, modifiers, space, click, drag,
+  release and wheel identity for the existing interaction handlers. Existing
+  mouse press/drag seek remains coalesced and sends on release/debounce.
+- Updated the light/dark color compatibility types to Lip Gloss's v2
+  `compat` package. Adjusted remote shell width for v2's padding/width
+  behavior; the 40-column compact breakpoint and hit-test geometry are covered
+  by the responsive suite.
+- Existing settings, configured queue auto-advance, keyboard/focus flows,
+  ASCII fallback, and playback semantics stay covered by the TUI tests.
+- No Bubbles dependency was added because there are no current Bubbles widgets
+  to migrate.
 
-When migrated: expect import-path changes, `View()` signature changes,
-`KeyPressMsg`/`MouseClickMsg` typing, `" "` → `"space"`, removal of
-`WithAltScreen`/`WithMouseCellMotion` in favour of View fields, and a
-lipgloss v2 bump. Verify on a real Kitty terminal (key release and
-mouse behaviour are the points most likely to differ in practice).
+## Qualification
 
-No code was executed or migrated in this phase.
+The full test suite, race-tested TUI packages, vet, native build, and hosted
+Go 1.26.0 minimum job are part of this phase's evidence. A Linux pseudo-terminal
+run used a deterministic in-process receiver fixture at 40x18, opened Settings
+with keyboard input, captured the rendered view, and exited with `q`. This is a
+real PTY capture in [raw ANSI form](evidence/bubbletea-v2-settings-40x18.ansi),
+not an owner terminal or a hardware session. Roku devices,
+Cast receivers, Kitty/SIXEL terminals and physical mouse behavior remain
+NOT TESTED.
 
-## Reassessment (Roku text/app batch)
+TUI design guidance was checked against Microsoft's
+[`tui-test` SKILL.md](https://github.com/microsoft/tui-test/blob/7da315a6fe85fe0f583ad5ec3259e2d14d78f878/SKILL.md),
+commit `7da315a6fe85fe0f583ad5ec3259e2d14d78f878`, under its MIT license. Its
+guidance was read only; no external CLI, script or package was installed or
+executed. The selected Cloud skill catalog contained no Bubble Tea, TUI design
+or `mousebot` skill.
 
-Question: does v1.3.10 prevent any required functionality?
-**No.** The newest surfaces — remote text entry (typed runes via
-`k.Runes`), digit dispatch, app enumeration/selection, generation-
-guarded async results — all shipped on v1 with no framework gap.
-Mouse press/release/motion already exist in v1
-(`WithMouseCellMotion`); the only real v1 gap remains public
-`KeyReleaseMsg`, which nothing in the product needs.
-
-Actual incompatibilities (verified statically in the current tree):
-every `tea.KeyMsg`/`msg.String()` switch in `internal/tui`
-(`model.go` handleKey/globalKey, `remote.go` remoteKey,
-`browser.go`, `modals.go`, `settings.go`), `View() string` in
-`view.go`/`remote_view.go`/`browser_view.go`/`player_view.go`,
-`tea.MouseMsg` hit-testing in `remote.go`/`model.go`,
-`tea.WithAltScreen`/`WithMouseCellMotion` and `p.Send(tea.Quit())`
-in `cmd/castui`, plus all tests constructing v1 message types
-(`KeyRunes`, `KeyUp`, `MouseActionPress`, ...). The text-mode code
-reads `k.Runes` directly, which under v2 becomes `KeyPressMsg.Text` —
-the one place in the new batch that would need a mechanical rename.
-
-**Authorization needed to migrate:** (1) lift the no-dependency-change
-restriction for this session; (2) approve the module-path move to
-`charm.land/bubbletea/v2` + `lipgloss/v2`; (3) schedule hardware/Kitty
-verification for key-release and mouse behaviour differences. Until
-then v1 stays pinned; nothing else blocks on it.
+Exact source SHA, commands and hosted run IDs are recorded in
+[`PROGRESS.md`](PROGRESS.md) and the [coordination board](https://chatgpt.com/space/page_e8fd1a546150819199f4de5dca96dcfd).

@@ -25,11 +25,13 @@ merge or release. Leave physical qualification explicitly NOT TESTED.
    Exactly one advance on confirmed owned natural completion. Exercise repeat,
    end of queue, external takeover, stop/error, IDLE and silent transports.
    Never infer completion from position alone or start on playlist restore.
-3. **Isolated migration.** Verify latest stable charm.land/bubbletea/v2,
-   lipgloss/v2 and optional Bubbles v2 releases, module Go floors, official
-   upgrade guide and platform compatibility. Preserve keyboard, focus, mouse
-   click/wheel/drag, Unicode/ASCII, Kitty/SIXEL, responsive layouts, tests,
-   NDK and Termux gates. Verify minimum Go in hosted CI.
+3. **Isolated migration — complete in Phase XXXI.** Bubble Tea v2.4.2 and
+   Lip Gloss v2.1.2 are pinned with Go 1.26.0 as the declared floor; CI checks
+   that exact minimum as well as Go 1.27.5. Bubbles v2 is not needed by the
+   current UI. Keyboard, focus, typed mouse events, Unicode/ASCII and
+   responsive layout fixtures remain covered. A deterministic fixture ran in
+   a real 40x18 Linux PTY; owner terminal, Kitty/SIXEL and physical mouse
+   behavior remain NOT TESTED.
 4. **TUI quality.** Check available design, Bubble Tea and mouse skills
    (including mousebot), owner repositories and official terminal references.
    Document actual sources used. Improve hierarchy, density, tabs, focus,
@@ -168,8 +170,7 @@ The audit repro tests are retained alongside regressions. Full local tests, vet 
 (`52930278559`). Physical protocol devices and real terminal interaction
 remain NOT TESTED. See `docs/PROGRESS.md` for commands and links.
 
-Next isolated increment: verify current official Bubble Tea v2 / Lip Gloss v2
-and optional Bubbles v2 releases, Go floors and supported platforms; migrate
-only after the queue checkpoint is qualified. Follow with interactive TUI
-quality and real fixture-terminal/PTY evidence at compact, medium and wide
-sizes.
+Phase XXXI completed the Bubble Tea v2 migration after the queue checkpoint
+was qualified. Next: investigate cancelable, bounded Roku long-distance seek
+with receiver re-observation, then continue TUI visual polish and PTY evidence
+across compact, medium and wide sizes.
