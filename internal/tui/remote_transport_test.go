@@ -376,9 +376,12 @@ func TestRemoteInteractivePairingFlow(t *testing.T) {
 	if openCmd == nil {
 		t.Fatal("open produced no command")
 	}
-	pairStart := update(t, m, openCmd())
+	if cmd := update(t, m, openCmd()); cmd != nil || starter.pair != nil || m.remotePairStarting {
+		t.Fatal("authentication failure must not initiate pairing")
+	}
+	pairStart := update(t, m, key("b"))
 	if pairStart == nil {
-		t.Fatal("ErrAuthRequired did not start pairing")
+		t.Fatal("explicit pairing did not start")
 	}
 	if m.remoteErr == "" {
 		t.Fatal("auth failure should remain visible while pairing")

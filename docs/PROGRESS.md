@@ -1,5 +1,23 @@
 # CastUI — Master Roadmap Progress Record
 
+## Phase XXVI — independent remote lifecycle
+
+Remote requests now have a cancellable scope and generation. Ctrl+D
+detaches the exact transport before asynchronous close. Ctrl+R retries.
+An auth failure displays a hint. Only b requests pairing against the
+verified device/protocol/endpoint. Expiry and cancellation discard secrets
+and late results. Android credential support remains fail-closed.
+
+Cloud Linux amd64, Go 1.27.5, TCR -j 1 -m 3072 -r 1024. PASS:
+- `go test -p=1 ./internal/tui -run 'TestRemote|TestWorkspaceRemote|TestSwitchingRemote|TestInlineRemote' -count=1 -v` including lifecycle, timeout, stale connector and pairing cancellation.
+- Focused devicesvc, Android TV mock TLS pairing/reconnect/cancellation
+  and LG pairing/connect separation/cancellation fixtures passed.
+- Physical remotes, LAN and real receiver playback NOT TESTED.
+
+Next: [owner playback and TUI priorities](PLAYBACK_TUI_ROADMAP.md).
+Start with the playback clock and seek, then default-on queue advancement,
+isolated Bubble Tea v2 migration and responsive UX evidence.
+
 ## Phase XXV — optional history and explicit playback
 
 From `debdeb4`, queue → h adds per-device opt-in, removal, clear and

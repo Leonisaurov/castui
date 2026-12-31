@@ -105,9 +105,15 @@ func (m *Model) remoteView() string {
 		if m.isASCII() {
 			sep = "  -  "
 		}
-		b.WriteString(mutedStyle.Render(tb.dev.String() + sep + providerLabel(m.remoteProvider())))
+		target := tb.dev.String()
+		if m.devicesSvc != nil && m.remoteDeviceID != "" {
+			if physical, ok := m.devicesSvc.Device(m.remoteDeviceID); ok {
+				target = physical.DisplayName
+			}
+		}
+		b.WriteString(mutedStyle.Render(m.truncate(target+sep+providerLabel(m.remoteProvider()), m.width)))
 	}
-	b.WriteString("\n\n")
+	b.WriteString("\n" + infoStyle.Render(m.truncate(m.remoteStatusLine(), m.width)) + "\n")
 	b.WriteString(m.shellForMode().Render(m.remoteBodyWith(l, tb)))
 	b.WriteString(m.remoteTransportView())
 	b.WriteString(m.remotePairView())

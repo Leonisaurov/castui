@@ -9,6 +9,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
 )
 
@@ -25,7 +26,7 @@ import (
 //     result is matched by device ID + generation so a cancelled or
 //     superseded attempt cannot act on the current device;
 //   - on success the normal OpenRemote path runs next (authentication
-//     stays a separate step); on failure the form remains for a retry.
+//     stays a separate step); on failure a new explicit attempt is required.
 
 type remotePairedMsg struct {
 	deviceID string
@@ -56,6 +57,8 @@ func (m *Model) resetPairing() {
 		_ = m.remotePairLive.Close()
 		m.remotePairLive = nil
 	}
+	m.remotePairDeadline = time.Time{}
+	m.remotePairEndpoint = device.Endpoint{}
 	m.remotePairGen++
 	m.remotePairOpen = false
 	m.remotePairFields = nil
@@ -76,21 +79,21 @@ func (m *Model) beginPairing(initialErr string) tea.Cmd {
 		m.setNotice("emparejar: no disponible — sin dispositivo remoto seleccionado", noticeWarn)
 		return nil
 	}
-	if m.remotePairStarting {
+	if m.remotePairStarting || m.remoteOpening {
 		return nil
 	}
 	proto := m.remoteTransportProto
 	if proto == "" {
-		if list, err := m.devicesSvc.RemoteTransports(m.remoteDeviceID); err == nil {
-			for _, t := range list {
-				if t.Selected {
-					proto = t.Protocol
-					break
-				}
-			}
-		}
+		proto, _ = m.devicesSvc.PreferredRemoteProtocol(m.remoteDeviceID)
+	}
+	endpoint, ok := m.verifiedPairEndpoint(proto)
+	if !ok {
+		m.remoteErr = "Destino sin verificar. Ctrl+R para verificar antes de emparejar."
+		return nil
 	}
 	m.resetPairing()
+	m.remoteTransportProto = proto
+	m.remotePairEndpoint = endpoint
 	// Bump the generation after reset so a superseded asynchronous start
 	// result can never open a stale pairing form.
 	m.remotePairStarting = true
@@ -102,12 +105,13 @@ func (m *Model) beginPairing(initialErr string) tea.Cmd {
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, remotePairTimeout)
+	m.remotePairDeadline = time.Now().Add(remotePairTimeout)
+	ctx, cancel := context.WithDeadline(parent, m.remotePairDeadline)
 	m.remotePairCancel = cancel
 	m.setNotice("emparejar: iniciando solicitud…", noticeInfo)
 	return func() tea.Msg {
 		defer cancel()
-		ps, fields, err := svc.StartPairSessionFor(ctx, deviceID, proto)
+		ps, fields, err := svc.StartPairSessionAt(ctx, deviceID, proto, endpoint)
 		res := remotePairStartedMsg{
 			deviceID: deviceID, gen: gen, protocol: proto,
 			initialErr: initialErr, fields: fields, session: ps, err: err,
@@ -120,27 +124,32 @@ func (m *Model) beginPairing(initialErr string) tea.Cmd {
 			res.fields = f
 			res.err = ferr
 		}
+		if ctx.Err() != nil {
+			res.err = ctx.Err()
+		}
 		return res
 	}
 }
 
 func (m *Model) handleRemotePairStarted(msg remotePairStartedMsg) (tea.Model, tea.Cmd) {
-	if msg.deviceID != m.remoteDeviceID || msg.gen != m.remotePairGen || !m.remotePairStarting {
+	if msg.deviceID != m.remoteDeviceID || msg.gen != m.remotePairGen || msg.protocol != m.remotePairProtocol || !m.remotePairStarting {
 		if msg.session != nil {
 			_ = msg.session.Close()
 		}
 		return m, nil
 	}
 	m.remotePairStarting = false
+	m.remotePairDeadline = time.Time{}
 	if msg.err != nil {
 		if msg.session != nil {
 			_ = msg.session.Close()
 		}
 		m.remotePairCancel = nil
 		m.remotePairProtocol = ""
-		m.setNotice("emparejar: no disponible — "+msg.err.Error(), noticeWarn)
+		m.remoteErr = pairError(msg.err)
 		return m, nil
 	}
+	m.remotePairDeadline = time.Now().Add(2 * time.Minute)
 	m.remotePairOpen = true
 	m.remotePairFields = msg.fields
 	m.remotePairValues = make([]string, len(msg.fields))
@@ -165,6 +174,12 @@ func (m *Model) remotePairFieldLabel(f remote.PairField) string {
 
 func (m *Model) submitPairing() tea.Cmd {
 	if m.remotePairBusy || !m.remotePairOpen {
+		return nil
+	}
+	endpoint, ok := m.verifiedPairEndpoint(m.remotePairProtocol)
+	if !ok || endpoint != m.remotePairEndpoint {
+		m.resetPairing()
+		m.remoteErr = "Destino cambiado. Vuelve a verificarlo."
 		return nil
 	}
 	input := make(map[string]string, len(m.remotePairFields))
@@ -195,7 +210,8 @@ func (m *Model) submitPairing() tea.Cmd {
 	if parent == nil {
 		parent = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(parent, remotePairTimeout)
+	m.remotePairDeadline = time.Now().Add(remotePairTimeout)
+	ctx, cancel := context.WithDeadline(parent, m.remotePairDeadline)
 	m.remotePairCancel = cancel
 	live := m.remotePairLive
 	m.remotePairLive = nil // Finish/Close owns the session from here
@@ -203,10 +219,18 @@ func (m *Model) submitPairing() tea.Cmd {
 	return func() tea.Msg {
 		defer cancel()
 		var err error
-		if live != nil {
+		if ctx.Err() != nil {
+			if live != nil {
+				_ = live.Close()
+			}
+			err = ctx.Err()
+		} else if live != nil {
 			err = live.Finish(ctx, input)
 		} else {
-			err = svc.PairRemoteWithInputFor(ctx, deviceID, proto, input)
+			err = svc.PairRemoteWithInputAt(ctx, deviceID, proto, endpoint, input)
+		}
+		if ctx.Err() != nil {
+			err = ctx.Err()
 		}
 		return remotePairedMsg{deviceID: deviceID, gen: gen, err: err}
 	}
@@ -267,12 +291,20 @@ func (m *Model) handleRemotePaired(msg remotePairedMsg) (tea.Model, tea.Cmd) {
 	m.remotePairBusy = false
 	m.remotePairCancel = nil
 	if msg.err != nil {
-		m.remotePairErr = "emparejamiento fallido: " + msg.err.Error()
+		m.resetPairing()
+		m.remoteErr = pairError(msg.err)
 		return m, nil
 	}
 	// Pairing succeeded: drop the transient form and reconnect through the
 	// ordinary OpenRemote path for the transport that was paired.
 	proto := m.remotePairProtocol
+	endpoint, ok := m.verifiedPairEndpoint(proto)
+	if !ok || endpoint != m.remotePairEndpoint {
+		m.resetPairing()
+		m.remoteErr = "Destino cambiado. Vuelve a verificarlo."
+		return m, nil
+	}
+	delete(m.remoteStopped, remoteRoute{msg.deviceID, proto})
 	m.resetPairing()
 	if proto != "" {
 		return m.openRemoteForDeviceProto(msg.deviceID, proto)
@@ -362,4 +394,30 @@ func (m *Model) remotePairView() string {
 	}
 	b.WriteString(mutedStyle.Render(hint))
 	return b.String()
+}
+
+func (m *Model) verifiedPairEndpoint(protocol string) (device.Endpoint, bool) {
+	if m.devicesSvc != nil && protocol != "" {
+		list, _ := m.devicesSvc.RemoteTransports(m.remoteDeviceID)
+		for _, t := range list {
+			if t.Protocol == protocol && t.Verified && t.Endpoint.Host != "" {
+				return t.Endpoint, true
+			}
+		}
+	}
+	return device.Endpoint{}, false
+}
+
+// Pairing errors may include adapter input. Never echo their raw text.
+func pairError(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "Tiempo de emparejamiento agotado. b reintentar."
+	case errors.Is(err, remote.ErrUnsupported):
+		return "Este transporte no admite emparejamiento."
+	case errors.Is(err, remote.ErrInvalid):
+		return "Destino o datos no válidos. Verifica el dispositivo."
+	default:
+		return "Emparejamiento fallido. Comprueba la autorización y pulsa b."
+	}
 }

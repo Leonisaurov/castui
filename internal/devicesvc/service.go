@@ -1010,10 +1010,22 @@ func (s *Service) StartPairSession(ctx context.Context, deviceID string) (remote
 
 // StartPairSessionFor begins interactive pairing on an explicit transport.
 func (s *Service) StartPairSessionFor(ctx context.Context, deviceID string, protocol string) (remote.PairSession, []remote.PairField, error) {
+	return s.StartPairSessionAt(ctx, deviceID, protocol, device.Endpoint{})
+}
+
+// StartPairSessionAt pins the verified endpoint captured at user consent when supplied.
+func (s *Service) StartPairSessionAt(ctx context.Context, deviceID, protocol string, expected device.Endpoint) (remote.PairSession, []remote.PairField, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
 	capEp, conn, err := s.pairTarget(deviceID, protocol)
 	if err != nil {
 		return nil, nil, err
 	}
+	if expected != (device.Endpoint{}) && capEp.Endpoint != expected {
+		return nil, nil, remote.ErrInvalid
+	}
+
 	starter, ok := conn.(remote.PairSessionStarter)
 	if !ok {
 		return nil, nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
@@ -1089,10 +1101,22 @@ func (s *Service) PairRemoteWithInput(ctx context.Context, deviceID string, inpu
 
 // PairRemoteWithInputFor runs pairing for an explicit transport protocol.
 func (s *Service) PairRemoteWithInputFor(ctx context.Context, deviceID string, protocol string, input map[string]string) error {
+	return s.PairRemoteWithInputAt(ctx, deviceID, protocol, device.Endpoint{}, input)
+}
+
+// PairRemoteWithInputAt pins the verified endpoint captured at user consent when supplied.
+func (s *Service) PairRemoteWithInputAt(ctx context.Context, deviceID, protocol string, expected device.Endpoint, input map[string]string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	capEp, conn, err := s.pairTarget(deviceID, protocol)
 	if err != nil {
 		return err
 	}
+	if expected != (device.Endpoint{}) && capEp.Endpoint != expected {
+		return remote.ErrInvalid
+	}
+
 	if ip, ok := conn.(remote.InputPairer); ok {
 		values := make(map[string]string, len(input))
 		for k, v := range input {
@@ -1278,11 +1302,21 @@ func (s *Service) RemoteTransports(deviceID string) ([]RemoteTransport, error) {
 // OpenRemote opens (or returns) the preferred remote session for a device.
 // It is independent of any streaming session.
 func (s *Service) OpenRemote(ctx context.Context, deviceID string) (remote.Session, error) {
+	protocol, err := s.PreferredRemoteProtocol(deviceID)
+	if err != nil {
+		return nil, err
+	}
+	return s.openRemoteProtocol(ctx, deviceID, protocol, 0)
+}
+
+// PreferredRemoteProtocol resolves an automatic choice without opening it.
+// A caller can pin this result for connect, commands, pairing and disconnect.
+func (s *Service) PreferredRemoteProtocol(deviceID string) (string, error) {
 	s.mu.Lock()
 	dev, ok := s.devices[deviceID]
 	if !ok {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
+		return "", fmt.Errorf("devicesvc: dispositivo %q no registrado", deviceID)
 	}
 	protocol := s.selected[deviceID]
 	if protocol == "" {
@@ -1295,9 +1329,9 @@ func (s *Service) OpenRemote(ctx context.Context, deviceID string) (remote.Sessi
 	}
 	s.mu.Unlock()
 	if protocol == "" {
-		return nil, remote.Unsupported("", remote.CmdUp)
+		return "", remote.Unsupported("", remote.CmdUp)
 	}
-	return s.openRemoteProtocol(ctx, deviceID, protocol, 0)
+	return protocol, nil
 }
 
 // OpenRemoteTransport opens (or returns) the remote session for one
@@ -1315,6 +1349,10 @@ const maxOpenRemoteAttempts = 3
 func (s *Service) openRemoteProtocol(ctx context.Context, deviceID string, protocol string, attempt int) (remote.Session, error) {
 	key := remoteKey{deviceID: deviceID, protocol: protocol}
 	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
 	if s.closed {
 		s.mu.Unlock()
 		return nil, &remote.KindError{Kind: "not_connected", Protocol: protocol, Err: fmt.Errorf("%w: service cerrado", remote.ErrNotConnected)}
@@ -1387,10 +1425,15 @@ func (s *Service) openRemoteProtocol(ctx context.Context, deviceID string, proto
 	}
 	sess, err := conn.Connect(ctx, deviceID, capEp.Endpoint.Host, capEp.Endpoint.Port)
 	if err != nil {
+		s.closeSession(sess, "failed connect")
 		return nil, err
 	}
 	if sess == nil {
 		return nil, remote.Unsupported(capEp.Protocol, remote.CmdUp)
+	}
+	if sess.Protocol() != protocol || !sess.State().Usable() {
+		s.closeSession(sess, "invalid protocol or state")
+		return nil, remote.ErrInvalid
 	}
 	if sess.DeviceID() != deviceID {
 		s.closeSession(sess, "session device mismatch")
@@ -1399,6 +1442,11 @@ func (s *Service) openRemoteProtocol(ctx context.Context, deviceID string, proto
 	}
 
 	s.mu.Lock()
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		s.closeSession(sess, "cancelled connect")
+		return nil, err
+	}
 	if s.closed {
 		s.mu.Unlock()
 		s.closeSession(sess, "service closed while connecting")
@@ -1413,7 +1461,7 @@ func (s *Service) openRemoteProtocol(ctx context.Context, deviceID string, proto
 	changed := true
 	if cur, ok2 := s.devices[deviceID]; ok2 {
 		if nowEp, ok3 := cur.RemoteEndpointFor(protocol); ok3 {
-			changed = nowEp.Endpoint != capEp.Endpoint || nowEp.Protocol != capEp.Protocol
+			changed = !nowEp.Verified || nowEp.Endpoint != capEp.Endpoint || nowEp.Protocol != capEp.Protocol
 		}
 	}
 	if changed {
@@ -1532,7 +1580,18 @@ func (s *Service) sendOnSession(ctx context.Context, deviceID string, cmd remote
 // RemoteApps enumerates launchable apps for one device through its live
 // remote session.
 func (s *Service) RemoteApps(ctx context.Context, deviceID string) ([]remote.App, error) {
-	sess, ok := s.RemoteSession(deviceID)
+	return s.RemoteAppsFor(ctx, deviceID, "")
+}
+
+// RemoteAppsFor keeps enumeration on the transport chosen by the user.
+func (s *Service) RemoteAppsFor(ctx context.Context, deviceID, protocol string) ([]remote.App, error) {
+	var sess remote.Session
+	var ok bool
+	if protocol == "" {
+		sess, ok = s.RemoteSession(deviceID)
+	} else {
+		sess, ok = s.RemoteSessionFor(deviceID, protocol)
+	}
 	if !ok || sess == nil {
 		return nil, &remote.KindError{Kind: "not_connected", Protocol: "", Err: fmt.Errorf("%w: sin sesión remota para %s", remote.ErrNotConnected, deviceID)}
 	}
@@ -1590,6 +1649,16 @@ func (s *Service) CloseRemote(deviceID string) error {
 
 // CloseRemoteTransport closes only the session of one transport protocol.
 func (s *Service) CloseRemoteTransport(deviceID string, protocol string) error {
+	sess := s.DetachRemoteTransport(deviceID, protocol)
+	if sess == nil {
+		return nil
+	}
+	return sess.Close()
+}
+
+// DetachRemoteTransport removes only this transport. The caller owns Close,
+// so a slow close can run asynchronously without touching a later reconnect.
+func (s *Service) DetachRemoteTransport(deviceID, protocol string) remote.Session {
 	key := remoteKey{deviceID: deviceID, protocol: protocol}
 	s.mu.Lock()
 	sess := s.remotes[key]
@@ -1599,10 +1668,7 @@ func (s *Service) CloseRemoteTransport(deviceID string, protocol string) error {
 		delete(s.selected, deviceID)
 	}
 	s.mu.Unlock()
-	if sess == nil {
-		return nil
-	}
-	return sess.Close()
+	return sess
 }
 
 // CloseAll closes every remote session across all devices/transports.

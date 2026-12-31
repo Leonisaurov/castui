@@ -4,6 +4,18 @@ This matrix is the current status view; `plan-maestro.md` remains a historical
 roadmap. “Implemented” describes source, not a build, install, runtime, protocol
 or hardware qualification.
 
+## Phase XXVI — independent remote lifecycle
+
+Cloud fixtures passed for cancellation, timeout, explicit retry, pairing
+consent and late results. Disconnect targets one remote transport. No
+Android credential provider added. Physical pairing and playback NOT TESTED.
+
+[Owner priorities](PLAYBACK_TUI_ROADMAP.md) supersede earlier next-step
+notes. All earlier phase reports are historical. The nine TUI failures
+were resolved in Phase XXIII. [CI at 0c16a3d](https://github.com/Leonisaurov/castui/actions/runs/52880735974)
+also passed the Go suite, selected races, protocol fixtures, static checks
+and Linux build. This does not qualify physical terminals or owner installs.
+
 ## Phase XXV — optional history and explicit playback
 
 Host fixture PASS (commands in PROGRESS). Explicit playback requires an
@@ -60,11 +72,11 @@ resume/restart. It is not part of this stabilization change.
 | One entry where identity is strong | Partially implemented | Equal physical IDs or exact shared advertised hardware IDs merge while name/IP-only peers remain separate. ADB mDNS has no stable cross-protocol identity; Remote v2 `bt`, DLNA UDN and LG SSAP UUID evidence exists only when protocol values actually match. |
 | User-confirmed association and separation | Not implemented; design proposed | Add a confirmed link between protocol-scoped endpoint identities through existing device details/Settings, persist stable IDs rather than names/IPs, expose separation, and keep credential accounts isolated. Provisional address-derived identities need reconfirmation after address change. |
 | LG ordinary discovery cause | Unknown | Normal discovery includes DLNA MediaRenderer and has no LG filter. The service process is active, but current playback state and current discovery availability were not queried. No physical network operation occurred. |
-| Corrected-source qualification | Blocked | Pre-fix `internal/device` tests passed; the first attempt found a TUI translation compile issue fixed by `50f3cd8`. Two later targeted test attempts were killed by TCR after memory fell below the unchanged 1 GiB reserve. No post-fix test/build or startup measurement is claimed. |
+| Corrected-source qualification | Historical TCR block, superseded by Phase XXIII | Pre-fix `internal/device` tests passed; the first attempt found a TUI translation compile issue fixed by `50f3cd8`. Two later targeted test attempts were killed by TCR after memory fell below the unchanged 1 GiB reserve. No post-fix test/build or startup measurement is claimed. |
 | Global native installation | Blocked | Existing command still launches the older `e09f480+dirty` binary with `commit unknown`; no unqualified replacement was installed. |
 | Publication | Deferred | Three local commits are ahead of the live feature ref. Their metadata needs correction to the repository’s verified `main` no-reply identity before publication; no push or workflow dispatch occurred. |
 
-Current local source tip is `835baa8fe035cd12cf305e68494183e467902379`; live
+At that checkpoint the local source tip was `835baa8fe035cd12cf305e68494183e467902379`; live
 feature ref is `48e1be4d9e8892c2f366b3fd98f1293d473e1616`. `main` and
 `rc/phase-v-8d633663` are unchanged. Current matrix work resumes only after
 this stabilization gate; the existing next queued product items remain
@@ -318,9 +330,9 @@ candidate packages have no install or Runtime qualification.
 | Android TV ADB remote | Source implemented; requires external `adb`; mapped KeyEvents, digits and text, no app launch | Linux build and Go suites passed at `1160974d` and candidate `8d63366` | Candidate Arch package from `8d63366`; Termux artifact from `1160974d`; optional `android-tools` | Interactive adapter not exercised by Termux Runtime smoke | Injectable process/adapter tests passed | Unverified on hardware |
 | LG webOS SSAP remote | Source implemented; volume/mute/unmute, power-off and app launch/list only; pointer/navigation/text/digits are not advertised | Full Go build and suite passed for candidate `8d63366` | Candidate Arch package; Termux artifact remains from `1160974d` | Interactive adapter not exercised by candidate Runtime | Local WebSocket fixture verifies `setMute` with `mute:false` | Unverified on hardware |
 | Configuration and settings screen | Implemented; remote action shortcuts are editable and label overrides can be configured by protocol or physical device ID without adding commands | Full candidate Go build and suite passed | Candidate Arch package; Termux artifacts remain from `1160974d` | Arch isolated config initialization passed; interactive settings remain untested | Full candidate Go suite and selected races passed | Not applicable |
-| Artwork and terminal graphics | Sidecars and bounded embedded MP3/FLAC/MP4 covers; measured terminal cell geometry; local photo previews and optional bounded `ffmpeg` video thumbnails with separate preview cache | Go 1.24.0 full source build and version-stamped `cmd/castui` build passed at Phase XXII; no system install | No new runtime qualification | No interactive TUI Runtime qualification | Focused preview suites pass, including missing-`ffmpeg`, no-queue-mutation and 60/99/120-column fixtures; full Go suite remains blocked by nine baseline TUI failures | Kitty/SIXEL/Unicode output and cell geometry not physically qualified on real terminals |
-| Per-device workspace navigation | Implemented in source: each physical-device tab has Cast/Remote Control/Settings; Cast-only Files/Library snapshots; per-tab queue, Settings navigation and remote protocol/focus state; remote target bound to the workspace identity | Not run under the permanent CI-only compilation policy | Not rebuilt; frozen packages remain unchanged | No new Runtime qualification | Focused mode, continuity, lazy-connect, restoration and endpoint-isolation regressions added; execution pending hosted CI | No new physical qualification |
-| Optional per-device queue controls | Implemented in source: reorder, play-next, upcoming shuffle, repeat off/all/one on clean owned completion, clear pending, and reveal queue after add during active playback | Not run under the permanent CI-only compilation policy | Not rebuilt; frozen packages remain unchanged | No new Runtime qualification | Focused queue and playback-ownership regressions added; execution pending hosted CI | No physical playback or remote commands |
+| Artwork and terminal graphics | Sidecars and bounded embedded MP3/FLAC/MP4 covers; measured terminal cell geometry; local photo previews and optional bounded `ffmpeg` video thumbnails with separate preview cache | Go 1.24.0 full source build and version-stamped `cmd/castui` build passed at Phase XXII; no system install | No new runtime qualification | No interactive TUI Runtime qualification | Focused preview suites pass, including missing-`ffmpeg`, no-queue-mutation and 60/99/120-column fixtures; nine historical TUI failures resolved in XXIII, full Go suite passed at 0c16a3d | Kitty/SIXEL/Unicode output and cell geometry not physically qualified on real terminals |
+| Per-device workspace navigation | Implemented in source: each physical-device tab has Cast/Remote Control/Settings; Cast-only Files/Library snapshots; per-tab queue, Settings navigation and remote protocol/focus state; remote target bound to the workspace identity | Hosted Linux build passed at 0c16a3d | Not rebuilt; frozen packages remain unchanged | No new Runtime qualification | Focused mode, continuity, lazy-connect, restoration and endpoint-isolation regressions added; hosted Go suite passed at 0c16a3d | No new physical qualification |
+| Optional per-device queue controls | Implemented in source: reorder, play-next, upcoming shuffle, repeat off/all/one on clean owned completion, clear pending, and reveal queue after add during active playback | Hosted Linux build passed at 0c16a3d | Not rebuilt; frozen packages remain unchanged | No new Runtime qualification | Focused queue and playback-ownership regressions added; hosted Go suite passed at 0c16a3d | No physical playback or remote commands |
 | Explicit Android/Termux pairing credential persistence | Optional `ClientIdentityProvider`/`crypto.Signer` contract and connector path; durable device-ID cleanup journal is development-only. No concrete Android provider or consent UI; `PlatformBackend` remains fail-closed. | Development signer/lifecycle packages passed Go 1.24.0 tests; no Android-target Go 1.24 build | Frozen candidate r29 packages do not contain the Phase VII development changes | No candidate Termux Runtime | Static certificate/mock-signer, TLS scheme, staged lifecycle, cleanup recovery and cancellation cases passed; no Android backend simulation | Not qualified |
 | Termux native `.deb` distribution | Candidate source `8d63366`; local NDK r29/API 24 selected by explicit `ANDROID_NDK_HOME`; hosted SDK setup remains pinned to r27c | Four candidate packages' metadata, payload, checksums and ELF targets verified | Candidate artifacts under `dist/qualified/8d63366-ndk29-tcr/`; historical artifacts under `dist/qualified/1160974d/` | Historical four-target Termux Runtime passed; candidate install/Runtime pending | Historical Cast/Roku/DLNA/credential fixtures passed in Runtime | Not applicable |
 | Arch Linux x86_64 distribution | `PKGBUILD` consumes an exact full source commit; optional integrations are not required dependencies | Local `makepkg` from `8d63366` passed under default TCR limits | Main/debug metadata, ELF, version and checksums verified | Isolated `pacman --root` install/removal, CLI and mode-0600 config passed; no hosted runner | Not separately protocol-qualified | Not applicable |
@@ -335,7 +347,7 @@ physical qualification is implied.
 
 At `1160974d`, CI run `52256051483` passed, Termux Runtime run `52256051485` passed, and the four Termux jobs in package run `52256051489` produced validated artifacts. The Arch job in that run failed before package construction while fetching the private source. A local native Arch build from `d7c6a1ce` later produced and validated the main/debug packages listed above. The d7 CI, package and Runtime runs (`52258648359`, `52258648431`, `52258648343`) were rejected before any job step by the account payment/spending-limit gate; no hosted d7 qualification is claimed and no workflow was re-dispatched. The repository remains private while GitHub Support reviews detached attribution objects; recovered Actions packages remain private.
 
-## Remaining product work, ordered by evidence and user impact
+## Historical product sequence before the playback and TUI reprioritization
 
 1. Finish reliable remote connection/pairing and device-specific state without
    coupling it to independent streaming.

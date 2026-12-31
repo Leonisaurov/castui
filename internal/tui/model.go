@@ -155,6 +155,7 @@ type (
 	// remoteOpenedMsg reports the result of the autonomous
 	// devicesvc.OpenRemote call issued when the remote overlay opens.
 	remoteOpenedMsg struct {
+		gen      uint64
 		deviceID string
 		protocol string
 		err      error
@@ -432,9 +433,15 @@ type Model struct {
 	// session's advertised capabilities (nil until opened). The overlay
 	// works with no streaming tab at all when the device has a verified
 	// remote endpoint with a registered connector.
-	remoteDeviceID string
-	remoteCaps     *remote.Caps
-	remoteOpening  bool
+	remoteDeviceID                     string
+	remoteCaps                         *remote.Caps
+	remoteOpening                      bool
+	remoteGen                          uint64
+	remoteScope                        context.Context
+	remoteCancel                       context.CancelFunc
+	remoteDeadline, remotePairDeadline time.Time
+	remoteStopped                      map[remoteRoute]bool
+	remotePairEndpoint                 device.Endpoint
 	// Generic text-input and app-launch modes of the remote overlay
 	// (protocol-independent: enabled from live caps, dispatched via
 	// devicesvc as CmdText/CmdDigit/CmdLaunchApp). remoteTextInput is
@@ -842,6 +849,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+		m.expireRemoteWork(now)
 		m.expireNotice(now)
 		m.flashExpired(now)
 		// A remote session that died/evicted since the last render must
@@ -1111,7 +1119,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case remoteResultMsg:
 		// Routed by physical device ID, not by tab: a result for a device
 		// the overlay no longer controls is stale and dropped.
-		if msg.deviceID != "" && msg.deviceID != m.remoteDeviceID {
+		if msg.gen != m.remoteGen || msg.deviceID != m.remoteDeviceID {
 			return m, nil
 		}
 		if msg.err != nil {
@@ -1166,22 +1174,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case remoteOpenedMsg:
 		// Stale check FIRST: a late result for a superseded device must
 		// not clear the current device's opening flag, caps or error.
-		if msg.deviceID != m.remoteDeviceID || msg.protocol != m.remoteTransportProto {
+		if msg.gen != m.remoteGen || !m.remoteOpening || msg.deviceID != m.remoteDeviceID || msg.protocol != m.remoteTransportProto {
 			return m, nil
 		}
 		m.remoteOpening = false
+		m.remoteDeadline = time.Time{}
 		if msg.err != nil {
-			// Surface the failure; the overlay stays open (or the inline
-			// remote stays) so the user sees why control is unavailable.
-			m.remoteErr = msg.err.Error()
+			m.remoteErr = remoteOpenError(msg.err)
 			m.remoteCaps = nil
-			m.debugf("REMOTE open device=%s protocol=%s failed: %v", msg.deviceID, msg.protocol, msg.err)
-			if errors.Is(msg.err, remote.ErrAuthRequired) {
-				// Pairing/auth is a separate explicit step: offer the
-				// adapter-declared pairing form instead of retrying
-				// Connect or inventing credentials.
-				return m, m.beginPairing(msg.err.Error())
-			}
 			return m, nil
 		}
 		var sess remote.Session
@@ -1191,10 +1191,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			sess, ok = m.devicesSvc.RemoteSession(msg.deviceID)
 		}
-		if ok && sess != nil {
+		if ok && sess != nil && sess.State().Usable() {
 			caps := m.refreshRemoteCaps()
 			m.ensureRemoteFocus()
 			m.debugf("REMOTE open device=%s protocol=%s caps=%+v", msg.deviceID, sess.Protocol(), caps)
+		} else {
+			m.remoteErr = "Mando desconectado. Ctrl+R reintentar."
 		}
 		return m, nil
 
@@ -1465,6 +1467,10 @@ func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// Modals capture the keyboard; only the keys they implement are active.
 	// Pairing is a sub-mode of the remote overlay and captures first so
 	// codes/digits are not interpreted as remote shortcuts.
+	if m.remotePairStarting && key == "esc" {
+		m.resetPairing()
+		return m, nil
+	}
 	if (m.remoteOpen || m.showRemoteInline) && m.remotePairOpen {
 		return m.remotePairKey(k, key)
 	}
@@ -1666,7 +1672,7 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 			// can be reopened without reconnecting.
 			m.showRemoteInline = false
 			m.focusArea = focusTransport
-			m.resetPairing()
+			m.closeRemoteModes()
 			return m, nil
 		}
 		// Showing the inline remote must open the session through the

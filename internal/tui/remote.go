@@ -202,7 +202,7 @@ func (m *Model) refreshRemoteCaps() *remote.Caps {
 // the service's live session (device match + non-terminal state), so a
 // closed/replaced/removed session can never keep buttons enabled.
 func (m *Model) liveRemoteCaps() *remote.Caps {
-	if m.devicesSvc == nil || m.remoteDeviceID == "" {
+	if m.devicesSvc == nil || m.remoteDeviceID == "" || m.remoteStopped[remoteRoute{m.remoteDeviceID, m.remoteTransportProto}] {
 		return nil
 	}
 	var sess remote.Session
@@ -326,6 +326,7 @@ func indexOf(bs []remoteButton, id string) (int, bool) {
 // --- activation -------------------------------------------------------------
 
 type remoteResultMsg struct {
+	gen      uint64
 	tabID    int    // kept for compatibility; routing no longer uses it
 	deviceID string // physical device the command was routed to
 	label    string
@@ -352,6 +353,7 @@ func (m *Model) openRemoteForDeviceProto(deviceID, protocol string) (tea.Model, 
 }
 
 func (m *Model) openRemoteForDeviceWithProto(deviceID, protocol string) (tea.Model, tea.Cmd) {
+	m.cancelRemoteWork()
 	m.resetPairing()
 	m.remoteTargetOpen = false
 	m.remoteTargetList = nil
@@ -396,18 +398,31 @@ func (m *Model) openRemoteForDeviceWithProto(deviceID, protocol string) (tea.Mod
 		m.remoteErr = "sin dispositivo seleccionado"
 		return m, nil
 	}
-	m.remoteOpening = true
 	svc := m.devicesSvc
-	return m, func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		defer cancel()
+	if protocol == "" {
 		var err error
-		if protocol != "" {
-			_, err = svc.OpenRemoteTransport(ctx, deviceID, protocol)
-		} else {
-			_, err = svc.OpenRemote(ctx, deviceID)
+		protocol, err = svc.PreferredRemoteProtocol(deviceID)
+		if err != nil {
+			m.remoteErr = remoteOpenError(err)
+			return m, nil
 		}
-		return remoteOpenedMsg{deviceID: deviceID, protocol: protocol, err: err}
+		m.remoteTransportProto = protocol
+	}
+	if m.remoteStopped[remoteRoute{deviceID, protocol}] {
+		return m, nil
+	}
+	m.remoteScope, m.remoteCancel = context.WithCancel(m.remoteParent())
+	gen := m.remoteGen
+	m.remoteOpening = true
+	m.remoteDeadline = time.Now().Add(remoteOpenTimeout)
+	ctx, cancel := context.WithDeadline(m.remoteScope, m.remoteDeadline)
+	return m, func() tea.Msg {
+		defer cancel()
+		_, err := svc.OpenRemoteTransport(ctx, deviceID, protocol)
+		if ctx.Err() != nil {
+			err = ctx.Err()
+		}
+		return remoteOpenedMsg{gen: gen, deviceID: deviceID, protocol: protocol, err: err}
 	}
 }
 
@@ -549,12 +564,17 @@ func (m *Model) dispatchRemoteCmd(cmd remote.Command, arg, label, flash string) 
 		return nil
 	}
 	svc := m.devicesSvc
+	gen := m.remoteGen
 	deviceID := m.remoteDeviceID
+	parent, proto := m.remoteParent(), m.remoteProvider()
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 		defer cancel()
-		err := svc.SendRemote(ctx, deviceID, cmd, arg)
-		return remoteResultMsg{deviceID: deviceID, label: label, err: err, flash: flash}
+		err := ctx.Err()
+		if err == nil {
+			err = svc.SendRemoteTransport(ctx, deviceID, proto, cmd, arg)
+		}
+		return remoteResultMsg{gen: gen, deviceID: deviceID, label: label, err: err, flash: flash}
 	}
 }
 
@@ -605,10 +625,14 @@ func (m *Model) remoteAppsStart() tea.Cmd {
 	gen := m.remoteAppGen
 	svc := m.devicesSvc
 	deviceID := m.remoteDeviceID
+	parent, proto := m.remoteParent(), m.remoteProvider()
 	return func() tea.Msg {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 		defer cancel()
-		apps, err := svc.RemoteApps(ctx, deviceID)
+		if ctx.Err() != nil {
+			return nil
+		}
+		apps, err := svc.RemoteAppsFor(ctx, deviceID, proto)
 		return remoteAppsMsg{deviceID: deviceID, gen: gen, apps: apps, err: err}
 	}
 }
@@ -751,6 +775,7 @@ func (m *Model) closeRemoteModes() {
 	m.remoteTargetErr = ""
 	m.remoteTransportOpen = false
 	m.remoteTransportList = nil
+	m.cancelRemoteWork()
 	m.resetPairing()
 }
 
@@ -822,6 +847,13 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if key == "l" {
 		return m, m.remoteAppsStart()
+	}
+	if key == "ctrl+d" {
+		return m, m.disconnectRemote()
+	}
+	if key == "ctrl+r" {
+		delete(m.remoteStopped, remoteRoute{m.remoteDeviceID, m.remoteTransportProto})
+		return m.openRemoteTarget(m.remoteDeviceID)
 	}
 	if key == "b" {
 		return m, m.beginPairing("")

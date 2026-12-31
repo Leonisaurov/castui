@@ -230,6 +230,14 @@ rechaza antes de tocar HTTP).
 
 ## Mando físico (rediseño)
 
+En el mando, `ctrl+d` cancela o desconecta solo el transporte actual.
+`ctrl+r` reintenta y `v` permite elegir transporte. Salir del panel conserva
+las sesiones conectadas. Si falta autorización, pulsa `b` para solicitar
+el emparejamiento con el destino verificado. `Esc` cancela la solicitud.
+La conexión espera hasta 8 segundos, cada solicitud de emparejamiento
+hasta 30 segundos y el formulario hasta dos minutos. No se guardan códigos
+en la configuración. El emparejamiento no controla la reproducción.
+
 La pantalla principal usa un layout en dos paneles (≥100 columnas: medio +
 rail de dispositivo; 52–99: apilados; <52: compacto) y el mando tiene un
 destino independiente de la reproducción Cast, Roku o DLNA:
