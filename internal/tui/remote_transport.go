@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/devicesvc"
 	"github.com/leonisauro/castui/internal/remote"
@@ -47,7 +47,7 @@ func (m *Model) remoteTransportsStart() {
 	}
 }
 
-func (m *Model) remoteTransportKey(k tea.KeyMsg, key string) (tea.Model, tea.Cmd) {
+func (m *Model) remoteTransportKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 	_ = k
 	switch key {
 	case "esc", "v":

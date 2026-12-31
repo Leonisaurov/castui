@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 )
@@ -206,7 +206,7 @@ func setupGeomModel(t *testing.T, ascii bool, w, h int, mode string) *Model {
 	m.tab().mediaTitle = "movie.mp4"
 	_, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: h})
 	update(t, m, key(mode)) // "k" fullscreen, "g" inline
-	_ = m.View()
+	_ = renderString(m)
 	if m.width != w {
 		t.Fatalf("width=%d want %d", m.width, w)
 	}
@@ -262,7 +262,7 @@ func TestRenderedFaceClicksDispatch(t *testing.T) {
 				cx := l.originX + 2 + (fs+fe)/2
 				cy := l.originY + 1 + row.bodyY
 				sess.calls = nil
-				runCmd(t, update(t, m, tea.MouseMsg{X: cx, Y: cy, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+				runCmd(t, update(t, m, tuiMouseMsg{X: cx, Y: cy, Action: tuiMousePress, Button: tuiMouseLeft}))
 				h, ok := l.hitAt(cx, cy)
 				if !ok || h.id != id {
 					t.Fatalf("ascii=%v mode=%s: face-centre click for %q hit %+v ok=%v", ascii, mode, id, h, ok)

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/queue"
 )
@@ -36,7 +36,7 @@ func (m *Model) storeLists(next []config.Playlist) bool {
 	return true
 }
 
-func (m *Model) playlistKey(k tea.KeyMsg) {
+func (m *Model) playlistKey(k tuiKeyMsg) {
 	p, tb := m.playlist, m.tab()
 	if tb == nil {
 		m.playlist = nil

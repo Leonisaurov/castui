@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
@@ -40,7 +40,7 @@ func stripANSI(s string) string {
 func typeStr(t *testing.T, m *Model, s string) {
 	t.Helper()
 	for _, r := range s {
-		update(t, m, tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{r}})
+		update(t, m, tuiKeyMsg{Type: tuiKeyRunes, Runes: []rune{r}})
 	}
 }
 
@@ -98,8 +98,8 @@ func TestBrowserLiveSearchFiltersFromCache(t *testing.T) {
 	if len(m.browserEntries) != before {
 		t.Fatal("typing must not rescan the filesystem (cache changed)")
 	}
-	if !strings.Contains(m.View(), "pelicula.mp4") {
-		t.Fatalf("search view missing match:\n%s", m.View())
+	if !strings.Contains(renderString(m), "pelicula.mp4") {
+		t.Fatalf("search view missing match:\n%s", renderString(m))
 	}
 	// backspace widens again; ctrl+w clears
 	update(t, m, key("backspace"))
@@ -116,8 +116,8 @@ func TestBrowserLiveSearchFiltersFromCache(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(m.View(), "sin resultados") {
-		t.Fatalf("empty state missing:\n%s", m.View())
+	if !strings.Contains(renderString(m), "sin resultados") {
+		t.Fatalf("empty state missing:\n%s", renderString(m))
 	}
 	update(t, m, key("ctrl+w"))
 	if m.browserQuery != "" {
@@ -215,7 +215,7 @@ func TestBrowserKindsAndIcons(t *testing.T) {
 	if !m.browserShowUnsup {
 		t.Fatal("ctrl+t did not enable unsupported visibility")
 	}
-	v := m.View()
+	v := renderString(m)
 	if !strings.Contains(v, "no soportados: sí") {
 		t.Fatalf("filter line must announce unsupported-visible:\n%s", v)
 	}
@@ -240,8 +240,8 @@ func TestBrowserKindsAndIcons(t *testing.T) {
 	}
 	// The shortcut must be discoverable in the rendered browser.
 	update(t, m, keyMsgCtrlT())
-	if !strings.Contains(m.View(), "ctrl+t") {
-		t.Fatalf("ctrl+t shortcut must be discoverable in the browser:\n%s", m.View())
+	if !strings.Contains(renderString(m), "ctrl+t") {
+		t.Fatalf("ctrl+t shortcut must be discoverable in the browser:\n%s", renderString(m))
 	}
 	found = false
 	for _, n := range browserNames(m) {
@@ -298,11 +298,11 @@ func TestBrowserMouseSelectAndOpen(t *testing.T) {
 		t.Fatal("pelicula.mp4 not in view")
 	}
 	rowOnScreen := idx - m.browserOffset // visible row (0-based in list)
-	_ = m.View()                         // browser includes workspace chrome and may be aligned in-frame
+	_ = renderString(m)                  // browser includes workspace chrome and may be aligned in-frame
 	x := m.alignOffX + 5
 	y := m.alignOffY + 5 + m.workspaceChromeLineCount(m.tab()) + rowOnScreen
 	// click once -> select only
-	runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft}))
 	if sess.has("Load") {
 		t.Fatalf("single click must not play: %v", sess.calls)
 	}
@@ -310,7 +310,7 @@ func TestBrowserMouseSelectAndOpen(t *testing.T) {
 		t.Fatalf("click selected %q", e.name)
 	}
 	// click again -> play
-	runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft}))
 	if !sess.has("Load:pelicula.mp4") {
 		t.Fatalf("double click did not play: %v", sess.calls)
 	}
@@ -327,7 +327,7 @@ func TestBrowserErrorState(t *testing.T) {
 	if m.browserErr == "" {
 		t.Fatal("expected browser error")
 	}
-	v := m.View()
+	v := renderString(m)
 	if !strings.Contains(v, "sin acceso") && !strings.Contains(v, "no-existe") {
 		t.Fatalf("error state not rendered:\n%s", v)
 	}
@@ -343,8 +343,8 @@ func TestBrowserEmptyDir(t *testing.T) {
 	dir := t.TempDir()
 	m.tab().filePath = filepath.Join(dir, "x.mp4")
 	m.openBrowser(m.tab())
-	if !strings.Contains(m.View(), "vacía") && !strings.Contains(m.View(), "vacia") {
-		t.Fatalf("empty dir state missing:\n%s", m.View())
+	if !strings.Contains(renderString(m), "vacía") && !strings.Contains(renderString(m), "vacia") {
+		t.Fatalf("empty dir state missing:\n%s", renderString(m))
 	}
 }
 
@@ -356,7 +356,7 @@ func TestBrowserDetailPaneContent(t *testing.T) {
 			m.browserIdx = i
 		}
 	}
-	v := m.View()
+	v := renderString(m)
 	for _, want := range []string{"DETALLE", "pelicula.mp4", "2.0 KB", "MP4", "buscar"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("browser detail missing %q:\n%s", want, v)
@@ -375,7 +375,7 @@ func TestPlayerPanelMetadataAndRemaining(t *testing.T) {
 	m.tab().filePath = "/media/videos/movie.mkv"
 	m.tab().probeInfo = probe.Info{VideoCodec: "hevc", AudioCodec: "aac", Width: 1920, Height: 1080, Duration: 96 * time.Minute}
 	_ = sess
-	v := m.View()
+	v := renderString(m)
 	for _, want := range []string{"movie.mkv", "24:00", "1:36:00", "-1:12:00", "REPRODUCIENDO", "1920"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("player panel missing %q:\n%s", want, v)
@@ -383,7 +383,7 @@ func TestPlayerPanelMetadataAndRemaining(t *testing.T) {
 	}
 	// unknown metadata must not be fabricated anywhere
 	m.tab().probeInfo = probe.Info{}
-	v2 := m.View()
+	v2 := renderString(m)
 	if strings.Contains(v2, "1920") {
 		t.Fatalf("fabricated resolution:\n%s", v2)
 	}
@@ -393,7 +393,7 @@ func TestPlayerPanelEmptyStateActions(t *testing.T) {
 	m, _ := newTestModel(t)
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	m.tab().state = cast.State{PlayerState: "IDLE"}
-	v := m.View()
+	v := renderString(m)
 	if !strings.Contains(v, "sin medio") && !strings.Contains(v, "cola vac") {
 		t.Fatalf("empty player state missing:\n%s", v)
 	}
@@ -406,14 +406,14 @@ func TestMainSeekMouseMapsToPercent(t *testing.T) {
 	m.tab().mediaTitle = "movie.mp4"
 	m.tab().mediaURL = "http://x/media.mp4?t=1"
 	m.tab().session = &ownershipTestSession{fakeSession: sess, owned: true}
-	_ = m.View()
+	_ = renderString(m)
 	g := m.mainSeek
 	if g == nil {
 		t.Fatal("main seek geometry not recorded after render")
 	}
 	midX := g.barX0 + (g.barX1-g.barX0)/2
-	runCmd(t, update(t, m, tea.MouseMsg{X: midX, Y: g.lineY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
-	runCmd(t, update(t, m, tea.MouseMsg{X: midX, Y: g.lineY, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: midX, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: midX, Y: g.lineY, Action: tuiMouseRelease, Button: tuiMouseLeft}))
 	runCmdUpdate(t, m, m.advanceSeek(m.tab(), time.Now().Add(time.Second)))
 	found := false
 	for _, c := range sess.calls {
@@ -426,16 +426,16 @@ func TestMainSeekMouseMapsToPercent(t *testing.T) {
 	}
 	// outside the bar: no seek
 	sess.calls = nil
-	runCmd(t, update(t, m, tea.MouseMsg{X: g.barX0 - 3, Y: g.lineY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
-	runCmd(t, update(t, m, tea.MouseMsg{X: g.barX1 + 3, Y: g.lineY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
-	runCmd(t, update(t, m, tea.MouseMsg{X: midX, Y: g.lineY + 2, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: g.barX0 - 3, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: g.barX1 + 3, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: midX, Y: g.lineY + 2, Action: tuiMousePress, Button: tuiMouseLeft}))
 	if sess.has("Seek") {
 		t.Fatalf("click outside main bar seeked: %v", sess.calls)
 	}
 	// endpoints
 	sess.calls = nil
-	runCmd(t, update(t, m, tea.MouseMsg{X: g.barX0, Y: g.lineY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
-	runCmd(t, update(t, m, tea.MouseMsg{X: g.barX0, Y: g.lineY, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: g.barX0, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: g.barX0, Y: g.lineY, Action: tuiMouseRelease, Button: tuiMouseLeft}))
 	runCmdUpdate(t, m, m.advanceSeek(m.tab(), time.Now().Add(time.Second)))
 	if !sess.has("Seek:0s") {
 		t.Fatalf("bar start should seek 0: %v", sess.calls)
@@ -450,7 +450,7 @@ func TestMainSeekGeometryWithinFrame(t *testing.T) {
 			_, _ = m.Update(tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
 			m.tab().state = cast.State{PlayerState: "PLAYING", Position: 42 * time.Second, Duration: 100 * time.Second}
 			m.tab().mediaTitle = "movie.mp4"
-			v := m.View()
+			v := renderString(m)
 			if m.mainSeek == nil {
 				t.Fatalf("size %dx%d ascii=%v: no main seek geom", sz.w, sz.h, ascii)
 			}
@@ -524,7 +524,7 @@ func TestBrowserSearchLineNeverExceedsWidth(t *testing.T) {
 		_, _ = m.Update(tea.WindowSizeMsg{Width: w, Height: 24})
 		m.browserQuery = strings.Repeat("pelicula", 40) // absurdly long
 		typeStr(t, m, "x")
-		v := m.View()
+		v := renderString(m)
 		for _, line := range strings.Split(v, "\n") {
 			if lipgloss.Width(line) > w+1 {
 				t.Fatalf("width %d: line too wide (%d): %q\nquery=%d runes", w, lipgloss.Width(line), line, len([]rune(m.browserQuery)))
@@ -632,7 +632,7 @@ func TestMainSeekClicksRenderedBar(t *testing.T) {
 					if sub {
 						tb.filePath = "$HOME/Videos/movie.mp4"
 					}
-					frame := stripANSI(m.View())
+					frame := stripANSI(renderString(m))
 					row, x0, x1 := findRenderedProgressBar(t, frame, m.glyphs())
 					// recorded geometry must match the drawn bar, not vice versa
 					if m.mainSeek == nil {
@@ -645,8 +645,8 @@ func TestMainSeekClicksRenderedBar(t *testing.T) {
 					click := func(x, y int) {
 						now := time.Now().Add(time.Second)
 						m.now = func() time.Time { return now }
-						runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
-						runCmd(t, update(t, m, tea.MouseMsg{X: x, Y: y, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+						runCmd(t, update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft}))
+						runCmd(t, update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft}))
 						if m.tab().seek != nil {
 							sess.state = cast.State{PlayerState: "PLAYING", Position: m.tab().seek.target, Duration: 100 * time.Second, UpdatedAt: now.Add(time.Second)}
 						}
@@ -693,7 +693,7 @@ func TestPickerViewWithinFrame(t *testing.T) {
 			})
 			defer m.Shutdown()
 			_, _ = m.Update(tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
-			v := m.View()
+			v := renderString(m)
 			for _, line := range strings.Split(v, "\n") {
 				if lipgloss.Width(line) > sz.w+1 {
 					t.Fatalf("ascii=%v picker %dx%d: line too wide (%d): %q\n%s", ascii, sz.w, sz.h, lipgloss.Width(line), line, v)
@@ -726,7 +726,7 @@ func TestPickerViewWithinFrame(t *testing.T) {
 			}
 			// move selection to the Roku: hint must appear in detail
 			update(t, m, key("down"))
-			v = m.View()
+			v = renderString(m)
 			if strings.Contains(v, "PLAYING") {
 				t.Fatalf("picker must not show a player state:\n%s", v)
 			}
@@ -780,7 +780,7 @@ func TestAlignmentAndSettings(t *testing.T) {
 	})
 	defer m.Shutdown()
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 120, Height: 36})
-	v := m.View()
+	v := renderString(m)
 	lines := strings.Split(v, "\n")
 	first := -1
 	for i, ln := range lines {
@@ -814,7 +814,7 @@ func TestAlignmentAndSettings(t *testing.T) {
 	if !m.settingsOpen {
 		t.Fatal("'o' must open settings")
 	}
-	sv := m.View()
+	sv := renderString(m)
 	for _, want := range []string{"ajustes", "todas las pantallas", "alignment", "state.json"} {
 		if !strings.Contains(sv, want) {
 			t.Fatalf("settings view missing %q:\n%s", want, sv)
@@ -878,7 +878,7 @@ func TestAlignedMainSeekClick(t *testing.T) {
 	tb.mediaURL = "http://x/movie.mp4?t=1"
 	tb.session = &ownershipTestSession{fakeSession: sess, owned: true}
 	tb.filePath = "$HOME/Videos/movie.mp4"
-	frame := stripANSI(m.View())
+	frame := stripANSI(renderString(m))
 	row, x0, x1 := findRenderedProgressBar(t, frame, m.glyphs())
 	if m.mainSeek == nil {
 		t.Fatal("mainSeek geometry not recorded")
@@ -888,15 +888,15 @@ func TestAlignedMainSeekClick(t *testing.T) {
 			m.mainSeek.lineY, m.mainSeek.barX0, m.mainSeek.barX1, row, x0, x1, m.alignOffX, m.alignOffY)
 	}
 	sess.calls = nil
-	runCmd(t, update(t, m, tea.MouseMsg{X: x0, Y: row, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
-	runCmd(t, update(t, m, tea.MouseMsg{X: x0, Y: row, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: x0, Y: row, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: x0, Y: row, Action: tuiMouseRelease, Button: tuiMouseLeft}))
 	flushPendingSeek(t, m)
 	if !sess.has("Seek:0s") {
 		t.Fatalf("click on aligned first cell: calls=%v", sess.calls)
 	}
 	sess.calls = nil
-	runCmd(t, update(t, m, tea.MouseMsg{X: x1, Y: row, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
-	runCmd(t, update(t, m, tea.MouseMsg{X: x1, Y: row, Action: tea.MouseActionRelease, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: x1, Y: row, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: x1, Y: row, Action: tuiMouseRelease, Button: tuiMouseLeft}))
 	flushPendingSeek(t, m)
 	if !sess.has("Seek:1m40s") {
 		t.Fatalf("click on aligned last cell: calls=%v", sess.calls)
@@ -909,7 +909,7 @@ func TestBrowserViewWithinFrame(t *testing.T) {
 			SetASCIIOverride(ascii)
 			m, _ := openRichBrowser(t)
 			_, _ = m.Update(tea.WindowSizeMsg{Width: sz.w, Height: sz.h})
-			v := m.View()
+			v := renderString(m)
 			for _, line := range strings.Split(v, "\n") {
 				if lipgloss.Width(line) > sz.w+1 {
 					t.Fatalf("browser %dx%d ascii=%v: line too wide (%d): %q\n%s", sz.w, sz.h, ascii, lipgloss.Width(line), line, v)
@@ -956,7 +956,7 @@ func TestPlayerVolumeNeverTruncated(t *testing.T) {
 	m.tab().volumeCtl = sess
 	m.tab().volume = 42
 	m.tab().muted = false
-	v := stripANSI(m.View())
+	v := stripANSI(renderString(m))
 	if strings.Contains(v, "…") && strings.Contains(v, "vol 42%") {
 		if !strings.Contains(v, "████") {
 			t.Fatalf("volume meter truncated mid-bar:\n%s", v)

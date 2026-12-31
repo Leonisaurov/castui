@@ -34,7 +34,7 @@ func BenchmarkViewMain(b *testing.B) {
 	m := benchModel(b)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_ = m.View()
+		_ = renderString(m)
 	}
 }
 
@@ -43,7 +43,7 @@ func BenchmarkViewRemote(b *testing.B) {
 	m.remoteOpen = true
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_ = m.View()
+		_ = renderString(m)
 	}
 }
 

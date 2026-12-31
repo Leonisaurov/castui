@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/termimage"
 )
@@ -52,17 +52,17 @@ func TestArtworkDisplayCleansOnViewChangeAndResize(t *testing.T) {
 	tb.mediaURL = "http://fixture.invalid/media"
 	tb.artwork = artworkPNG(t)
 
-	first := m.View()
+	first := renderString(m)
 	if !strings.Contains(first, "\x1b_Ga=T") || !m.artworkDisplay.Visible() {
 		t.Fatal("player view did not display Kitty artwork")
 	}
 	m.Update(tea.WindowSizeMsg{Width: 96, Height: 28})
-	resized := m.View()
+	resized := renderString(m)
 	if !strings.Contains(resized, "a=d") || !strings.Contains(resized, "\x1b_Ga=T") {
 		t.Fatal("resize did not clear and redraw Kitty artwork")
 	}
 	m.fullSettingsOpen = true
-	settings := m.View()
+	settings := renderString(m)
 	if !strings.Contains(settings, "a=d") || m.artworkDisplay.Visible() {
 		t.Fatal("view transition did not clear the Kitty placement")
 	}
@@ -88,7 +88,7 @@ func TestGraphicsCleanupOnExit(t *testing.T) {
 	tb := m.tab()
 	tb.mediaURL = "http://fixture.invalid/media"
 	tb.artwork = artworkPNG(t)
-	if !strings.Contains(m.View(), "\x1b_Ga=T") {
+	if !strings.Contains(renderString(m), "\x1b_Ga=T") {
 		t.Fatal("precondition: image was not rendered")
 	}
 	if cleanup := m.GraphicsCleanup(); !strings.Contains(cleanup, "a=d") || m.artworkDisplay.Visible() {

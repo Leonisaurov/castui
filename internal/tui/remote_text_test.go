@@ -31,7 +31,7 @@ func TestRemoteTextModeTypesAndSends(t *testing.T) {
 	if len(r.calls) != 0 {
 		t.Fatalf("typing leaked commands: %v", r.calls)
 	}
-	if view := m.View(); !strings.Contains(view, "texto: pa9") {
+	if view := renderString(m); !strings.Contains(stripANSI(view), "texto: pa9") {
 		t.Fatalf("text view missing buffer:\n%s", view)
 	}
 	cmd := update(t, m, key("enter"))
@@ -132,7 +132,7 @@ func TestRemoteAppsModeLaunches(t *testing.T) {
 	if len(m.remoteAppList) != 2 {
 		t.Fatalf("apps = %+v", m.remoteAppList)
 	}
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "Netflix") {
 		t.Fatalf("apps view missing entries:\n%s", view)
 	}

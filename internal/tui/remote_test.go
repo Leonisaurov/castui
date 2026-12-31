@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
@@ -233,17 +233,17 @@ func TestRemoteRealKeyMsgs(t *testing.T) {
 	update(t, m, key("k"))
 	cases := []struct {
 		name string
-		msg  tea.KeyMsg
+		msg  tuiKeyMsg
 		want string
 	}{
-		{"+", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'+'}}, "vol_up"},
-		{"-", tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune{'-'}}, "vol_down"},
-		{"enter", tea.KeyMsg{Type: tea.KeyEnter}, "ok"},
-		{"backspace", tea.KeyMsg{Type: tea.KeyBackspace}, "back"},
-		{"up", tea.KeyMsg{Type: tea.KeyUp}, "up"},
-		{"down", tea.KeyMsg{Type: tea.KeyDown}, "down"},
-		{"left", tea.KeyMsg{Type: tea.KeyLeft}, "left"},
-		{"right", tea.KeyMsg{Type: tea.KeyRight}, "right"},
+		{"+", tuiKeyMsg{Type: tuiKeyRunes, Runes: []rune{'+'}}, "vol_up"},
+		{"-", tuiKeyMsg{Type: tuiKeyRunes, Runes: []rune{'-'}}, "vol_down"},
+		{"enter", tuiKeyMsg{Type: tea.KeyEnter}, "ok"},
+		{"backspace", tuiKeyMsg{Type: tea.KeyBackspace}, "back"},
+		{"up", tuiKeyMsg{Type: tea.KeyUp}, "up"},
+		{"down", tuiKeyMsg{Type: tea.KeyDown}, "down"},
+		{"left", tuiKeyMsg{Type: tea.KeyLeft}, "left"},
+		{"right", tuiKeyMsg{Type: tea.KeyRight}, "right"},
 	}
 	for _, tc := range cases {
 		if got := tc.msg.String(); got != tc.name {
@@ -263,7 +263,7 @@ func TestRemoteRealKeyMsgs(t *testing.T) {
 func TestRemoteHelpMatchesMappings(t *testing.T) {
 	m, _ := newRokuModel(t)
 	update(t, m, key("k"))
-	view := m.View()
+	view := renderString(m)
 	for _, id := range []string{"up", "down", "left", "right", "ok", "back", "home", "info"} {
 		button, ok := buttonByID(id)
 		if !ok || !m.buttonEnabled(m.tab(), button) {

@@ -217,7 +217,7 @@ func TestHelpOverlaySections(t *testing.T) {
 	if !m.showHelp {
 		t.Fatal("? did not open help")
 	}
-	view := m.View()
+	view := renderString(m)
 	for _, want := range []string{"Reproducción", "Cola", "Archivos", "URL", "Dispositivo", "Salir", "idleReason", "seek", "mute", "espacio"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("help missing %q", want)
@@ -244,7 +244,7 @@ func TestProbeInfoDrivesCardAndDurationFallback(t *testing.T) {
 	if m.tab().probeInfo.VideoCodec != "h264" {
 		t.Fatalf("probeInfo = %+v", m.tab().probeInfo)
 	}
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "H.264 · AAC · 1920×1036 · 01:06") {
 		t.Fatalf("card missing probe summary:\n%s", view)
 	}
@@ -264,8 +264,8 @@ func TestProbeInfoDrivesCardAndDurationFallback(t *testing.T) {
 func TestProbeWarningBanner(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.tab().probeInfo = probe.Info{VideoCodec: "h264", AudioCodec: "ac3"}
-	if !strings.Contains(m.View(), "audio ac3") {
-		t.Fatalf("warning not shown:\n%s", m.View())
+	if !strings.Contains(renderString(m), "audio ac3") {
+		t.Fatalf("warning not shown:\n%s", renderString(m))
 	}
 }
 

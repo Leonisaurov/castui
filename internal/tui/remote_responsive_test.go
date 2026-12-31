@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 )
@@ -26,7 +26,7 @@ func newInlineRemoteModel(t *testing.T, width, height int) (*Model, *fakeRemoteS
 	if !m.showRemoteInline {
 		t.Fatalf("inline remote did not open at %dx%d", width, height)
 	}
-	_ = m.View() // force the render that records the layout
+	_ = renderString(m) // force the render that records the layout
 	if l := m.layout(); l == nil || !l.hasOrigin {
 		t.Fatalf("inline remote open at %dx%d but no layout recorded", width, height)
 	}
@@ -64,7 +64,7 @@ func TestRemoteGeometryNeverOverflows(t *testing.T) {
 					l.originX, blockW, l.originX+blockW, tc.width)
 			}
 			// No drawn row may be wider than the terminal.
-			lines := strings.Split(stripANSI(m.View()), "\n")
+			lines := strings.Split(stripANSI(renderString(m)), "\n")
 			for y := l.originY; y < l.originY+20 && y < len(lines); y++ {
 				if got := lipgloss.Width(lines[y]); got > tc.width {
 					t.Errorf("row %d is %d cells wide, terminal is %d", y, got, tc.width)
@@ -113,11 +113,11 @@ func TestRemoteGeometryMouseHitMatchesDraw(t *testing.T) {
 				t.Fatalf("no playpause cell in layout bodyW=%d", l.bodyW)
 			}
 			// Convert body coords to screen coords using the recorded origin.
-			msg := tea.MouseMsg{
+			msg := tuiMouseMsg{
 				X:      l.originX + 2 + x,
 				Y:      l.originY + 1 + y,
-				Action: tea.MouseActionPress,
-				Button: tea.MouseButtonLeft,
+				Action: tuiMousePress,
+				Button: tuiMouseLeft,
 			}
 			before := len(rs.calls)
 			runCmd(t, update(t, m, msg))
@@ -126,11 +126,11 @@ func TestRemoteGeometryMouseHitMatchesDraw(t *testing.T) {
 			}
 			_ = before
 			// A click outside the box on the same row must not hit anything.
-			msg2 := tea.MouseMsg{
+			msg2 := tuiMouseMsg{
 				X:      l.originX - 1,
 				Y:      l.originY + 1 + y,
-				Action: tea.MouseActionPress,
-				Button: tea.MouseButtonLeft,
+				Action: tuiMousePress,
+				Button: tuiMouseLeft,
 			}
 			runCmd(t, update(t, m, msg2))
 			if len(rs.calls) > before+1 {
@@ -208,7 +208,7 @@ func TestRemoteFullScreenKeepsFullWidth(t *testing.T) {
 		if !m.remoteFull {
 			t.Fatalf("a did not enable full-screen remote at width %d", w)
 		}
-		_ = m.View()
+		_ = renderString(m)
 		l := m.layout()
 		if l == nil || !l.hasOrigin {
 			// Fall back to the direct full-screen layout derivation: the

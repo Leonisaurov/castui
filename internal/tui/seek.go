@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/streaming"
 )

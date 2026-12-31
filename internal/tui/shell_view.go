@@ -4,7 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/compat"
 	"github.com/leonisauro/castui/internal/device"
 )
 
@@ -37,7 +38,7 @@ const (
 
 var (
 	panelStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.AdaptiveColor{Light: "#cbd5e1", Dark: "#475569"}).
+			BorderForeground(compat.AdaptiveColor{Light: lipgloss.Color("#cbd5e1"), Dark: lipgloss.Color("#475569")}).
 			Padding(0, 1)
 	panelActiveStyle = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
 				BorderForeground(accentColor).Bold(true).
@@ -73,7 +74,7 @@ func (m *Model) panelStyle(active bool) lipgloss.Style {
 	}
 	st := lipgloss.NewStyle().Border(
 		lipgloss.Border{Top: "-", Bottom: "-", Left: "|", Right: "|", TopLeft: "+", TopRight: "+", BottomLeft: "+", BottomRight: "+"}).
-		BorderForeground(lipgloss.AdaptiveColor{Light: "#cbd5e1", Dark: "#475569"}).
+		BorderForeground(compat.AdaptiveColor{Light: lipgloss.Color("#cbd5e1"), Dark: lipgloss.Color("#475569")}).
 		Padding(0, 1)
 	if active {
 		st = st.Bold(true).

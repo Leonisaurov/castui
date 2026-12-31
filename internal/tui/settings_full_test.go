@@ -18,7 +18,7 @@ func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
 	if m.tab().workspace.mode != workspaceSettings || m.settingsOpen {
 		t.Fatalf("C must open the Settings workspace only: mode=%v align=%v", m.tab().workspace.mode, m.settingsOpen)
 	}
-	v := m.View()
+	v := renderString(m)
 	for _, want := range []string{"ajustes", "Apariencia", "Teclas", "Dispositivos", "Alineación", "state.json"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("full settings view missing %q:\n%s", want, v)
@@ -33,8 +33,8 @@ func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
 	if !m.settingsOpen || m.fullSettingsOpen {
 		t.Fatalf("o must open the alignment overlay only: align=%v full=%v", m.settingsOpen, m.fullSettingsOpen)
 	}
-	if !strings.Contains(m.View(), "alineación del contenido") {
-		t.Fatalf("alignment overlay view changed unexpectedly:\n%s", m.View())
+	if !strings.Contains(renderString(m), "alineación del contenido") {
+		t.Fatalf("alignment overlay view changed unexpectedly:\n%s", renderString(m))
 	}
 	update(t, m, key("esc"))
 }
@@ -227,8 +227,8 @@ func TestFullSettingsDevicesRemovalPersists(t *testing.T) {
 	if m.fullSettingsTab != fullTabDevices {
 		t.Fatalf("tab = %d, want devices", m.fullSettingsTab)
 	}
-	if !strings.Contains(m.View(), "CastTestReceiver") {
-		t.Fatalf("registered device missing from settings:\n%s", m.View())
+	if !strings.Contains(renderString(m), "CastTestReceiver") {
+		t.Fatalf("registered device missing from settings:\n%s", renderString(m))
 	}
 	update(t, m, key("x"))
 	if len(m.cfgDevices) != 0 {

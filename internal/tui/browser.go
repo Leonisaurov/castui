@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 )
 
 // browserEntry is one row of the file browser.
@@ -167,15 +167,15 @@ func (m *Model) browserSelected() (browserEntry, bool) {
 // any letter stay searchable. Navigation keys keep working while
 // searching.
 func (m *Model) browserKey(key string) (tea.Model, tea.Cmd) {
-	return m.browserKeyMsg(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+	return m.browserKeyMsg(tuiKeyMsg{Type: tuiKeyRunes, Runes: []rune(key)})
 }
 
-func (m *Model) browserKeyMsg(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) browserKeyMsg(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	model, cmd := m.browserKeyMsgCore(k)
 	return model, tea.Batch(cmd, m.requestBrowserPreview())
 }
 
-func (m *Model) browserKeyMsgCore(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) browserKeyMsgCore(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	tb := m.tab()
 	if tb == nil {
 		m.browserOpen = false
@@ -347,7 +347,7 @@ func (m *Model) browserKeyMsgCore(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 	// types into the search from an empty query (filenames may start with
 	// any of them). Commands use the ctrl+ combos above.
 	default:
-		if k.Type == tea.KeyRunes {
+		if k.Type == tuiKeyRunes {
 			return m.browserTypeRunes(k)
 		}
 	}
@@ -356,7 +356,7 @@ func (m *Model) browserKeyMsgCore(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 
 // browserTypeRunes appends typed runes to the live search query and
 // re-filters instantly from the cached listing.
-func (m *Model) browserTypeRunes(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) browserTypeRunes(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	m.browserQuery += string(k.Runes)
 	m.browserIdx = 0
 	m.browserOffset = 0

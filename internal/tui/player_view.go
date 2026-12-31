@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/compat"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 )
@@ -58,23 +59,23 @@ func (g *mainSeekGeom) percentAt(x int) (int, bool) {
 }
 
 // handleMainSeekMouse previews while dragging and sends once on release.
-func (m *Model) handleMainSeekMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+func (m *Model) handleMainSeekMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
 	tb := m.tab()
 	if tb == nil || m.mainSeek == nil {
 		return m, nil
 	}
 	if tb.seek != nil && tb.seek.drag != nil {
 		g := *tb.seek.drag
-		if msg.Action == tea.MouseActionMotion {
+		if msg.Action == tuiMouseMotion {
 			m.dragSeek(tb, g, msg.X, false)
 			return m, nil
 		}
-		if msg.Action == tea.MouseActionRelease {
+		if msg.Action == tuiMouseRelease {
 			m.dragSeek(tb, g, msg.X, true)
 			return m, nil
 		}
 	}
-	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+	if msg.Action != tuiMousePress || msg.Button != tuiMouseLeft {
 		return m, nil
 	}
 	if !capabilitiesFor(tb).Seek {
@@ -93,17 +94,17 @@ func (m *Model) handleMainSeekMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 func (m *Model) coverTile(kind mediaKind) string {
 	g := m.glyphs()
 	glyph := g.play
-	bg := lipgloss.AdaptiveColor{Light: "#9ca3af", Dark: "#6b7280"}
+	bg := compat.AdaptiveColor{Light: lipgloss.Color("#9ca3af"), Dark: lipgloss.Color("#6b7280")}
 	switch kind {
 	case kindVideo:
 		glyph = g.play
-		bg = lipgloss.AdaptiveColor{Light: "#0f766e", Dark: "#2dd4bf"}
+		bg = compat.AdaptiveColor{Light: lipgloss.Color("#0f766e"), Dark: lipgloss.Color("#2dd4bf")}
 	case kindAudio:
 		glyph = g.note
-		bg = lipgloss.AdaptiveColor{Light: "#b45309", Dark: "#f59e0b"}
+		bg = compat.AdaptiveColor{Light: lipgloss.Color("#b45309"), Dark: lipgloss.Color("#f59e0b")}
 	case kindImage:
 		glyph = "@"
-		bg = lipgloss.AdaptiveColor{Light: "#a21caf", Dark: "#e879f9"}
+		bg = compat.AdaptiveColor{Light: lipgloss.Color("#a21caf"), Dark: lipgloss.Color("#e879f9")}
 	case kindPlaylist:
 		glyph = "#"
 		bg = collColor()
@@ -126,8 +127,8 @@ func (m *Model) coverTile(kind mediaKind) string {
 
 func kindNone() mediaKind { return mediaKind(-1) }
 
-func collColor() lipgloss.AdaptiveColor {
-	return lipgloss.AdaptiveColor{Light: "#155e75", Dark: "#22d3ee"}
+func collColor() compat.AdaptiveColor {
+	return compat.AdaptiveColor{Light: lipgloss.Color("#155e75"), Dark: lipgloss.Color("#22d3ee")}
 }
 
 // kindOfTab classifies the currently loaded media (honest: from the file

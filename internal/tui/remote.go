@@ -32,7 +32,7 @@ import (
 	"time"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
@@ -641,7 +641,7 @@ func (m *Model) remoteAppsStart() tea.Cmd {
 // It is consulted BEFORE remoteKey from handleKey, so printable runes
 // type text instead of firing shortcuts. esc closes the mode (never the
 // overlay); ctrl+c still quits (handled earlier in handleKey).
-func (m *Model) remoteTextKey(k tea.KeyMsg, key string) (tea.Model, tea.Cmd) {
+func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 	if m.remoteTextInputActive() {
 		switch key {
 		case "esc":
@@ -922,7 +922,7 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 	case "ctrl+left", "ctrl+up", "ctrl+right", "ctrl+down":
 		m.moveFocusDirectional(tb, key)
 		return m, nil
-	case " ":
+	case "space":
 		return m, m.activateButton(tb, "playpause")
 	case "enter":
 		return m, m.activateButton(tb, "ok")
@@ -1045,11 +1045,11 @@ func (m *Model) remoteMouseHit(x, y int) (remoteHit, bool) {
 // Coordinates are resolved against THIS model's layout at its recorded
 // origin, so full-screen and embedded remotes (different origins) both work
 // and one model's render never overwrites another's geometry.
-func (m *Model) handleRemoteMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
+func (m *Model) handleRemoteMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
 	if m.remoteTargetOpen {
 		return m, nil
 	}
-	if !(msg.Action == tea.MouseActionPress) {
+	if !(msg.Action == tuiMousePress) {
 		return m, nil
 	}
 	tb := m.tab()

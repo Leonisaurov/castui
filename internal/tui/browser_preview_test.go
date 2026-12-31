@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/termimage"
 )
@@ -246,7 +246,7 @@ func TestBrowserKeySelectionSchedulesPreview(t *testing.T) {
 			break
 		}
 	}
-	_, cmd := m.browserKeyMsg(tea.KeyMsg{Type: tea.KeyDown})
+	_, cmd := m.browserKeyMsg(tuiKeyMsg{Type: tea.KeyDown})
 	if cmd == nil {
 		t.Fatal("moving to a new media selection did not schedule a preview")
 	}

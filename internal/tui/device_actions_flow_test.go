@@ -40,7 +40,7 @@ func TestPickerEnterOpensActionStepNotStreaming(t *testing.T) {
 	if len(m.tabs) != 0 || connects != 0 {
 		t.Fatalf("selecting a device must not stream: tabs=%d connects=%d", len(m.tabs), connects)
 	}
-	v := m.View()
+	v := renderString(m)
 	for _, want := range []string{"acciones para", "Reproducir en la TV", "Ver información", "Ver capacidades", "no anuncia control remoto"} {
 		if !strings.Contains(v, want) {
 			t.Errorf("action step view missing %q:\n%s", want, v)
@@ -98,7 +98,7 @@ func TestDeviceActionInfoAndCapabilitiesPages(t *testing.T) {
 	if m.deviceActionView != 1 {
 		t.Fatalf("deviceActionView = %d, want info", m.deviceActionView)
 	}
-	if v := m.View(); !strings.Contains(v, "INFORMACIÓN") || !strings.Contains(v, "192.0.2.10:8009") {
+	if v := renderString(m); !strings.Contains(v, "INFORMACIÓN") || !strings.Contains(v, "192.0.2.10:8009") {
 		t.Fatalf("info page missing fields:\n%s", v)
 	}
 	update(t, m, key("esc"))
@@ -114,7 +114,7 @@ func TestDeviceActionInfoAndCapabilitiesPages(t *testing.T) {
 	if m.deviceActionView != 2 {
 		t.Fatalf("deviceActionView = %d, want capabilities", m.deviceActionView)
 	}
-	if v := m.View(); !strings.Contains(v, "CAPACIDADES") || !strings.Contains(v, "cast") {
+	if v := renderString(m); !strings.Contains(v, "CAPACIDADES") || !strings.Contains(v, "cast") {
 		t.Fatalf("capabilities page missing capabilities:\n%s", v)
 	}
 	update(t, m, key("esc")) // back to list
@@ -144,7 +144,7 @@ func TestDeviceSelectorEnterOpensActionStep(t *testing.T) {
 	if len(m.tabs) != 1 {
 		t.Fatalf("selecting a device must not open a tab: tabs=%d", len(m.tabs))
 	}
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "acciones para") {
 		t.Fatalf("selector action step view missing actions:\n%s", view)
 	}

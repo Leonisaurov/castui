@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
@@ -258,75 +258,81 @@ func (f *fakeMedia) files() []string {
 // The generic key() helper only covers down/up runes and named keys, so
 // these avoid relying on runes ("o") which the browser now types into
 // the search instead of treating as a command.
-func keyMsgCtrl(x rune) tea.KeyMsg {
-	var kt tea.KeyType
+func keyMsgCtrl(x rune) tuiKeyMsg {
+	var kt rune
 	switch x {
 	case 's':
-		kt = tea.KeyCtrlS
+		kt = tuiKeyCtrlS
 	case 'o':
-		kt = tea.KeyCtrlO
+		kt = tuiKeyCtrlO
 	case 'r':
-		kt = tea.KeyCtrlR
+		kt = tuiKeyCtrlR
 	case 't':
-		kt = tea.KeyCtrlT
+		kt = tuiKeyCtrlT
 	case 'u':
-		kt = tea.KeyCtrlU
+		kt = tuiKeyCtrlU
 	case 'l':
-		kt = tea.KeyCtrlL
+		kt = tuiKeyCtrlL
 	case 'a':
-		kt = tea.KeyCtrlA
+		kt = tuiKeyCtrlA
 	case 'b':
-		kt = tea.KeyCtrlB
+		kt = tuiKeyCtrlB
 	case 'e':
-		kt = tea.KeyCtrlE
+		kt = tuiKeyCtrlE
 	case 'x':
-		kt = tea.KeyCtrlX
+		kt = tuiKeyCtrlX
 	default:
 		panic("keyMsgCtrl: unsupported letter")
 	}
-	return tea.KeyMsg{Type: kt}
+	return tuiKeyMsg{Type: kt}
 }
 
-func keyMsgCtrlS() tea.KeyMsg { return keyMsgCtrl('s') }
-func keyMsgCtrlO() tea.KeyMsg { return keyMsgCtrl('o') }
-func keyMsgCtrlR() tea.KeyMsg { return keyMsgCtrl('r') }
-func keyMsgCtrlT() tea.KeyMsg { return keyMsgCtrl('t') }
-func keyMsgCtrlU() tea.KeyMsg { return keyMsgCtrl('u') }
-func keyMsgCtrlL() tea.KeyMsg { return keyMsgCtrl('l') }
+func keyMsgCtrlS() tuiKeyMsg { return keyMsgCtrl('s') }
+func keyMsgCtrlO() tuiKeyMsg { return keyMsgCtrl('o') }
+func keyMsgCtrlR() tuiKeyMsg { return keyMsgCtrl('r') }
+func keyMsgCtrlT() tuiKeyMsg { return keyMsgCtrl('t') }
+func keyMsgCtrlU() tuiKeyMsg { return keyMsgCtrl('u') }
+func keyMsgCtrlL() tuiKeyMsg { return keyMsgCtrl('l') }
 
-func key(k string) tea.KeyMsg {
+func key(k string) tuiKeyMsg {
 	switch k {
 	case "up":
-		return tea.KeyMsg{Type: tea.KeyUp}
+		return tuiKeyMsg{Type: tea.KeyUp}
 	case "down":
-		return tea.KeyMsg{Type: tea.KeyDown}
+		return tuiKeyMsg{Type: tea.KeyDown}
 	case "left":
-		return tea.KeyMsg{Type: tea.KeyLeft}
+		return tuiKeyMsg{Type: tea.KeyLeft}
 	case "right":
-		return tea.KeyMsg{Type: tea.KeyRight}
+		return tuiKeyMsg{Type: tea.KeyRight}
 	case "alt+left":
-		return tea.KeyMsg{Type: tea.KeyLeft, Alt: true}
+		return tuiKeyMsg{Type: tea.KeyLeft, Alt: true}
 	case "alt+right":
-		return tea.KeyMsg{Type: tea.KeyRight, Alt: true}
+		return tuiKeyMsg{Type: tea.KeyRight, Alt: true}
 	case "enter":
-		return tea.KeyMsg{Type: tea.KeyEnter}
+		return tuiKeyMsg{Type: tea.KeyEnter}
 	case "f1":
-		return tea.KeyMsg{Type: tea.KeyF1}
+		return tuiKeyMsg{Type: tea.KeyF1}
 	case "f2":
-		return tea.KeyMsg{Type: tea.KeyF2}
+		return tuiKeyMsg{Type: tea.KeyF2}
 	case "f3":
-		return tea.KeyMsg{Type: tea.KeyF3}
+		return tuiKeyMsg{Type: tea.KeyF3}
 	case "esc":
-		return tea.KeyMsg{Type: tea.KeyEsc}
+		return tuiKeyMsg{Type: tea.KeyEsc}
 	case "ctrl+c":
-		return tea.KeyMsg{Type: tea.KeyCtrlC}
+		return tuiKeyMsg{Type: tuiKeyCtrlC}
 	default:
-		return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)}
+		return tuiKeyMsg{Type: tuiKeyRunes, Runes: []rune(k)}
 	}
 }
 
 func update(t *testing.T, m *Model, msg tea.Msg) tea.Cmd {
 	t.Helper()
+	switch input := msg.(type) {
+	case tuiKeyMsg:
+		msg = keyToTea(input)
+	case tuiMouseMsg:
+		msg = mouseToTea(input)
+	}
 	_, cmd := m.Update(msg)
 	return cmd
 }
@@ -533,7 +539,7 @@ func TestPlayerControlsRespectReportedCapabilities(t *testing.T) {
 		t.Fatalf("unsupported playback shortcuts were advertised: %q", hint)
 	}
 	m.mainSeek = &mainSeekGeom{lineY: 3, barX0: 0, barX1: 10}
-	_, mouseCmd := m.handleMainSeekMouse(tea.MouseMsg{X: 5, Y: 3, Button: tea.MouseButtonLeft, Action: tea.MouseActionPress})
+	_, mouseCmd := m.handleMainSeekMouse(tuiMouseMsg{X: 5, Y: 3, Button: tuiMouseLeft, Action: tuiMousePress})
 	if mouseCmd != nil {
 		t.Fatal("mouse seek dispatched for a transport without seek support")
 	}
@@ -585,7 +591,7 @@ func TestInconclusiveDLNAStatusKeepsMediaAndShowsSessionError(t *testing.T) {
 	if tb.mediaURL == "" || tb.filePath != "/media/movie.mp4" {
 		t.Fatalf("inconclusive startup cleared owned media: URL=%q path=%q", tb.mediaURL, tb.filePath)
 	}
-	if view := m.View(); !strings.Contains(view, errorMessage) {
+	if view := renderString(m); !strings.Contains(view, errorMessage) {
 		t.Fatalf("matching device player does not show DLNA startup error:\n%s", view)
 	}
 	owned.owned = false
@@ -647,7 +653,7 @@ func TestHelpOverlay(t *testing.T) {
 	if !m.showHelp {
 		t.Fatal("? did not open help")
 	}
-	view := m.View()
+	view := renderString(m)
 	for _, want := range []string{"ayuda", "espacio", "seek", "mute", "idleReason"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("help missing %q", want)
@@ -774,7 +780,7 @@ func TestViewPlayerCard(t *testing.T) {
 	m.tab().serverURL = "http://192.0.2.5:4321"
 	m.tab().stats = media.Stats{Requests: 3, BytesSent: 2 * 1024 * 1024}
 
-	view := m.View()
+	view := renderString(m)
 	for _, want := range []string{
 		"castui", "CastTestReceiverA", "192.0.2.24:8009",
 		"zodiaco_short.mp4", "PLAYING", "00:12 / 01:06",
@@ -792,7 +798,7 @@ func TestViewPicker(t *testing.T) {
 		{Name: "CastTestReceiverB", Host: "192.0.2.9", Port: 8009},
 	}})
 	m.width = 100
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "> ▶? CastTestReceiverA") || !strings.Contains(view, "CastTestReceiverB") || !strings.Contains(view, "no visto; disponibilidad desconocida") {
 		t.Fatalf("picker view:\n%s", view)
 	}

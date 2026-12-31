@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/devicesvc"
 	"github.com/leonisauro/castui/internal/remote"
@@ -29,14 +29,14 @@ func TestRemoteLifecycleIsolation(t *testing.T) {
 	if m.remoteErr != "" || m.remoteLast != "" || len(c.sessions[0].sentList()) != 0 {
 		t.Fatal("late command applied")
 	}
-	closeCmd := update(t, m, tea.KeyMsg{Type: tea.KeyCtrlD})
+	closeCmd := update(t, m, tuiKeyMsg{Type: tuiKeyCtrlD})
 	if closeCmd == nil || m.liveRemoteCaps() != nil {
 		t.Fatal("did not detach")
 	}
 	if _, cmd := m.openRemoteForDeviceProto(a, proto); cmd != nil {
 		t.Fatal("automatic reconnect")
 	}
-	retry := update(t, m, tea.KeyMsg{Type: tea.KeyCtrlR})
+	retry := update(t, m, tuiKeyMsg{Type: tuiKeyCtrlR})
 	if retry == nil {
 		t.Fatal("retry missing")
 	}
@@ -55,7 +55,7 @@ func TestRemoteLifecycleTimeoutAndLateResult(t *testing.T) {
 	if m.remoteOpening || !strings.Contains(m.remoteErr, "agotado") {
 		t.Fatal(m.remoteErr)
 	}
-	retry := update(t, m, tea.KeyMsg{Type: tea.KeyCtrlR})
+	retry := update(t, m, tuiKeyMsg{Type: tuiKeyCtrlR})
 	update(t, m, old())
 	if !m.remoteOpening || m.remoteErr != "" {
 		t.Fatal("late result changed retry")
@@ -136,7 +136,7 @@ func TestRemoteLifecycleLateConnector(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("connector not called")
 	}
-	update(t, m, tea.KeyMsg{Type: tea.KeyCtrlD})
+	update(t, m, tuiKeyMsg{Type: tuiKeyCtrlD})
 	close(release)
 	update(t, m, <-done)
 	if _, ok := svc.RemoteSessionFor(d.ID, ep.Protocol); ok || sess.closed != 1 || m.remoteOpening {

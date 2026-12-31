@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 )
@@ -30,7 +30,7 @@ func TestCastRemoteTransport(t *testing.T) {
 	if len(sess.calls) != before {
 		t.Fatalf("remote keys leaked into streaming session: %v", sess.calls[before:])
 	}
-	view := m.View()
+	view := renderString(m)
 	for _, want := range []string{"[ ▶❚❚ ]", "vol 40%", "00:30"} {
 		if !contains(view, want) {
 			t.Errorf("remote view missing %q:\n%s", want, view)
@@ -132,7 +132,7 @@ func TestRemoteMouseClickAndSeek(t *testing.T) {
 	m.tab().session = &ownershipTestSession{fakeSession: sess, owned: true}
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 0, Duration: 100 * time.Second}
 	update(t, m, key("k"))
-	_ = m.View()
+	_ = renderString(m)
 	l := m.layout()
 	if l == nil || !l.hasOrigin {
 		t.Fatal("fullscreen render must record a model-local layout with origin")
@@ -149,14 +149,14 @@ func TestRemoteMouseClickAndSeek(t *testing.T) {
 	if ppY < 0 {
 		t.Fatal("no playpause cell in layout")
 	}
-	runCmd(t, update(t, m, tea.MouseMsg{X: l.originX + 2 + ppX, Y: l.originY + 1 + ppY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: l.originX + 2 + ppX, Y: l.originY + 1 + ppY, Action: tuiMousePress, Button: tuiMouseLeft}))
 	if !rs.has("pause") {
 		t.Fatalf("mouse click on play did not route pause to the remote service: %v (streaming=%v)", rs.calls, sess.calls)
 	}
 	// seek: midpoint of the visible bar must land within a few % of 50%.
 	sess.calls = nil
 	midX := l.seek.barX0 + (l.seek.barW-1)/2
-	runCmd(t, update(t, m, tea.MouseMsg{X: l.originX + 2 + midX, Y: l.originY + 1 + l.seek.bodyY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: l.originX + 2 + midX, Y: l.originY + 1 + l.seek.bodyY, Action: tuiMousePress, Button: tuiMouseLeft}))
 	flushPendingSeek(t, m)
 	// duration 100s, barW>=16 => ~48-52s acceptable, inside bar.
 	ok := false
@@ -181,7 +181,7 @@ func TestRemoteResizeKeepsFocus(t *testing.T) {
 	if m.remoteFocus != before {
 		t.Fatalf("resize changed focus: %q -> %q", before, m.remoteFocus)
 	}
-	v := m.View()
+	v := renderString(m)
 	if len(v) == 0 {
 		t.Fatal("empty view after resize")
 	}
@@ -213,12 +213,12 @@ func TestCapabilitiesCastVsRoku(t *testing.T) {
 
 func TestInlineRemoteToggle(t *testing.T) {
 	m, _ := newTestModel(t)
-	v0 := m.View()
+	v0 := renderString(m)
 	update(t, m, key("g"))
 	if !m.showRemoteInline {
 		t.Fatal("g did not enable inline remote")
 	}
-	v1 := m.View()
+	v1 := renderString(m)
 	if !contains(v1, "[ ▶❚❚ ]") {
 		t.Fatalf("inline remote not rendered:\n%s", v1)
 	}

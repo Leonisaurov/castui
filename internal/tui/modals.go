@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/device"
 )
@@ -34,7 +34,7 @@ func (m *Model) openURLInput(tb *tab) {
 
 // urlKey is a small text field: runes append, backspace deletes, Enter
 // resolves, Esc cancels.
-func (m *Model) urlKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) urlKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
 	switch key {
 	case "esc":
@@ -65,10 +65,10 @@ func (m *Model) urlKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 		}
 	case "ctrl+u":
 		m.urlInput = ""
-	case " ":
+	case "space":
 		m.urlInput += " "
 	default:
-		if k.Type == tea.KeyRunes {
+		if k.Type == tuiKeyRunes {
 			m.urlInput += string(k.Runes)
 		}
 	}

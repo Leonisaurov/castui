@@ -5,36 +5,38 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/compat"
 )
 
 var (
 	titleStyle = lipgloss.NewStyle().Bold(true).
-			Foreground(lipgloss.AdaptiveColor{Light: "#111827", Dark: "#f9fafb"})
+			Foreground(compat.AdaptiveColor{Light: lipgloss.Color("#111827"), Dark: lipgloss.Color("#f9fafb")})
 	labelStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#6b7280", Dark: "#9ca3af"})
+			Foreground(compat.AdaptiveColor{Light: lipgloss.Color("#6b7280"), Dark: lipgloss.Color("#9ca3af")})
 	mutedStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#9ca3af", Dark: "#6b7280"})
+			Foreground(compat.AdaptiveColor{Light: lipgloss.Color("#9ca3af"), Dark: lipgloss.Color("#6b7280")})
 	errorStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("1"))
 	warnStyle   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("3"))
 	infoStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
 	footerStyle = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#6b7280", Dark: "#9ca3af"})
+			Foreground(compat.AdaptiveColor{Light: lipgloss.Color("#6b7280"), Dark: lipgloss.Color("#9ca3af")})
 	selectedStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("6"))
 	inputStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("6"))
 
 	activeTabStyle = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
 	tabStyle       = lipgloss.NewStyle().
-			Foreground(lipgloss.AdaptiveColor{Light: "#374151", Dark: "#d1d5db"})
+			Foreground(compat.AdaptiveColor{Light: lipgloss.Color("#374151"), Dark: lipgloss.Color("#d1d5db")})
 
 	cardStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.AdaptiveColor{Light: "#d1d5db", Dark: "#4b5563"}).
+			BorderForeground(compat.AdaptiveColor{Light: lipgloss.Color("#d1d5db"), Dark: lipgloss.Color("#4b5563")}).
 			Padding(0, 1)
 
 	helpBoxStyle = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
-			BorderForeground(lipgloss.AdaptiveColor{Light: "#d1d5db", Dark: "#4b5563"}).
+			BorderForeground(compat.AdaptiveColor{Light: lipgloss.Color("#d1d5db"), Dark: lipgloss.Color("#4b5563")}).
 			Padding(1, 2)
 
 	badgeBase   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0"))
@@ -56,7 +58,7 @@ var (
 // recorded origins by the same offset so clicks keep landing on the
 // drawn widgets. Remote placement is handled inside remoteView itself
 // (its layout stores absolute origins), so it is excluded here.
-func (m *Model) View() string {
+func (m *Model) View() tea.View {
 	m.viewMu.Lock()
 	defer m.viewMu.Unlock()
 
@@ -71,7 +73,10 @@ func (m *Model) View() string {
 		frame = m.pendingGraphics + frame
 		m.pendingGraphics = ""
 	}
-	return m.placeInFrame(screen, frame)
+	view := tea.NewView(m.placeInFrame(screen, frame))
+	view.AltScreen = true
+	view.MouseMode = tea.MouseModeCellMotion
+	return view
 }
 
 func (m *Model) frameAndScreen() (string, string) {

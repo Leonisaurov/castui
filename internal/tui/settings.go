@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/config"
 )
@@ -158,7 +158,7 @@ func (m *Model) settingsKey(key string) (tea.Model, tea.Cmd) {
 		} else {
 			m.settingsSet(m.settingsIdx, cycleAlignment(m.settingsCurrent(m.settingsIdx), -1))
 		}
-	case "right", "l", "tab", " ", "enter":
+	case "right", "l", "tab", "space", "enter":
 		if m.settingsIdx == 0 {
 			m.settingsSetAutoAdvance(!m.autoAdvance)
 		} else {

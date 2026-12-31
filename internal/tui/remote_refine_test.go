@@ -9,8 +9,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
@@ -42,8 +42,8 @@ func newBareModel(t *testing.T) (*Model, *bareSession) {
 	return m, s
 }
 
-func clickAt(l *remoteLayout, bodyX, bodyY int) tea.MouseMsg {
-	return tea.MouseMsg{X: l.originX + 2 + bodyX, Y: l.originY + 1 + bodyY, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}
+func clickAt(l *remoteLayout, bodyX, bodyY int) tuiMouseMsg {
+	return tuiMouseMsg{X: l.originX + 2 + bodyX, Y: l.originY + 1 + bodyY, Action: tuiMousePress, Button: tuiMouseLeft}
 }
 
 func cellOf(l *remoteLayout, id string) (int, int, bool) {
@@ -69,7 +69,7 @@ func TestInlineMouseClickAndSeek(t *testing.T) {
 	if m.remoteOpen || !m.showRemoteInline {
 		t.Fatalf("inline mode wrong: open=%v inline=%v", m.remoteOpen, m.showRemoteInline)
 	}
-	_ = m.View()
+	_ = renderString(m)
 	l := m.layout()
 	if l == nil || !l.hasOrigin {
 		t.Fatal("inline render must record origin")
@@ -147,7 +147,7 @@ func TestSeekGeometryMatchesRenderedLine(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 42 * time.Second, Duration: 100 * time.Second}
 	update(t, m, key("k"))
-	v := m.View()
+	v := renderString(m)
 	l := m.layout()
 	line := m.seekLine(m.tab(), remoteBodyW)
 	if lipgloss.Width(line) > remoteBodyW {
@@ -183,8 +183,8 @@ func TestMultipleModelsIndependentLayouts(t *testing.T) {
 	update(t, m2, key("k"))
 	// different sizes -> different origins
 	_, _ = m2.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
-	_ = m1.View()
-	_ = m2.View()
+	_ = renderString(m1)
+	_ = renderString(m2)
 	l1, l2 := m1.layout(), m2.layout()
 	if l1 == l2 {
 		t.Fatal("models share layout pointer")
@@ -203,7 +203,7 @@ func TestMultipleModelsIndependentLayouts(t *testing.T) {
 	// Now inline m2 at width 80 (stacked origin != 3) and click it there.
 	m2.remoteOpen = false
 	m2.showRemoteInline = true
-	_ = m2.View()
+	_ = renderString(m2)
 	if m2.layout().originY == l1.originY && l1.originY == 3 {
 		// stacked inline origin depends on panel heights; if it coincides, still
 		// require zero cross-talk below.
@@ -224,7 +224,7 @@ func TestResizeInvalidatesLayout(t *testing.T) {
 	attachRemoteSvc(t, m, rs, "TESTSERIAL0001")
 	m.tab().state = cast.State{PlayerState: "PLAYING", Duration: 100 * time.Second}
 	update(t, m, key("g"))
-	_ = m.View()
+	_ = renderString(m)
 	if m.layout() == nil {
 		t.Fatal("no layout")
 	}
@@ -238,7 +238,7 @@ func TestResizeInvalidatesLayout(t *testing.T) {
 	if sess.has("Seek") {
 		t.Fatalf("stale click seeked: %v", sess.calls)
 	}
-	_ = m.View()
+	_ = renderString(m)
 	if m.layout() == nil || m.layout() == old {
 		t.Fatal("re-render must rebuild layout")
 	}
@@ -380,7 +380,7 @@ func TestASCIIFallbackRendering(t *testing.T) {
 	}
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 30 * time.Second, Duration: 96 * time.Second}
 	update(t, m, key("k"))
-	v := m.View()
+	v := renderString(m)
 	for _, r := range v {
 		if r > 127 {
 			// allow accented Spanish letters in text? ASCII mode should avoid
@@ -408,7 +408,7 @@ func TestASCIIFallbackRendering(t *testing.T) {
 	// inline ascii too
 	update(t, m, key("esc"))
 	update(t, m, key("g"))
-	v2 := m.View()
+	v2 := renderString(m)
 	if strings.ContainsAny(v2, "╭╮╰╯▣◎") {
 		t.Fatalf("ascii inline still unicode borders/icons:\n%s", v2)
 	}
@@ -423,7 +423,7 @@ func TestUnicodeRenderingPreserved(t *testing.T) {
 	}
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 30 * time.Second, Duration: 96 * time.Second}
 	update(t, m, key("k"))
-	v := m.View()
+	v := renderString(m)
 	for _, want := range []string{"╭", "▶", "▣"} {
 		if !strings.Contains(v, want) {
 			t.Fatalf("unicode view missing %q:\n%s", want, v)
@@ -492,13 +492,13 @@ func TestConcurrentRendersIndependent(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 20; j++ {
-				_ = m1.View()
+				_ = renderString(m1)
 			}
 		}()
 		go func() {
 			defer wg.Done()
 			for j := 0; j < 20; j++ {
-				_ = m2.View()
+				_ = renderString(m2)
 			}
 		}()
 	}

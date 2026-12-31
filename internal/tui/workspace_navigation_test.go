@@ -18,7 +18,7 @@ func TestWorkspacePrimaryModesRenderAndPreservePlayback(t *testing.T) {
 	tb.mediaTitle = "current-item.mp4"
 	tb.mediaURL = "http://127.0.0.1/current-item.mp4"
 
-	view := m.View()
+	view := renderString(m)
 	for _, want := range []string{"Cast", "Remote Control", "Settings", "Files", "Library"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("Cast workspace missing navigation label %q:\n%s", want, view)

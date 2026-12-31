@@ -7,7 +7,7 @@ import (
 	"time"
 	"unicode"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
@@ -236,7 +236,7 @@ func (m *Model) submitPairing() tea.Cmd {
 	}
 }
 
-func (m *Model) remotePairKey(k tea.KeyMsg, key string) (tea.Model, tea.Cmd) {
+func (m *Model) remotePairKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 	if m.remotePairBusy {
 		if key == "esc" {
 			m.resetPairing()

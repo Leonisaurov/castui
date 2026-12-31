@@ -3,8 +3,7 @@ package tui
 import (
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/config"
 )
@@ -118,7 +117,7 @@ func placeBlock(frame string, dx, dy int) string {
 // unalignMouse converts a terminal mouse position back into the
 // un-aligned frame coordinates that row-only handlers (browser list,
 // queue rows) expect. Only applies when the last rendered screen matches.
-func (m *Model) unalignMouse(msg tea.MouseMsg, screen string) tea.MouseMsg {
+func (m *Model) unalignMouse(msg tuiMouseMsg, screen string) tuiMouseMsg {
 	if m.alignOffScreen != screen || (m.alignOffX == 0 && m.alignOffY == 0) {
 		return msg
 	}

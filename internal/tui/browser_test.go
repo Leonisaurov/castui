@@ -53,7 +53,7 @@ func TestBrowserListsDirsThenMedia(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("entries = %v, want %v", got, want)
 	}
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "movie.mp4") || !strings.Contains(view, "2.0 KB") {
 		t.Fatalf("browser view missing file/size:\n%s", view)
 	}
@@ -278,7 +278,7 @@ func TestBrowserKeepsCurrentPlaybackVisibleInHeader(t *testing.T) {
 	tb.mediaTitle = "Current Movie"
 	tb.state = cast.State{PlayerState: "PLAYING"}
 	m.browserOpen = true
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "Cast") || !strings.Contains(view, "Files") || !strings.Contains(view, "Library") || !strings.Contains(view, "Current Movie") {
 		t.Fatalf("browser header lost mode or active playback context:\n%s", view)
 	}

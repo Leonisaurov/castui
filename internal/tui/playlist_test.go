@@ -36,8 +36,8 @@ func TestPlaylistQueueRoundTrip(t *testing.T) {
 	tb.state.PlayerState = "PLAYING"
 	tb.mediaURL = "active"
 	playlistKeys(t, m, "c", "p", "n", "A", "enter", "r", "Cine", "enter", "e", "down", "[", "down", "down", "x", "esc", "enter")
-	if m.playlist == nil || !strings.Contains(m.View(), "Cine") || tb.q.Len() != 5 || tb.mediaURL != "active" || len(sess.calls) != 0 {
-		t.Fatalf("active queue: %s", m.View())
+	if m.playlist == nil || !strings.Contains(renderString(m), "Cine") || tb.q.Len() != 5 || tb.mediaURL != "active" || len(sess.calls) != 0 {
+		t.Fatalf("active queue: %s", renderString(m))
 	}
 	if _, err := os.Stat(c); err != nil {
 		t.Fatal(err)
@@ -78,8 +78,8 @@ func TestPlaylistMissingAndFailedWrite(t *testing.T) {
 	playlistKeys(t, m, "c", "p", "enter", "e", "x")
 	data, err := os.ReadFile(config.Path())
 	it, _ := tb.q.Current()
-	if err != nil || string(data) != "{" || it.Source.Path != "original" || len(m.playlists[0].Paths) != 1 || !strings.Contains(m.View(), "No se pudo guardar") {
-		t.Fatal(m.View(), err)
+	if err != nil || string(data) != "{" || it.Source.Path != "original" || len(m.playlists[0].Paths) != 1 || !strings.Contains(renderString(m), "No se pudo guardar") {
+		t.Fatal(renderString(m), err)
 	}
 }
 
@@ -87,8 +87,8 @@ func TestPlaylistOrderNamesAndCancel(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.tab().q.Replace(m.localItem("a.mp4"))
 	playlistKeys(t, m, "c", "p", "n", "A", "enter", "n", "B", "enter", "[", "r", "a", "enter")
-	if !strings.Contains(m.View(), "Nombre en uso") {
-		t.Fatal(m.View())
+	if !strings.Contains(renderString(m), "Nombre en uso") {
+		t.Fatal(renderString(m))
 	}
 	playlistKeys(t, m, "esc", "esc", "p")
 	st, err := config.Load()

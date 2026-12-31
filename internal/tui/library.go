@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/config"
 )
@@ -95,7 +95,7 @@ func (m *Model) beginLibraryRename() {
 	}
 }
 
-func (m *Model) libraryRenameKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) libraryRenameKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	switch k.String() {
 	case "esc":
 		m.libraryRename = false
@@ -125,7 +125,7 @@ func (m *Model) libraryRenameKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
 			m.libraryRenameInput = m.libraryRenameInput[:len(m.libraryRenameInput)-size]
 		}
 	default:
-		if k.Type == tea.KeyRunes {
+		if k.Type == tuiKeyRunes {
 			if m.libraryRenameReplace {
 				m.libraryRenameInput = ""
 				m.libraryRenameReplace = false

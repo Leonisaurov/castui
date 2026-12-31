@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 )
@@ -24,7 +24,7 @@ func TestInlineRemoteSideBySideWide(t *testing.T) {
 	if !m.showRemoteInline {
 		t.Fatal("g did not open the inline remote")
 	}
-	raw := m.View()
+	raw := renderString(m)
 	v := stripANSI(raw)
 	l := m.layout()
 	if l == nil || !l.hasOrigin {
@@ -72,7 +72,7 @@ func TestInlineRemoteStacksVerticallyOnNarrowerTerminal(t *testing.T) {
 	m.tab().state = cast.State{PlayerState: "PLAYING", Position: 0, Duration: 100 * time.Second}
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
 	runCmd(t, update(t, m, key("g")))
-	v := stripANSI(m.View())
+	v := stripANSI(renderString(m))
 	l := m.layout()
 	if l == nil || !l.hasOrigin {
 		t.Fatal("inline remote layout missing")
@@ -101,7 +101,7 @@ func TestInlineRemoteStacksVerticallyOnNarrowerTerminal(t *testing.T) {
 func TestStackedPlayerIsCentered(t *testing.T) {
 	m, _ := newTestModel(t)
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 30})
-	lines := strings.Split(stripANSI(m.View()), "\n")
+	lines := strings.Split(stripANSI(renderString(m)), "\n")
 	found := false
 	for _, ln := range lines {
 		if !strings.Contains(ln, "REPRODUC") {
@@ -123,7 +123,7 @@ func TestShortTerminalDropsRailAndCompactsFooter(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.tab().state = cast.State{PlayerState: "PLAYING"}
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 14})
-	v := stripANSI(m.View())
+	v := stripANSI(renderString(m))
 	if strings.Contains(v, "SERVIDOR") || strings.Contains(v, "DISPOSITIVO") {
 		t.Fatalf("short terminal must drop the device rail:\n%s", v)
 	}
@@ -142,7 +142,7 @@ func TestStackedShortTerminalDropsRail(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.tab().state = cast.State{PlayerState: "PLAYING"}
 	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 16})
-	v := stripANSI(m.View())
+	v := stripANSI(renderString(m))
 	if strings.Contains(v, "SERVIDOR") {
 		t.Fatalf("short stacked terminal must drop the rail:\n%s", v)
 	}
@@ -161,10 +161,10 @@ func TestBrowserUnsupportedMouseClickExplains(t *testing.T) {
 	m.browserList = []browserEntry{{name: "notas.txt", path: "/tmp/notas.txt", kind: kindUnsupported}}
 	m.browserIdx = 0
 	m.browserOffset = 0
-	_ = m.View() // establish the actual workspace chrome and frame alignment
+	_ = renderString(m) // establish the actual workspace chrome and frame alignment
 	// A press on the already-selected row is the double-click open action.
 	chromeLines := m.workspaceChromeLineCount(m.tab())
-	runCmd(t, update(t, m, tea.MouseMsg{X: m.alignOffX + 1, Y: m.alignOffY + 5 + chromeLines, Action: tea.MouseActionPress, Button: tea.MouseButtonLeft}))
+	runCmd(t, update(t, m, tuiMouseMsg{X: m.alignOffX + 1, Y: m.alignOffY + 5 + chromeLines, Action: tuiMousePress, Button: tuiMouseLeft}))
 	if !strings.Contains(m.notice, "formato no soportado") {
 		t.Fatalf("unsupported mouse click gave no feedback: notice=%q", m.notice)
 	}

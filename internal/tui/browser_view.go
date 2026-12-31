@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // Redesigned media browser.
@@ -487,8 +487,8 @@ func (m *Model) browserHint() string {
 // handleBrowserMouse: click a row to select, double-click (two presses on
 // the same row) to open/play. The workspace chrome precedes the browser's
 // title, breadcrumb, search and filter lines.
-func (m *Model) handleBrowserMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+func (m *Model) handleBrowserMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
+	if msg.Action != tuiMousePress || msg.Button != tuiMouseLeft {
 		return m, nil
 	}
 	win := m.browserListWindow()
@@ -540,8 +540,8 @@ func (m *Model) handleBrowserMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
 	return m, m.requestBrowserPreview()
 }
 
-func (m *Model) handleQueueMouse(msg tea.MouseMsg) (tea.Model, tea.Cmd) {
-	if msg.Action != tea.MouseActionPress || msg.Button != tea.MouseButtonLeft {
+func (m *Model) handleQueueMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
+	if msg.Action != tuiMousePress || msg.Button != tuiMouseLeft {
 		return m, nil
 	}
 	// queueView: workspace chrome, title, blank line, then queue rows.

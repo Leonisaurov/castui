@@ -14,7 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
+	tea "charm.land/bubbletea/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
@@ -1369,36 +1369,40 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 
 	case tea.MouseMsg:
-		if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
-			g := *tb.seek.drag
-			switch msg.Action {
-			case tea.MouseActionMotion:
-				m.dragSeek(tb, g, msg.X, false)
-				return m, nil
-			case tea.MouseActionRelease:
-				m.dragSeek(tb, g, msg.X, true)
-				return m, nil
-			}
-		}
-		if m.browserOpen {
-			return m.handleBrowserMouse(m.unalignMouse(msg, screenBrowser))
-		}
-		if m.queueOpen {
-			if m.playlist != nil || m.historyPanel != nil {
-				return m, nil
-			}
-			return m.handleQueueMouse(m.unalignMouse(msg, screenQueue))
-		}
-		if m.remoteOpen || m.showRemoteInline {
-			return m.handleRemoteMouse(msg)
-		}
-		// Main-screen clickable seek bar (mouse press on the drawn bar).
-		return m.handleMainSeekMouse(msg)
+		return m.updateMouse(mouseFromTea(msg))
 
-	case tea.KeyMsg:
-		return m.handleKey(msg)
+	case tea.KeyPressMsg:
+		return m.handleKey(keyFromTea(msg))
 	}
 	return m, nil
+}
+
+func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
+	if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
+		g := *tb.seek.drag
+		switch mouse.Action {
+		case tuiMouseMotion:
+			m.dragSeek(tb, g, mouse.X, false)
+			return m, nil
+		case tuiMouseRelease:
+			m.dragSeek(tb, g, mouse.X, true)
+			return m, nil
+		}
+	}
+	if m.browserOpen {
+		return m.handleBrowserMouse(m.unalignMouse(mouse, screenBrowser))
+	}
+	if m.queueOpen {
+		if m.playlist != nil || m.historyPanel != nil {
+			return m, nil
+		}
+		return m.handleQueueMouse(m.unalignMouse(mouse, screenQueue))
+	}
+	if m.remoteOpen || m.showRemoteInline {
+		return m.handleRemoteMouse(mouse)
+	}
+	// Main-screen clickable seek bar (mouse press on the drawn bar).
+	return m.handleMainSeekMouse(mouse)
 }
 
 // bindSessionCapabilities records which optional interfaces the backend
@@ -1512,7 +1516,7 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 	return nil
 }
 
-func (m *Model) handleKey(k tea.KeyMsg) (tea.Model, tea.Cmd) {
+func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
 	if key == "ctrl+c" {
 		return m.quit()
@@ -1804,7 +1808,7 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	switch key {
-	case " ":
+	case "space":
 		switch tb.state.PlayerState {
 		case "PAUSED":
 			if !capabilitiesFor(tb).Play {

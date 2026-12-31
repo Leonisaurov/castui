@@ -6,20 +6,19 @@ import (
 	"testing"
 	"time"
 
-	tea "github.com/charmbracelet/bubbletea"
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 )
 
 const (
-	teaMousePress   = tea.MouseActionPress
-	teaMouseMotion  = tea.MouseActionMotion
-	teaMouseRelease = tea.MouseActionRelease
+	teaMousePress   = tuiMousePress
+	teaMouseMotion  = tuiMouseMotion
+	teaMouseRelease = tuiMouseRelease
 )
 
-func mouseAt(x, y int, action tea.MouseAction) tea.MouseMsg {
-	return tea.MouseMsg{X: x, Y: y, Action: action, Button: tea.MouseButtonLeft}
+func mouseAt(x, y int, action tuiMouseAction) tuiMouseMsg {
+	return tuiMouseMsg{X: x, Y: y, Action: action, Button: tuiMouseLeft}
 }
 
 func TestSeekCoalescesToLastIntentAndConfirmsReceiverPosition(t *testing.T) {

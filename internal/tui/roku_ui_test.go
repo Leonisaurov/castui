@@ -112,7 +112,7 @@ func TestRokuRelativeVolumeUI(t *testing.T) {
 		t.Fatal("r did not refresh status")
 	}
 
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "vol sistema (↑/↓)") {
 		t.Fatalf("view does not show relative volume:\n%s", view)
 	}
@@ -131,7 +131,7 @@ func TestPickerShowsRokuHint(t *testing.T) {
 	defer m.Shutdown()
 	m.width = 100
 
-	view := m.View()
+	view := renderString(m)
 	if !strings.Contains(view, "CastTestReceiverA") || !strings.Contains(view, "[roku-ecp]") {
 		t.Fatalf("picker view:\n%s", view)
 	}
@@ -139,7 +139,7 @@ func TestPickerShowsRokuHint(t *testing.T) {
 		t.Fatalf("hint shown for the non-selected Cast device:\n%s", view)
 	}
 	update(t, m, key("down"))
-	view = m.View()
+	view = renderString(m)
 	if !strings.Contains(view, "↳ instala Media Assistant (canal 782875)") {
 		t.Fatalf("selected Roku hint missing:\n%s", view)
 	}
@@ -154,7 +154,7 @@ func TestRokuHintBannerAfterConnect(t *testing.T) {
 	if m.tab().hintBanner != r.hint {
 		t.Fatalf("hintBanner = %q", m.tab().hintBanner)
 	}
-	if view := m.View(); !strings.Contains(view, "Roku: instala Media Assistant") {
+	if view := renderString(m); !strings.Contains(view, "Roku: instala Media Assistant") {
 		t.Fatalf("banner missing:\n%s", view)
 	}
 }

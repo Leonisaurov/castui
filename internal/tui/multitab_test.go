@@ -8,8 +8,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	tea "github.com/charmbracelet/bubbletea"
-	"github.com/charmbracelet/lipgloss"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
@@ -345,7 +345,7 @@ func TestTabBarWidthsAndActiveTab(t *testing.T) {
 		if wantActive != "" && !strings.Contains(bar, wantActive) {
 			t.Fatalf("active tab %q missing from %q", wantActive, bar)
 		}
-		view := m.View()
+		view := renderString(m)
 		if !strings.Contains(view, "Tab pestañas") || !strings.Contains(view, "ctrl+w") || !strings.Contains(view, "k mando") {
 			t.Fatalf("footer incoherent:\n%s", view)
 		}
@@ -362,7 +362,7 @@ func TestTabBarWidthsAndActiveTab(t *testing.T) {
 	tbR.mediaTitle = "reproducción externa"
 	m.active = 1
 	assertBar(t, "RokuTestReceiver")
-	if view := m.View(); !strings.Contains(view, "reproducción externa") || !strings.Contains(view, "PLAYING") {
+	if view := renderString(m); !strings.Contains(view, "reproducción externa") || !strings.Contains(view, "PLAYING") {
 		t.Fatalf("Roku external card missing:\n%s", view)
 	}
 	if bar := m.tabBarView(); !strings.Contains(bar, "▶") {
@@ -389,7 +389,7 @@ func TestTabBarWidthsAndActiveTab(t *testing.T) {
 
 	// Help stays coherent with the tab keys.
 	m.showHelp = true
-	help := m.View()
+	help := renderString(m)
 	for _, want := range []string{"tab / shift+tab", "ctrl+w", "1..9", "control completo (sin remapeo de comandos)"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help missing %q", want)
@@ -466,7 +466,7 @@ func TestExternalPlaybackLabel(t *testing.T) {
 	if tb.mediaTitle != "reproducción externa" {
 		t.Fatalf("title = %q", tb.mediaTitle)
 	}
-	if view := m.View(); !strings.Contains(view, "PLAYING") {
+	if view := renderString(m); !strings.Contains(view, "PLAYING") {
 		t.Fatalf("view does not show external state:\n%s", view)
 	}
 	update(t, m, statusMsg{tabID: tb.id, state: cast.State{PlayerState: "IDLE", IdleReason: "CANCELLED"}})

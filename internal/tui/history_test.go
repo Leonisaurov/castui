@@ -65,13 +65,13 @@ func TestHistoryPrivacyRetentionAndOptOut(t *testing.T) {
 	}
 	tb.dev.ID = "fixture-two"
 	playlistKeys(t, m, "c", "h")
-	if !strings.Contains(m.View(), "Desactivado") || strings.Contains(m.View(), "fixture.mp4") {
-		t.Fatal(m.View())
+	if !strings.Contains(renderString(m), "Desactivado") || strings.Contains(renderString(m), "fixture.mp4") {
+		t.Fatal(renderString(m))
 	}
 	tb.dev.ID = ""
 	playlistKeys(t, m, "a")
-	if len(m.history) != 1 || !strings.Contains(m.View(), "persistente") {
-		t.Fatal(m.View())
+	if len(m.history) != 1 || !strings.Contains(renderString(m), "persistente") {
+		t.Fatal(renderString(m))
 	}
 	tb.dev.ID = "fixture-one"
 	playlistKeys(t, m, "esc", "esc")
@@ -192,17 +192,17 @@ func TestHistoryExplicitPlayback(t *testing.T) {
 			switch mode {
 			case "missing", "busy tab":
 				if cmd != nil || len(s.calls) != 0 || m.historyPanel == nil || m.historyPanel.status == "" {
-					t.Fatal(m.View())
+					t.Fatal(renderString(m))
 				}
 				return
 			case "invalid", "no seek":
-				if cmd != nil || !strings.Contains(m.View(), "r reiniciar") {
-					t.Fatal(m.View())
+				if cmd != nil || !strings.Contains(renderString(m), "r reiniciar") {
+					t.Fatal(renderString(m))
 				}
 				cmd = update(t, m, key("r"))
 			}
 			if cmd == nil {
-				t.Fatal(m.View())
+				t.Fatal(renderString(m))
 			}
 			update(t, m, cmd())
 			it, _ := tb.q.Current()
@@ -232,7 +232,7 @@ func TestHistoryWriteFailure(t *testing.T) {
 	}
 	playlistKeys(t, m, "c", "h", "a")
 	data, err := os.ReadFile(config.Path())
-	if err != nil || string(data) != "{" || len(m.history[id]) != 1 || !strings.Contains(m.View(), "Error al guardar") {
-		t.Fatal(m.View(), err)
+	if err != nil || string(data) != "{" || len(m.history[id]) != 1 || !strings.Contains(renderString(m), "Error al guardar") {
+		t.Fatal(renderString(m), err)
 	}
 }

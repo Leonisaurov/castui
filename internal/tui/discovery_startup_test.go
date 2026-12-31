@@ -25,7 +25,7 @@ func TestInitialPickerIsReadyBeforeDiscoveryStarts(t *testing.T) {
 
 	start := time.Now()
 	cmd := m.Init()
-	view := m.View()
+	view := renderString(m)
 	if elapsed := time.Since(start); elapsed > 100*time.Millisecond {
 		t.Fatalf("initial TUI rendering took %s before discovery ran", elapsed)
 	}

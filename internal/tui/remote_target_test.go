@@ -122,7 +122,7 @@ func TestRemoteTargetChooserIsBoundToActiveDeviceWorkspace(t *testing.T) {
 	m.remoteOpen = true
 
 	update(t, m, key("d"))
-	view := m.View()
+	view := renderString(m)
 	for _, want := range []string{
 		"destinos remotos", "AlphaTestReceiver", "enter abre", "esc volver",
 	} {
@@ -187,7 +187,7 @@ func TestNoTabRemoteOpenRequiresExplicitTargetSelection(t *testing.T) {
 		t.Fatalf("remote open silently selected a target: cmd=%v target=%q sessions=%d", cmd, m.remoteDeviceID, conn.sessionCount())
 	}
 	update(t, m, key("d"))
-	if view := m.View(); !strings.Contains(view, "AlphaTestReceiver") {
+	if view := renderString(m); !strings.Contains(view, "AlphaTestReceiver") {
 		t.Fatalf("no-tab remote target chooser missing:\n%s", view)
 	}
 	update(t, m, key("esc"))
@@ -246,7 +246,7 @@ func TestRemoteTargetRefreshRegistersDevicesWithoutOpeningSessions(t *testing.T)
 		t.Fatal("opening the target picker must not scan or connect")
 	}
 	update(t, m, key("d"))
-	if scanCalls != 0 || strings.Contains(m.View(), "DiscoveredTestReceiver") {
+	if scanCalls != 0 || strings.Contains(renderString(m), "DiscoveredTestReceiver") {
 		t.Fatal("opening or browsing the target picker started discovery")
 	}
 	cmd := update(t, m, key("r"))
@@ -254,8 +254,8 @@ func TestRemoteTargetRefreshRegistersDevicesWithoutOpeningSessions(t *testing.T)
 		t.Fatal("explicit refresh did not start discovery")
 	}
 	runCmdUpdate(t, m, cmd)
-	if scanCalls != 1 || m.deviceScanning || !strings.Contains(m.View(), "DiscoveredTestReceiver") {
-		t.Fatalf("refresh result: calls=%d scanning=%v view:\n%s", scanCalls, m.deviceScanning, m.View())
+	if scanCalls != 1 || m.deviceScanning || !strings.Contains(renderString(m), "DiscoveredTestReceiver") {
+		t.Fatalf("refresh result: calls=%d scanning=%v view:\n%s", scanCalls, m.deviceScanning, renderString(m))
 	}
 	if m.remoteDeviceID != "" || conn.sessionCount() != 0 || len(m.tabs) != 0 || connected != 0 {
 		t.Fatalf("refresh opened a session or affected streaming: target=%q remotes=%d tabs=%d connects=%d", m.remoteDeviceID, conn.sessionCount(), len(m.tabs), connected)

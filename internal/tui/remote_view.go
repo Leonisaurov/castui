@@ -5,7 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/lipgloss"
+	"charm.land/lipgloss/v2"
+	"charm.land/lipgloss/v2/compat"
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/remote"
@@ -51,13 +52,13 @@ const remoteMinBodyW = 24
 // of wide buttons so no cell is ever clipped.
 const remoteCompactW = 24
 
-var accentColor = lipgloss.AdaptiveColor{Light: "#0f766e", Dark: "#2dd4bf"}
+var accentColor = compat.AdaptiveColor{Light: lipgloss.Color("#0f766e"), Dark: lipgloss.Color("#2dd4bf")}
 
 var (
 	remoteShell = lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).
 			BorderForeground(accentColor).
 			Padding(0, 1).
-			Width(remoteBodyW + 4)
+			Width(remoteBodyW + 6)
 	btnFace    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15"))
 	btnFocus   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
 	btnFlash   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("2"))
@@ -340,20 +341,20 @@ func (m *Model) shellForModeWidth(bodyW int) lipgloss.Style {
 	s := lipgloss.NewStyle().
 		BorderForeground(accentColor).
 		Padding(0, 1).
-		Width(bodyW + 4)
+		Width(bodyW + 6)
 	if !m.isASCII() {
 		s = lipgloss.NewStyle().
 			Border(lipgloss.RoundedBorder()).
 			BorderForeground(accentColor).
 			Padding(0, 1).
-			Width(bodyW + 4)
+			Width(bodyW + 6)
 		return s
 	}
 	return lipgloss.NewStyle().
 		Border(lipgloss.Border{Top: "-", Bottom: "-", Left: "|", Right: "|", TopLeft: "+", TopRight: "+", BottomLeft: "+", BottomRight: "+"}).
 		BorderForeground(accentColor).
 		Padding(0, 1).
-		Width(bodyW + 4)
+		Width(bodyW + 6)
 }
 
 // shellForMode returns the rounded (unicode) or plain (ascii) shell style for
