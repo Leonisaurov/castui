@@ -174,3 +174,22 @@ Phase XXXI completed the Bubble Tea v2 migration after the queue checkpoint
 was qualified. Next: investigate cancelable, bounded Roku long-distance seek
 with receiver re-observation, then continue TUI visual polish and PTY evidence
 across compact, medium and wide sizes.
+
+## Phase XXXII checkpoint — v2 key regressions and Roku trickplay recovery
+
+Phase XXXI's migration is extended with real v2 Space-message regressions and
+legacy space-binding normalization. Key release is not needed for safety.
+Roku seek stays coalesced and capped at six 10-second ECP Fwd/Rev keypresses;
+fresh status is delivered during seek, cancellation and replacement are checked
+between steps, and a single state correction is permitted only after fresh
+owned-session ECP verification. If state cannot be confirmed, progress becomes
+unknown/stale. Fixtures cover delayed Fwd, repeats, release, pause observation,
+interruption, stop, close, replacement and late replies.
+
+Exact code SHA `f6178cc51e709d13bfc7a11febd90ec393f871ff`; hosted CI 6/6
+(`52938631272`), Runtime 4/4 (`52938631356`), Distribution 5/5
+(`52938631336`), all successful on this exact SHA.
+The PTY capture is in `docs/evidence/bubbletea-v2-space-settings-resize-mouse-40x18-to-100x40.ansi`.
+No Roku hardware or physical mouse was used. The next playback slice is
+long-distance Roku seeking with bounded batches and receiver re-observation;
+then responsive TUI polish. DLNA STOPPED remains ambiguous.

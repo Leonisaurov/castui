@@ -1134,3 +1134,60 @@ Next increment: investigate bounded, cancelable Roku long-distance seeking
 with fresh receiver re-observation and visible correction/error states; then
 continue visual TUI refinement at compact, medium and wide terminal sizes.
 DLNA STOPPED remains ambiguous and does not authorize automatic queue advance.
+
+## Phase XXXII — v2 Space input and bounded Roku seek recovery
+
+A post-migration audit used actual Bubble Tea v2 `tea.KeyPressMsg` values and
+reproduced three Space regressions: browser text lost spaces, device Info did
+not open, and Full Settings did not adjust its selected preference. Text is now
+preserved for `KeySpace`; action/settings handlers accept v2's `space` name;
+legacy persisted `" "` bindings normalize to `space`. Key release is explicitly
+ignored, since terminal repeat/hold behavior must not depend on a release being
+reported. Real v2 message tests cover all three controls and legacy binding
+behavior.
+
+Roku ECP uses finite `/keypress/Fwd` and `/keypress/Rev` requests (the official
+ECP contract defines keypress as press and release; CastUI does not use
+`keydown`). Media Assistant may nevertheless remain in trickplay if an
+interrupted request never returns it to playback. Seek work remains coalesced
+and bounded to at most six 10-second steps. The session checks cancellation,
+stop and load epoch between steps. Fresh receiver status continues to reach the
+TUI while a seek is in flight. An interrupted seek may send at most one
+explicit correction, only for the still-owned load and after fresh ECP state:
+resume PLAYING if that was the known pre-seek state, or preserve PAUSED. An
+unverifiable recovery freezes display progress as unknown/stale instead of
+projecting false motion. Escape, tab switch and close cancel pending/in-flight
+seek and discard late replies. This fixture demonstrates bounded requests and
+state recovery; it does not establish the cause of behavior on Eleanor's
+physical Roku.
+
+Qualification at code SHA `f6178cc51e709d13bfc7a11febd90ec393f871ff`:
+
+```text
+bash /tmp/check test -p=1 ./... -count=1 -timeout=180s  PASS
+bash /tmp/check vet ./...                                  PASS
+bash /tmp/check build -p=1 ./...                           PASS
+bash /tmp/check test -race -p=1 ./internal/roku ./internal/tui ... PASS
+```
+
+The hosted Linux/Go-floor/race/protocol/native CI run is
+[52938631272](https://github.com/Leonisaurov/castui/actions/runs/52938631272);
+Termux Runtime is
+[52938631356](https://github.com/Leonisaurov/castui/actions/runs/52938631356);
+distribution is
+[52938631336](https://github.com/Leonisaurov/castui/actions/runs/52938631336).
+All three exact-SHA workflows completed successfully: CI 6/6, Termux Runtime
+4/4 (aarch64, x86_64, armv7, i686), and distribution 5/5 (Arch plus four
+Termux packages).
+
+A Linux PTY exercised resize 40x18 → 100x40, keyboard `C` to open Settings,
+SGR mouse input and `q` to exit. See
+[`evidence/bubbletea-v2-space-settings-resize-mouse-40x18-to-100x40.ansi`](evidence/bubbletea-v2-space-settings-resize-mouse-40x18-to-100x40.ansi),
+SHA-256 `2a5c3f49cd5dbfeefe0bce1ca487830ecbfccc4f5ba989f529c09908a8fdba05`.
+The mouse bytes were injected through a PTY, not a physical mouse. Physical
+Roku/receiver behavior, owner terminal, and actual remote input remain NOT
+TESTED. No LAN, hardware or Android TV AVD was used.
+
+Next: bounded Roku long-distance seek batches with real re-observation,
+progress/no-progress deadlines and cancellation; then visual refinement across
+compact, medium and wide layouts. Do not claim absolute Roku seek precision.

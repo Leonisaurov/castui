@@ -1,0 +1,65 @@
+=== RUN   TestPTYInteractiveResizeAndSettings
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ●[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2 
+ Settings  F3 
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m  Cast · CastTestRece… [1m●[m conectado
+REPRODUCIENDO			[1m IDLE [m
+[8G[1K	  [1m(sin medio cargado)[m
+  [1m( )[m     00:00 / --:--
+[8G[1K   ░░░░░░░░░░░░░░░░░░░░░░░░░░░░
+[8G[1K   left/right ±10s · shift+lef…[11;11H[◀◀ 10] [▶] [▶▶ 10]    vol ?[12;11Hcola vacía · l archivos par…
+espacio pausa · ? ayuda · q salir[H[2J[1m1 CastTestReceiverA ●[m │ +[K
+[1m[Cast  F1][m  ·   Remote Control  F2   ·   Settings  F3 [K
+[1m[Files][m  ·   Library   ctrl+b[K
+[1mcastui[m  Cast · CastTestReceiverA[57X[4;90H[1m●[m conectado
+╭────────────────────────────────────────────────────────╮ ╭────────────────────────────────────╮[K
+│ REPRODUCIENDO[35X[6;51H[1m IDLE [m │ │ DISPOSITIVO[24X			│[K
+│ [7;11H  [1m(sin medio cargado)[m[26X[7;58H│ │ CastTestReceiverA (Test Cast       │[K
+│   [1m( )[m     00:00 / --:--[32X[8;58H│ │ Model) 192.0.2.24:8009[13X		│[K
+│ [9;11H  ░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │ │ Cast · 192.0.2.24:8009[13X		│[K
+│ [10;11H  left/right ±10s · shift+left/shift+right ±1… │ │[36X[97G│[K
+│           [◀◀ -10s] [▶ espacio] [▶▶ +10s]        vol ? │ │ SERVIDOR[27X				│[K
+│           cola vacía · l archivos para añadir          │ │ no iniciado[24X			│[K
+╰────────────────────────────────────────────────────────╯ │[36X[97G│[K[14;59H[1K[C│ COLA[31X				│[K[15;59H[1K[C│ cola 0/0[27X				│[K[16;59H[1K[C│[36X[97G│[K[17;59H[1K[C│ VOLUMEN[28X				│[K[18;59H[1K[C│ ?[34X[97G│[K[19;59H[1K[C╰────────────────────────────────────╯[K
+espacio play/pausa · s stop · ←/→ seek · ↑/↓ vol · m mute · n/p cola · k mando · g remoto · ? ayuda…
+Tab pestañas · 1..9 · t añadir · ctrl+w cerrar · l archivos · u URL · c cola[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[2d Cast  F1 [2;41H[1m[Settings  F3][m
+[1mcastui[m  ajustes[K
+[1m[Apariencia][m  Teclas  Dispositivos  Alineación[K
+preferencias de aplicación · compartidas entre espacios de dispositivo[K
+[K
+╭──────────────────────────────────────────────────────────────────────╮[K
+[3G[1m> backend de imágenes[43X[8;67Hauto[m │[K
+[3Gmodo efectivo: unicode (env:COLORTERM)[18X[9;60H            │[K
+[3Gcarátula local o sidecar; sin consultas al terminal ni a la red      │[K
+╰──────────────────────────────────────────────────────────────────────╯[K
+…/state.json · se guarda solo[K
+↑/↓ mover · ←/→/enter cambiar · tab pestaña · esc volver a Cast[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K
+[K[>4m[<1u[40d[?1049l[?25h[?2004l[?1002l[?1003l[?1006l[c--- PASS: TestPTYInteractiveResizeAndSettings (1.28s)
+PASS

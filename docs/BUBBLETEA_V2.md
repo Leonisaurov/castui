@@ -59,3 +59,23 @@ or `mousebot` skill.
 
 Exact source SHA, commands and hosted run IDs are recorded in
 [`PROGRESS.md`](PROGRESS.md) and the [coordination board](https://chatgpt.com/space/page_e8fd1a546150819199f4de5dca96dcfd).
+
+## Follow-up: actual Space messages and resize/mouse PTY evidence
+
+An audit after the initial migration found that v2 `KeySpace` carries text in
+`Key.Text` but was excluded by the conversion helper; two action handlers also
+still compared against v1's literal space. The v2 converter now preserves the
+space rune, action/settings handling accepts `space`, and persisted v1-style
+`" "` shortcuts normalize when resolved. Tests send actual v2 key messages for
+browser input (`a b`), device Info, Settings adjustment, and shortcut capture;
+no v1 helper is used to conceal conversion behavior. `KeyReleaseMsg` is
+explicitly harmless and not required to stop repeat handling.
+
+The new Linux PTY capture exercised resize from 40x18 to 100x40, `C` to open
+Settings, SGR mouse input, and `q` to exit. Artifact:
+[`bubbletea-v2-space-settings-resize-mouse-40x18-to-100x40.ansi`](evidence/bubbletea-v2-space-settings-resize-mouse-40x18-to-100x40.ansi),
+SHA-256 `2a5c3f49cd5dbfeefe0bce1ca487830ecbfccc4f5ba989f529c09908a8fdba05`.
+This is simulated PTY input, not physical mouse or terminal qualification.
+Exact source SHA is `f6178cc51e709d13bfc7a11febd90ec393f871ff`; hosted CI
+6/6 (`52938631272`), Termux Runtime 4/4 (`52938631356`) and Distribution 5/5
+(`52938631336`) passed.

@@ -1,5 +1,27 @@
 # CastUI product development and qualification matrix
 
+
+## Phase XXXII — v2 Space input and Roku seek recovery (VERIFIED)
+
+At code SHA `f6178cc51e709d13bfc7a11febd90ec393f871ff`, tests using real v2
+Space key messages cover browser input, device Info, Settings and legacy
+persisted bindings. Roku seek requests remain bounded to six 10-second ECP
+Fwd/Rev operations, cancel on Escape/device/tab changes, and continue passing
+fresh status observations during seek. A single correction is allowed only
+after fresh confirmation of the same owned session; otherwise position becomes
+unknown/stale. Local full tests, vet, build and focused race tests passed; a
+Linux PTY capture exercised 40x18 → 100x40 resize, Settings keyboard input and
+SGR mouse input. Hosted exact-SHA evidence: CI 6/6
+([52938631272](https://github.com/Leonisaurov/castui/actions/runs/52938631272)),
+Termux Runtime 4/4
+([52938631356](https://github.com/Leonisaurov/castui/actions/runs/52938631356)),
+distribution 5/5
+([52938631336](https://github.com/Leonisaurov/castui/actions/runs/52938631336)).
+This does not qualify physical Roku/receiver behavior, physical mouse, or the
+owner terminal. Next: investigate bounded long-distance Roku seek batches and
+receiver re-observation, then responsive visual polish. See Phase XXXII in
+`PROGRESS.md` and `PLAYBACK_TUI_ROADMAP.md`.
+
 This matrix is the current status view; `plan-maestro.md` remains a historical
 roadmap. “Implemented” describes source, not a build, install, runtime, protocol
 or hardware qualification.
