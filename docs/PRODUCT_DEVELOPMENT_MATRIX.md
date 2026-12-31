@@ -572,9 +572,9 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Gate | Status | Evidence / limit |
 |---|---|---|
 | Enter/Space semantics | PASS | Focused visible control activates; real Bubble Tea v2 Space input covered. Plain arrows remain direct D-pad. |
-| Focus navigation and validity | PASS | Tab/Shift+Tab, Ctrl+arrows, disabled capability removal, compact resize and too-short viewport are tested. |
+| Focus navigation and validity | PASS | Tab/Shift+Tab, Ctrl+arrows, disabled capability removal, compact resize, too-short viewport, and Alpha→Beta target change are tested. |
 | Click/keyboard parity | PASS | Both activate the same visible command at 40x18 and 100x40; off-viewport click dispatches nothing. |
 | Real desktop PTY | PASS | 40x18 and 100x40 production view; actual keyboard and mouse commands exactly `[left down home]` against synthetic Roku session. Terminal frames observed, PNG file export unavailable from shell because no X-server access. |
 | Roku hardware / LAN | NOT TESTED | No physical receiver or network used. |
 | Local Go tests, vet, build | PASS | Full suite, vet, and `cmd/castui` build passed under TCR. |
-| Exact-SHA hosted qualification | PASS | Source SHA `295e0a275497ad362b1399a2bf7701ef6cd4a3a4`: CI 6/6 (`53045487848`), Termux Runtime 4/4 (`53045487834`), distribution 5/5 (`53045487785`); each run's head SHA matched. |
+| Exact-SHA hosted qualification | PASS | Source SHA `a13b3015941992681824eb573487e05c2cc7e7a8`: CI 6/6 (`53046792887`), Termux Runtime 4/4 (`53046792814`), distribution 5/5 (`53046792874`); each run's head SHA matched. |

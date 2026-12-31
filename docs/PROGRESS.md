@@ -1782,15 +1782,20 @@ terminal frames were displayed in the session. Saving a PNG from the shell
 was unavailable because the shell cannot access the desktop X server; no
 image file is claimed as a repository artifact.
 
+An explicit Alpha→Beta target-switch fixture also passes. Opening another
+device clears prior focus, and Enter after the switch dispatches only the new
+device's compatible focused control; both remote sessions remain independent
+and the playback tab is unchanged.
+
 `bash /tmp/check test ./... -count=1`, `bash /tmp/check vet ./...`, and
 `bash /tmp/check build ./cmd/castui` passed under Cloud/TCR. Physical Roku,
 LAN, and physical terminal behavior remain NOT TESTED. This increment changes
 remote focus activation and evidence only; it does not change playback or
 claim physical receiver behavior.
 
-Exact pushed source SHA `295e0a275497ad362b1399a2bf7701ef6cd4a3a4` passed
-hosted CI 6/6 ([53045487848](https://github.com/Leonisaurov/castui/actions/runs/53045487848)),
-Termux Runtime 4/4 ([53045487834](https://github.com/Leonisaurov/castui/actions/runs/53045487834)),
-and distribution 5/5 ([53045487785](https://github.com/Leonisaurov/castui/actions/runs/53045487785)).
+Exact pushed source SHA `a13b3015941992681824eb573487e05c2cc7e7a8` passed
+hosted CI 6/6 ([53046792887](https://github.com/Leonisaurov/castui/actions/runs/53046792887)),
+Termux Runtime 4/4 ([53046792814](https://github.com/Leonisaurov/castui/actions/runs/53046792814)),
+and distribution 5/5 ([53046792874](https://github.com/Leonisaurov/castui/actions/runs/53046792874)).
 The three push-triggered run records were read after completion; each job
 conclusion was `success` and each run head SHA matched the source SHA.
