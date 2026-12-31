@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
@@ -61,6 +62,105 @@ func TestSeekBackendFailureClearsPendingIntent(t *testing.T) {
 	runCmdUpdate(t, m, m.advanceSeek(tb, now))
 	if tb.seek != nil || tb.seekFlight != nil || !strings.Contains(m.notice, "fixture seek rejected") {
 		t.Fatalf("seek failure state plan=%#v flight=%#v notice=%q", tb.seek, tb.seekFlight, m.notice)
+	}
+}
+
+func TestEscapeCancelsInFlightSeekWithoutAcceptingLatePosition(t *testing.T) {
+	m, sess := newTestModel(t)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	tb := m.tab()
+	blocking := &auditBlockingSeekSession{fakeSession: sess, started: make(chan struct{}), release: make(chan struct{})}
+	tb.session = blocking
+	tb.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: time.Minute, UpdatedAt: now}
+	tb.observed = tb.state
+	m.requestSeek(tb, 30*time.Second)
+	now = now.Add(time.Second)
+	cmd := m.advanceSeek(tb, now)
+	if cmd == nil {
+		t.Fatal("pending seek did not start")
+	}
+	reply := make(chan tea.Msg, 1)
+	go func() { reply <- cmd() }()
+	<-blocking.started
+
+	m.handleKey(key("esc"))
+	if tb.seek != nil || tb.seekFlight == nil || !blocking.has("Seek:30s") {
+		t.Fatalf("Escape did not cancel the pending intent while retaining its flight token: seek=%#v flight=%#v", tb.seek, tb.seekFlight)
+	}
+	select {
+	case msg := <-reply:
+		if r, ok := msg.(seekReply); !ok || r.err == nil {
+			t.Fatalf("canceled seek reply = %#v, want cancellation", msg)
+		}
+		m.Update(msg)
+	case <-time.After(time.Second):
+		t.Fatal("Escape did not cancel the in-flight transport context")
+	}
+	if tb.seek != nil || tb.seekFlight != nil || tb.state.Position != 10*time.Second {
+		t.Fatalf("late seek reply altered state after Escape: seek=%#v flight=%#v state=%+v", tb.seek, tb.seekFlight, tb.state)
+	}
+}
+
+func TestSwitchingDeviceCancelsInFlightSeek(t *testing.T) {
+	m, sess := newTestModel(t)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	tb := m.tab()
+	blocking := &auditBlockingSeekSession{fakeSession: sess, started: make(chan struct{}), release: make(chan struct{})}
+	tb.session = blocking
+	tb.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: time.Minute, UpdatedAt: now}
+	tb.observed = tb.state
+	m.requestSeek(tb, 30*time.Second)
+	now = now.Add(time.Second)
+	cmd := m.advanceSeek(tb, now)
+	reply := make(chan tea.Msg, 1)
+	go func() { reply <- cmd() }()
+	<-blocking.started
+
+	m.newTab(device.Device{Kind: device.KindRoku, Name: "Fixture Roku B", Host: "192.0.2.42", Port: 8060, ID: "FIXTURE-DEVICE-B"})
+	m.activateTab(1)
+	select {
+	case msg := <-reply:
+		if r, ok := msg.(seekReply); !ok || r.err == nil {
+			t.Fatalf("seek reply after device switch = %#v, want canceled", msg)
+		}
+		m.Update(msg)
+	case <-time.After(time.Second):
+		t.Fatal("device switch did not cancel active seek context")
+	}
+	if tb.seek != nil || tb.seekFlight != nil || tb.state.Position != 10*time.Second {
+		t.Fatalf("device switch accepted late seek result: seek=%#v flight=%#v state=%+v", tb.seek, tb.seekFlight, tb.state)
+	}
+}
+
+func TestClosingTabCancelsInFlightSeek(t *testing.T) {
+	m, sess := newTestModel(t)
+	now := time.Now()
+	m.now = func() time.Time { return now }
+	tb := m.tab()
+	blocking := &auditBlockingSeekSession{fakeSession: sess, started: make(chan struct{}), release: make(chan struct{})}
+	tb.session = blocking
+	tb.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: time.Minute, UpdatedAt: now}
+	tb.observed = tb.state
+	m.requestSeek(tb, 30*time.Second)
+	now = now.Add(time.Second)
+	cmd := m.advanceSeek(tb, now)
+	reply := make(chan tea.Msg, 1)
+	go func() { reply <- cmd() }()
+	<-blocking.started
+
+	m.closeTab(0)
+	select {
+	case msg := <-reply:
+		if r, ok := msg.(seekReply); !ok || r.err == nil {
+			t.Fatalf("seek reply after tab close = %#v, want canceled", msg)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("closing tab did not cancel active seek context")
+	}
+	if len(m.tabs) != 0 || tb.seek != nil {
+		t.Fatalf("close left a tab or seek plan: tabs=%d seek=%#v", len(m.tabs), tb.seek)
 	}
 }
 

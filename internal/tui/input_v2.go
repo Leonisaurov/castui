@@ -46,7 +46,7 @@ func keyFromTea(msg tea.KeyPressMsg) tuiKeyMsg {
 	if key.Mod&tea.ModCtrl != 0 && key.Code >= 'a' && key.Code <= 'z' {
 		t = key.Code - 'a' + 1
 	}
-	if key.Text != "" && t != tea.KeySpace {
+	if key.Text != "" {
 		t = tuiKeyRunes
 	}
 	runes := []rune(key.Text)

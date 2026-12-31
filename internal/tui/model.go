@@ -1373,6 +1373,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case tea.KeyPressMsg:
 		return m.handleKey(keyFromTea(msg))
+	case tea.KeyReleaseMsg:
+		// A release is informational only. Seek movement uses debounced key
+		// presses and a finite backend gesture, so terminals that omit release
+		// reports cannot leave a receiver key held or emit further Fwd/Rev.
+		return m, nil
 	}
 	return m, nil
 }
@@ -1433,6 +1438,10 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 	switch ev.Type {
 	case cast.EventStatus:
 		if !tb.acceptSample(ev.State) {
+			// A current Roku observation can legitimately identify a receiver
+			// takeover with no owned load generation. Drop local ownership while
+			// keeping stale samples from replacing the visible confirmed state.
+			m.syncOwnership(tb)
 			return nil
 		}
 		m.noteExternal(tb)
@@ -1524,6 +1533,13 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	if tb := m.tab(); tb != nil && tb.seekEntry {
 		m.seekInput(tb, key)
 		return m, nil
+	}
+	if key == "esc" {
+		if tb := m.tab(); tb != nil && (tb.seek != nil || tb.seekFlight != nil) {
+			tb.cancelSeek()
+			m.setNotice("búsqueda cancelada", noticeInfo)
+			return m, nil
+		}
 	}
 
 	// Ctrl+C always quits, even inside a modal.
@@ -1719,10 +1735,20 @@ func (m *Model) pickerKey(key string) (tea.Model, tea.Cmd) {
 func (m *Model) effectiveKey(action string) string {
 	if m.cfgKeybindings != nil {
 		if k, ok := m.cfgKeybindings[action]; ok && k != "" {
-			return k
+			return normalizeKeybinding(k)
 		}
 	}
-	return config.DefaultKeybindings()[action]
+	return normalizeKeybinding(config.DefaultKeybindings()[action])
+}
+
+// normalizeKeybinding keeps the v1 persisted literal-space spelling usable
+// after Bubble Tea v2 began naming that key "space". New captures persist the
+// canonical name; old state.json entries continue to dispatch unchanged.
+func normalizeKeybinding(key string) string {
+	if key == " " {
+		return "space"
+	}
+	return key
 }
 
 func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
@@ -1924,6 +1950,7 @@ func (m *Model) closeTab(idx int) tea.Cmd {
 		return nil
 	}
 	tb := m.tabs[idx]
+	tb.cancelSeek()
 	wasActive := idx == m.active
 	if wasActive {
 		m.saveWorkspace(tb)

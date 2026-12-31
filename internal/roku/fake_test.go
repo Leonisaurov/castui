@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"path"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -12,14 +14,19 @@ import (
 
 // fakeECP is an in-memory Roku ECP endpoint for tests.
 type fakeECP struct {
-	mu          sync.Mutex
-	deviceInfo  string
-	apps        string
-	activeApp   string
-	mediaPlayer string
-	mediaQueue  []string
-	mediaErr    bool
-	posts       []string
+	mu                sync.Mutex
+	deviceInfo        string
+	apps              string
+	activeApp         string
+	mediaPlayer       string
+	mediaQueue        []string
+	mediaErr          bool
+	posts             []string
+	postDelayKey      string
+	postDelay         time.Duration
+	failPostKey       string
+	failPostLeft      int
+	simulateMediaKeys bool
 }
 
 func newFakeECP() *fakeECP {
@@ -33,7 +40,6 @@ func newFakeECP() *fakeECP {
 
 func (f *fakeECP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	if r.Method == http.MethodPost {
 		// Record the wire-escaped path (EscapedPath), not the decoded
 		// URL.Path, so encoding assertions (e.g. Lit_%20) verify what
@@ -43,9 +49,47 @@ func (f *fakeECP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			rec += "?" + r.URL.RawQuery
 		}
 		f.posts = append(f.posts, rec)
+		if f.simulateMediaKeys && strings.EqualFold(path.Dir(r.URL.Path), "/keypress") {
+			if mp, err := parseMediaPlayer([]byte(f.mediaPlayer)); err == nil {
+				switch strings.ToLower(path.Base(r.URL.Path)) {
+				case "fwd":
+					mp.State = "pause"
+					mp.Position = min(mp.Duration, mp.Position+10*time.Second)
+				case "rev":
+					mp.State = "pause"
+					mp.Position -= 10 * time.Second
+					if mp.Position < 0 {
+						mp.Position = 0
+					}
+				case "play":
+					mp.State = "play"
+				case "pause":
+					mp.State = "pause"
+				}
+				f.mediaPlayer = fixtureMediaPlayerPlugin(mp.State, false, mp.PluginID, mp.Position, mp.Duration)
+			}
+		}
+		delay := time.Duration(0)
+		if f.postDelayKey != "" && strings.EqualFold(path.Base(r.URL.Path), f.postDelayKey) {
+			delay = f.postDelay
+		}
+		fail := false
+		if f.failPostLeft > 0 && strings.EqualFold(path.Base(r.URL.Path), f.failPostKey) {
+			fail = true
+			f.failPostLeft--
+		}
+		f.mu.Unlock()
+		if delay > 0 {
+			time.Sleep(delay) // emulate a receiver that accepted but delayed its reply
+		}
+		if fail {
+			http.Error(w, "fixture key rejection", http.StatusInternalServerError)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 		return
 	}
+	defer f.mu.Unlock()
 	switch r.URL.Path {
 	case "/query/device-info":
 		io.WriteString(w, f.deviceInfo)
@@ -78,6 +122,17 @@ func (f *fakeECP) setActive(id, name string) {
 }
 func (f *fakeECP) setMedia(x string)  { f.mu.Lock(); f.mediaPlayer = x; f.mu.Unlock() }
 func (f *fakeECP) setMediaErr(b bool) { f.mu.Lock(); f.mediaErr = b; f.mu.Unlock() }
+func (f *fakeECP) delayPost(key string, delay time.Duration) {
+	f.mu.Lock()
+	f.postDelayKey, f.postDelay = key, delay
+	f.mu.Unlock()
+}
+func (f *fakeECP) failPost(key string, count int) {
+	f.mu.Lock()
+	f.failPostKey, f.failPostLeft = key, count
+	f.mu.Unlock()
+}
+func (f *fakeECP) simulatePlaybackKeys() { f.mu.Lock(); f.simulateMediaKeys = true; f.mu.Unlock() }
 func (f *fakeECP) enqueueMedia(xs ...string) {
 	f.mu.Lock()
 	f.mediaQueue = append(f.mediaQueue, xs...)

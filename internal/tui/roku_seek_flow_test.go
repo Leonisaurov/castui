@@ -1,0 +1,203 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/roku"
+)
+
+// seekECPFixture is an isolated Media Assistant contract fixture. Fwd/Rev are
+// finite ECP keypress requests, and each one changes the receiver position by
+// the app's documented approximate ten-second step.
+type seekECPFixture struct {
+	mu           sync.Mutex
+	state        string
+	position     time.Duration
+	duration     time.Duration
+	posts        []string
+	delayFwd     time.Duration
+	delayFwdLeft int
+}
+
+func (f *seekECPFixture) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case r.Method == http.MethodGet && r.URL.Path == "/query/device-info":
+		_, _ = w.Write([]byte(`<device-info><friendly-device-name>Fixture Roku</friendly-device-name><model-name>Fixture</model-name><model-number>TEST</model-number><serial-number>FIXTURE-1</serial-number><has-play-on-roku>false</has-play-on-roku></device-info>`))
+	case r.Method == http.MethodGet && r.URL.Path == "/query/apps":
+		_, _ = w.Write([]byte(`<apps><app id="782875">Media Assistant</app></apps>`))
+	case r.Method == http.MethodGet && r.URL.Path == "/query/active-app":
+		_, _ = w.Write([]byte(`<active-app><app id="782875" type="appl">Media Assistant</app></active-app>`))
+	case r.Method == http.MethodGet && r.URL.Path == "/query/media-player":
+		f.mu.Lock()
+		body := fmt.Sprintf(`<player state=%q error="false"><plugin id="782875" name="Media Assistant"/><position>%d ms</position><duration>%d ms</duration></player>`, f.state, f.position.Milliseconds(), f.duration.Milliseconds())
+		f.mu.Unlock()
+		_, _ = w.Write([]byte(body))
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/keypress/"):
+		key := strings.TrimPrefix(r.URL.Path, "/keypress/")
+		f.mu.Lock()
+		f.posts = append(f.posts, key)
+		delay := time.Duration(0)
+		if strings.EqualFold(key, "Fwd") {
+			f.position = min(f.duration, f.position+10*time.Second)
+			f.state = "pause" // Media Assistant pauses during its trickplay step.
+			if f.delayFwdLeft > 0 {
+				delay = f.delayFwd
+				f.delayFwdLeft--
+			}
+		}
+		if strings.EqualFold(key, "Rev") {
+			f.position -= 10 * time.Second
+			if f.position < 0 {
+				f.position = 0
+			}
+			f.state = "pause"
+			if f.delayFwdLeft > 0 {
+				delay = f.delayFwd
+				f.delayFwdLeft--
+			}
+		}
+		if strings.EqualFold(key, "Play") {
+			f.state = "play" // explicit Play exits fast-forward/reverse mode.
+		}
+		f.mu.Unlock()
+		if delay > 0 {
+			time.Sleep(delay)
+		}
+		w.WriteHeader(http.StatusOK)
+	case r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/input/"):
+		w.WriteHeader(http.StatusOK)
+	default:
+		http.NotFound(w, r)
+	}
+}
+
+func (f *seekECPFixture) keys() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.posts...)
+}
+
+func TestRokuRepeatedTUISeekPressesReleaseToOneFiniteECPGesture(t *testing.T) {
+	f := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 100 * time.Second, delayFwd: 1200 * time.Millisecond, delayFwdLeft: 1}
+	server := httptest.NewServer(f)
+	t.Cleanup(server.Close)
+	client := roku.NewClient("127.0.0.1", roku.ECPPort)
+	client.BaseURL = server.URL
+	session, err := roku.NewSessionClient(context.Background(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	if err := session.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 55}); err != nil {
+		t.Fatal(err)
+	}
+	session.SetDuration(100 * time.Second)
+
+	// Wait for the session's own ECP poller to observe the accepted Load as
+	// PLAYING. No receiver, LAN device or AVD participates in this fixture.
+	var observed cast.State
+	deadline := time.After(1800 * time.Millisecond)
+	for observed.PlayerState != "PLAYING" || observed.LoadGeneration != 55 {
+		select {
+		case ev := <-session.Events():
+			if ev.Type == cast.EventStatus && ev.State.PlayerState == "PLAYING" && ev.State.LoadGeneration == 55 {
+				observed = ev.State
+			}
+		case <-deadline:
+			t.Fatalf("Roku session did not publish owned playing state: %+v", observed)
+		}
+	}
+
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.dev.Kind = device.KindRoku
+	tb.session = session
+	tb.events = session.Events()
+	tb.mediaURL = "http://fixture.invalid/owned.mp4"
+	tb.loadGeneration = 55
+	tb.connected = true
+	tb.acceptSample(observed)
+	m.bindSessionCapabilities(tb)
+	now := time.Now().Add(-time.Second)
+	m.now = func() time.Time { return now }
+
+	press := func() {
+		t.Helper()
+		_, _ = m.Update(tea.KeyPressMsg(tea.Key{Code: tea.KeyRight}))
+	}
+	press()
+	press() // terminal key-repeat while the user holds Right
+	press()
+	_, _ = m.Update(tea.KeyReleaseMsg(tea.Key{Code: tea.KeyRight}))
+	for _, key := range f.keys() {
+		if strings.EqualFold(key, "Fwd") {
+			t.Fatal("TUI sent Fwd before the coalesced gesture deadline")
+		}
+	}
+	if tb.seek == nil || tb.seek.target != observed.Position+30*time.Second {
+		t.Fatalf("repeated-key target = %#v, base observation=%s", tb.seek, observed.Position)
+	}
+
+	// Once the key is released and the debounce expires, one seek command
+	// translates the coalesced target into a bounded ECP batch, then one Play.
+	now = time.Now()
+	cmd := m.advanceSeek(tb, now)
+	if cmd == nil {
+		t.Fatal("debounced seek did not create a backend command")
+	}
+	replyCh := make(chan tea.Msg, 1)
+	go func() { replyCh <- cmd() }()
+	seenFreshDuringSeek := false
+	deadlineDuringSeek := time.After(2200 * time.Millisecond)
+	for !seenFreshDuringSeek {
+		select {
+		case ev := <-session.Events():
+			if ev.Type == cast.EventStatus && ev.State.LoadGeneration == 55 && ev.State.Position > observed.Position {
+				m.Update(castEventMsg{tabID: tb.id, ev: ev})
+				seenFreshDuringSeek = true
+			}
+		case <-deadlineDuringSeek:
+			t.Fatal("TUI did not receive a fresh receiver position while ECP Fwd was delayed")
+		case <-replyCh:
+			t.Fatal("seek completed before delayed poll could be observed")
+		}
+	}
+	if tb.seek == nil || tb.observed.Position != observed.Position+10*time.Second || tb.state.PlayerState != "PAUSED" {
+		t.Fatalf("delayed receiver observation was hidden/stale during seek: pending=%#v observed=%s state=%s", tb.seek, tb.observed.Position, tb.state.PlayerState)
+	}
+	select {
+	case msg := <-replyCh:
+		runCmdUpdate(t, m, func() tea.Msg { return msg })
+	case <-time.After(2 * time.Second):
+		t.Fatal("bounded seek did not finish after receiver response")
+	}
+	keys := f.keys()
+	fwd, play := 0, 0
+	for _, key := range keys {
+		switch strings.ToLower(key) {
+		case "fwd":
+			fwd++
+		case "play":
+			play++
+		}
+	}
+	if fwd != 3 || play != 1 {
+		t.Fatalf("ECP commands after key release = Fwd:%d Play:%d, want 3/1; all=%v", fwd, play, keys)
+	}
+	if tb.seek != nil || tb.observed.Position != observed.Position+30*time.Second || tb.state.PlayerState != "PLAYING" {
+		t.Fatalf("TUI did not reconcile returned receiver state: pending=%#v observed=%s state=%s", tb.seek, tb.observed.Position, tb.state.PlayerState)
+	}
+	if got := len(f.keys()); got != len(keys) {
+		t.Fatalf("receiver continued advancing after release: commands before=%v after=%v", keys, f.keys())
+	}
+}

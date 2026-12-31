@@ -120,7 +120,7 @@ func (m *Model) deviceActionKey(key string) (tea.Model, tea.Cmd) {
 		m.deviceActionIdx = deviceActionMove(m.deviceActionList, m.deviceActionIdx, -1)
 	case "down", "j":
 		m.deviceActionIdx = deviceActionMove(m.deviceActionList, m.deviceActionIdx, +1)
-	case "enter", " ":
+	case "enter", " ", "space":
 		if len(m.deviceActionList) == 0 {
 			return m, nil
 		}

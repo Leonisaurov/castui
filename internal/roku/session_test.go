@@ -230,6 +230,7 @@ func TestStopWhenInactiveSendsNothing(t *testing.T) {
 
 func TestSeekForwardResumes(t *testing.T) {
 	f := newFakeECP()
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
 	s := bareSession(t, fakeClient(t, f))
 	ctx := context.Background()
 	if err := s.Load(ctx, cast.Media{URL: "http://x/m.mp4", MIME: "video/mp4", Title: "m"}); err != nil {
@@ -257,8 +258,129 @@ func TestSeekForwardResumes(t *testing.T) {
 	}
 }
 
+func TestSeekTimeoutSendsOneBoundedRecoveryKey(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+	f.delayPost("Fwd", 150*time.Millisecond)
+	f.simulatePlaybackKeys()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 71}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.active = true
+	s.ownGrace = 0
+	s.ownDuration = 100 * time.Second
+	s.hasOwnDuration = true
+	s.duration = 100 * time.Second
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 71}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	err := s.Seek(ctx, 40*time.Second)
+	if err == nil || !strings.Contains(err.Error(), "deadline") {
+		t.Fatalf("seek error = %v, want canceled/delayed Fwd deadline", err)
+	}
+	posts := f.postList()
+	if got := countKey(t, posts, "Fwd"); got != 1 {
+		t.Fatalf("timed-out gesture sent %d Fwd requests, want exactly one: %v", got, posts)
+	}
+	if got := countKey(t, posts, "Play"); got != 1 {
+		t.Fatalf("interrupted playing seek recovery sent %d Play requests, want one: %v", got, posts)
+	}
+	if s.seeking {
+		t.Fatal("timed-out seek left the session in seeking state")
+	}
+	st, statusErr := s.Status(context.Background())
+	if statusErr != nil || st.PlayerState != "PLAYING" || st.Position < 20*time.Second {
+		t.Fatalf("accepted-but-delayed Fwd was not normalized back to playing: state=%+v err=%v", st, statusErr)
+	}
+}
+
+func TestFailedSeekRecoveryFreezesPositionAsUnknown(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+	f.delayPost("Fwd", 150*time.Millisecond)
+	f.failPost("Play", 1)
+	f.simulatePlaybackKeys()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 73}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.active = true
+	s.ownGrace = 0
+	s.ownDuration = 100 * time.Second
+	s.hasOwnDuration = true
+	s.duration = 100 * time.Second
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 73}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+	defer cancel()
+	if err := s.Seek(ctx, 40*time.Second); err == nil {
+		t.Fatal("timed-out seek unexpectedly succeeded")
+	}
+	st, err := s.Status(context.Background())
+	if err != nil || st.PlayerState != "UNKNOWN" || !st.PositionUnknown || !st.Stale || st.LoadGeneration != 73 {
+		t.Fatalf("failed recovery did not freeze owned progress as unknown: state=%+v err=%v", st, err)
+	}
+}
+
+func TestStopDuringSeekPreventsMoreFwdAndDoesNotResume(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+	f.delayPost("Fwd", 100*time.Millisecond)
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 72}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.active = true
+	s.ownGrace = 0
+	s.ownDuration = 100 * time.Second
+	s.hasOwnDuration = true
+	s.duration = 100 * time.Second
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 72}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+
+	seekDone := make(chan error, 1)
+	go func() { seekDone <- s.Seek(context.Background(), 50*time.Second) }()
+	deadline := time.Now().Add(time.Second)
+	for countKey(t, f.postList(), "Fwd") == 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := countKey(t, f.postList(), "Fwd"); got != 1 {
+		t.Fatalf("seek did not start with one Fwd: %v", f.postList())
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-seekDone; err == nil || !strings.Contains(err.Error(), "cancelada") {
+		t.Fatalf("seek result after Stop = %v, want cancellation", err)
+	}
+	posts := f.postList()
+	if got := countKey(t, posts, "Fwd"); got != 1 {
+		t.Fatalf("Stop did not bound subsequent Fwd requests: %v", posts)
+	}
+	if got := countKey(t, posts, "Play"); got != 0 {
+		t.Fatalf("seek recovery resumed after Stop: %v", posts)
+	}
+	if got := countKey(t, posts, "Home"); got != 1 {
+		t.Fatalf("Stop command count = %d, want one: %v", got, posts)
+	}
+}
+
 func TestSeekBackwardPausedNoResume(t *testing.T) {
 	f := newFakeECP()
+	f.setMedia(fixtureMediaPlayer("pause", false, 30*time.Second, 100*time.Second))
 	s := bareSession(t, fakeClient(t, f))
 	ctx := context.Background()
 	if err := s.Load(ctx, cast.Media{URL: "http://x/m.mp4", MIME: "video/mp4", Title: "m"}); err != nil {
@@ -285,6 +407,7 @@ func TestSeekBackwardPausedNoResume(t *testing.T) {
 
 func TestSeekClampsToDuration(t *testing.T) {
 	f := newFakeECP()
+	f.setMedia(fixtureMediaPlayer("play", false, 0, 65*time.Second))
 	s := bareSession(t, fakeClient(t, f))
 	ctx := context.Background()
 	if err := s.Load(ctx, cast.Media{URL: "http://x/m.mp4", MIME: "video/mp4", Title: "m"}); err != nil {
@@ -309,7 +432,7 @@ func TestSeekClampsToDuration(t *testing.T) {
 	}
 }
 
-func TestSeekingSuppressesTransientEvents(t *testing.T) {
+func TestSeekingPublishesFreshPositionAndCloseCancels(t *testing.T) {
 	f := newFakeECP()
 	s := bareSession(t, fakeClient(t, f))
 	if err := s.Load(context.Background(), cast.Media{URL: "http://x/m.mp4", MIME: "video/mp4", Title: "m"}); err != nil {
@@ -324,8 +447,12 @@ func TestSeekingSuppressesTransientEvents(t *testing.T) {
 	s.lastAt = time.Now()
 	s.mu.Unlock()
 
-	f.setMedia(fixtureMediaPlayer("pause", false, 5*time.Second, 100*time.Second))
+	f.setMedia(fixtureMediaPlayer("pause", false, 27*time.Second, 100*time.Second))
 	s.pollOnce()
+	evs := drainEvents(s)
+	if len(evs) != 1 || evs[0].Type != cast.EventStatus || evs[0].State.Position != 27*time.Second {
+		t.Fatalf("fresh position was hidden during seeking: %+v", evs)
+	}
 	f.setMedia(fixtureMediaPlayer("close", false, 5*time.Second, 100*time.Second))
 	s.pollOnce()
 
@@ -334,12 +461,36 @@ func TestSeekingSuppressesTransientEvents(t *testing.T) {
 			t.Fatal("FINISHED emitted during a seek")
 		}
 		if ev.Type == cast.EventStatus && ev.State.IdleReason == "CANCELLED" {
-			t.Fatal("CANCELLED emitted during a seek")
+			return
 		}
 	}
+	t.Fatal("close during seek did not emit a cancellation status")
+}
+
+func TestPluginReplacementDuringSeekDropsOwnershipAndCannotFinish(t *testing.T) {
+	f := newFakeECP()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 74}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(100 * time.Second)
+	drainEvents(s)
 	s.mu.Lock()
-	s.seeking = false
+	s.active = true
+	s.observedPlay = true
+	s.ownGrace = 0
+	s.seeking = true
 	s.mu.Unlock()
+	f.setMedia(fixtureMediaPlayerPlugin("play", false, "837", 30*time.Second, 100*time.Second))
+	s.pollOnce()
+	if s.OwnsPlayback() || s.seeking {
+		t.Fatalf("replacement receiver content kept seek ownership: owns=%v seeking=%v", s.OwnsPlayback(), s.seeking)
+	}
+	for _, ev := range drainEvents(s) {
+		if ev.Type == cast.EventFinished || ev.Type == cast.EventStatus && ev.State.LoadGeneration == 74 {
+			t.Fatalf("external replacement inherited owned generation during seek: %+v", ev)
+		}
+	}
 }
 
 func TestPollFinishedExactlyOnce(t *testing.T) {
@@ -690,6 +841,9 @@ func TestSeekingDoesNotConsumeGrace(t *testing.T) {
 	if grace != 2 || !s.OwnsPlayback() {
 		t.Fatalf("seeking consumed grace: ownGrace=%d owns=%v", grace, s.OwnsPlayback())
 	}
+	if evs := drainEvents(s); len(evs) != 2 || evs[0].Type != cast.EventStatus || evs[1].Type != cast.EventStatus {
+		t.Fatalf("fresh grace-period positions were not published: %+v", evs)
+	}
 	s.mu.Lock()
 	s.seeking = false
 	s.mu.Unlock()
@@ -911,14 +1065,14 @@ func TestSeekResetsEndCount(t *testing.T) {
 		t.Fatalf("first at-end events = %+v", evs)
 	}
 
-	// A seek poll resets the counter and emits nothing.
+	// A seek poll resets the counter but still publishes confirmed pause/position.
 	s.mu.Lock()
 	s.seeking = true
 	s.mu.Unlock()
 	f.enqueueMedia(fixtureMediaPlayer("pause", false, 66472*time.Millisecond, 66457*time.Millisecond))
 	s.pollOnce()
-	if evs := drainEvents(s); len(evs) != 0 {
-		t.Fatalf("seeking poll emitted: %+v", evs)
+	if evs := drainEvents(s); len(evs) != 1 || evs[0].Type != cast.EventStatus || evs[0].State.PlayerState != "PAUSED" || evs[0].State.Position != 66*time.Second {
+		t.Fatalf("seeking poll hid the receiver state: %+v", evs)
 	}
 	s.mu.Lock()
 	if s.endCount != 0 {

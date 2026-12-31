@@ -326,6 +326,9 @@ func (m *Model) activateTab(i int) tea.Cmd {
 		return nil
 	}
 	previous := m.tab()
+	if previous != nil {
+		previous.cancelSeek()
+	}
 	m.saveWorkspace(previous)
 	if previous != nil && (m.remoteOpen || m.showRemoteInline) {
 		m.remoteOpen = false

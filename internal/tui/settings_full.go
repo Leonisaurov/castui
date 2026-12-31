@@ -374,7 +374,7 @@ func (m *Model) fullSettingsKey(key string) (tea.Model, tea.Cmd) {
 	case "right", "l":
 		m.fullSettingsAdjust(+1)
 		return m, nil
-	case "enter", " ":
+	case "enter", " ", "space":
 		switch m.fullSettingsTab {
 		case fullTabKeybindings:
 			if m.fullSettingsIdx >= 0 && m.fullSettingsIdx < len(keybindingActions) {
