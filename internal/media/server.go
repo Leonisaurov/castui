@@ -56,8 +56,8 @@ type Server struct {
 	ip   string
 	port int
 
-	mu     sync.RWMutex
-	path   string
+	mu     sync.Mutex
+	file   *selectedFile
 	mime   string
 	ext    string
 	token  string
@@ -75,6 +75,18 @@ type Server struct {
 	lastBytes int64
 	lastAt    time.Time
 	speed     float64
+}
+
+// selectedFile pins the inode chosen by SetFile. Each request gets an
+// independent SectionReader over this descriptor, so concurrent ranges never
+// share a seek offset and a later path replacement cannot change the bytes.
+type selectedFile struct {
+	f       *os.File
+	path    string
+	size    int64
+	modTime time.Time
+	refs    int
+	retired bool
 }
 
 // New binds a TCP port on the LAN interface that can reach deviceHost.
@@ -98,7 +110,12 @@ func NewForPeer(deviceHost string) (*Server, error) {
 		ip:   ip,
 		port: ln.Addr().(*net.TCPAddr).Port,
 	}
-	s.srv = &http.Server{Handler: s.handler()}
+	s.srv = &http.Server{
+		Handler:           s.handler(),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       90 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
 	go func() {
 		// Serve returns http.ErrServerClosed on Close(); any other
 		// failure while the server was never closed is a real defect
@@ -121,33 +138,54 @@ func (s *Server) URL() string {
 // URL handed to the receiver plus its MIME type. The opaque token grants
 // access to the single currently configured media file and rotates on reload.
 func (s *Server) SetFile(path string) (url string, mime string, err error) {
-	fi, err := os.Stat(path)
+	f, err := os.Open(path)
 	if err != nil {
-		return "", "", fmt.Errorf("media file: %w", err)
+		return "", "", fmt.Errorf("media file unavailable")
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return "", "", fmt.Errorf("media file unavailable")
 	}
 	if !fi.Mode().IsRegular() {
-		return "", "", fmt.Errorf("media file %q is not a regular file", path)
+		_ = f.Close()
+		return "", "", fmt.Errorf("media file is not a regular file")
 	}
 	if fi.Size() == 0 {
-		return "", "", fmt.Errorf("media file %q is empty", path)
+		_ = f.Close()
+		return "", "", fmt.Errorf("media file is empty")
 	}
 	ext := strings.ToLower(filepath.Ext(path))
 	mime, ok := mimeByExt[ext]
 	if !ok {
 		if ext == "" {
-			return "", "", fmt.Errorf("media file %q has no extension (supported: %s)", path, supportedExts())
+			_ = f.Close()
+			return "", "", fmt.Errorf("media file has no extension (supported: %s)", supportedExts())
 		}
+		_ = f.Close()
 		return "", "", fmt.Errorf("unsupported media extension %q (supported: %s)", ext, supportedExts())
 	}
 
 	var tokenBytes [16]byte
 	if _, err := rand.Read(tokenBytes[:]); err != nil {
+		_ = f.Close()
 		return "", "", fmt.Errorf("create media URL token: %w", err)
 	}
 	token := hex.EncodeToString(tokenBytes[:])
 	s.mu.Lock()
-	s.path, s.mime, s.ext = path, mime, ext
+	if s.closed {
+		s.mu.Unlock()
+		_ = f.Close()
+		return "", "", fmt.Errorf("media server is closed")
+	}
+	old := s.file
+	s.file = &selectedFile{f: f, path: path, size: fi.Size(), modTime: fi.ModTime()}
+	s.mime, s.ext = mime, ext
 	s.token = token
+	if old != nil {
+		old.retired = true
+		s.closeSelectedIfUnusedLocked(old)
+	}
 	s.mu.Unlock()
 
 	url = fmt.Sprintf("%s/media%s?t=%s", s.URL(), ext, token)
@@ -215,9 +253,29 @@ func (s *Server) Close() error {
 		return nil
 	}
 	s.closed = true
+	old := s.file
+	s.file = nil
+	if old != nil {
+		old.retired = true
+		s.closeSelectedIfUnusedLocked(old)
+	}
 	s.mu.Unlock()
 	s.logf("MEDIA server closing")
 	return s.srv.Close()
+}
+
+func (s *Server) closeSelectedIfUnusedLocked(f *selectedFile) {
+	if f != nil && f.retired && f.refs == 0 && f.f != nil {
+		_ = f.f.Close()
+		f.f = nil
+	}
+}
+
+func (s *Server) releaseSelected(f *selectedFile) {
+	s.mu.Lock()
+	f.refs--
+	s.closeSelectedIfUnusedLocked(f)
+	s.mu.Unlock()
 }
 
 // handler is the HTTP surface, exposed for tests.
@@ -239,29 +297,25 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.RLock()
-	path, mime, ext, token, dlna := s.path, s.mime, s.ext, s.token, s.dlna
-	s.mu.RUnlock()
+	s.mu.Lock()
+	selected, mime, ext, token, dlna := s.file, s.mime, s.ext, s.token, s.dlna
 
 	// Only the one configured path is served. The request path is compared,
 	// never opened: path traversal is impossible by design.
-	if path == "" || r.URL.Path != "/media"+ext || token == "" || r.URL.Query().Get("t") != token {
+	if s.closed || selected == nil || r.URL.Path != "/media"+ext || token == "" || r.URL.Query().Get("t") != token {
+		s.mu.Unlock()
 		http.NotFound(w, r)
 		return
 	}
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		s.mu.Unlock()
 		w.Header().Set("Allow", "GET, HEAD, OPTIONS")
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	f, err := os.Open(path)
-	if err != nil {
-		http.Error(w, "cannot open media", http.StatusInternalServerError)
-		s.logf("MEDIA open failed path=%s err=%v", path, err)
-		return
-	}
-	defer f.Close()
+	selected.refs++
+	s.mu.Unlock()
+	defer s.releaseSelected(selected)
 
 	if mime != "" {
 		w.Header().Set("Content-Type", mime)
@@ -274,7 +328,8 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	s.requests.Add(1)
 	s.active.Add(1)
 	defer s.active.Add(-1)
-	http.ServeContent(sw, r, filepath.Base(path), time.Time{}, f)
+	reader := io.NewSectionReader(selected.f, 0, selected.size)
+	http.ServeContent(sw, r, filepath.Base(selected.path), selected.modTime, reader)
 
 	s.logf("HTTP %s %s status=%d bytes=%d range=%q content-range=%q accept-ranges=%q",
 		r.Method, r.URL.Path, sw.statusCode(), sw.n,

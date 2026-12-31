@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -139,6 +140,145 @@ func setTestFile(t *testing.T, s *Server, path string) string {
 		t.Fatal(err)
 	}
 	return parsed.RequestURI()
+}
+
+func TestCapabilityPinsSelectedFileAcrossPathReplacement(t *testing.T) {
+	for _, replace := range []string{"rename-and-replace", "symlink-retarget"} {
+		t.Run(replace, func(t *testing.T) {
+			s, path := newTestServer(t)
+			mediaURL := setTestFile(t, s, path)
+			original := testData()
+			other := filepath.Join(t.TempDir(), "other.mp4")
+			marker := bytes.Repeat([]byte("replacement"), 3)
+			if err := os.WriteFile(other, marker, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if replace == "rename-and-replace" {
+				if err := os.Rename(path, path+".original"); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, marker, 0o644); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if err := os.Remove(path); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Symlink(other, path); err != nil {
+					t.Skipf("symlink unavailable: %v", err)
+				}
+			}
+			get := serve(t, s, http.MethodGet, mediaURL, nil)
+			if get.Code != http.StatusOK || !bytes.Equal(get.Body.Bytes(), original) {
+				t.Fatalf("GET after %s = status %d, %d bytes; selected bytes were not preserved", replace, get.Code, get.Body.Len())
+			}
+			head := serve(t, s, http.MethodHead, mediaURL, nil)
+			if head.Code != http.StatusOK || head.Header().Get("Content-Length") != "1000" || head.Body.Len() != 0 {
+				t.Fatalf("HEAD after replacement status=%d length=%q body=%d", head.Code, head.Header().Get("Content-Length"), head.Body.Len())
+			}
+		})
+	}
+}
+
+func TestPinnedFileConcurrentRangesAreIndependent(t *testing.T) {
+	s, path := newTestServer(t)
+	mediaURL := setTestFile(t, s, path)
+	ranges := [][2]int{{0, 99}, {100, 299}, {700, 999}, {350, 499}}
+	type result struct {
+		index int
+		body  []byte
+		code  int
+	}
+	results := make(chan result, len(ranges))
+	for i, bounds := range ranges {
+		go func(i, start, end int) {
+			rec := serve(t, s, http.MethodGet, mediaURL, map[string]string{"Range": fmt.Sprintf("bytes=%d-%d", start, end)})
+			results <- result{index: i, body: append([]byte(nil), rec.Body.Bytes()...), code: rec.Code}
+		}(i, bounds[0], bounds[1])
+	}
+	data := testData()
+	for range ranges {
+		got := <-results
+		bounds := ranges[got.index]
+		if got.code != http.StatusPartialContent || !bytes.Equal(got.body, data[bounds[0]:bounds[1]+1]) {
+			t.Errorf("range %d-%d status=%d bytes=%d mismatch", bounds[0], bounds[1], got.code, len(got.body))
+		}
+	}
+}
+
+func TestReloadRetiresOldDescriptorAfterRequestFinishes(t *testing.T) {
+	s, path := newTestServer(t)
+	oldURL := setTestFile(t, s, path)
+	oldFile := s.file
+	oldFD := oldFile.f
+	started, resume := make(chan struct{}), make(chan struct{})
+	w := &blockingWriter{header: make(http.Header), started: started, resume: resume}
+	done := make(chan struct{})
+	go func() {
+		s.handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, oldURL, nil))
+		close(done)
+	}()
+	<-started
+	newPath := filepath.Join(t.TempDir(), "next.mp4")
+	if err := os.WriteFile(newPath, []byte("next media"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	newURL := setTestFile(t, s, newPath)
+	if _, err := oldFD.Stat(); err != nil {
+		t.Fatalf("old descriptor closed while request held a lease: %v", err)
+	}
+	close(resume)
+	<-done
+	if _, err := oldFD.Stat(); err == nil {
+		t.Fatal("retired descriptor was not closed after its final request")
+	}
+	if rec := serve(t, s, http.MethodGet, oldURL, nil); rec.Code != http.StatusNotFound {
+		t.Fatalf("old token status=%d, want 404", rec.Code)
+	}
+	if rec := serve(t, s, http.MethodGet, newURL, nil); rec.Code != http.StatusOK || rec.Body.String() != "next media" {
+		t.Fatalf("new selection status=%d body=%q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCloseWaitsForLeasedRequestThenClosesDescriptor(t *testing.T) {
+	s, path := newTestServer(t)
+	mediaURL := setTestFile(t, s, path)
+	selected := s.file
+	started, resume := make(chan struct{}), make(chan struct{})
+	w := &blockingWriter{header: make(http.Header), started: started, resume: resume}
+	done := make(chan struct{})
+	go func() {
+		s.handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, mediaURL, nil))
+		close(done)
+	}()
+	<-started
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := selected.f.Stat(); err != nil {
+		t.Fatalf("descriptor closed during active request: %v", err)
+	}
+	close(resume)
+	<-done
+	if selected.f != nil {
+		t.Fatal("selected descriptor reference was retained after Close and request completion")
+	}
+}
+
+type blockingWriter struct {
+	header  http.Header
+	started chan struct{}
+	resume  chan struct{}
+	status  int
+	once    sync.Once
+}
+
+func (w *blockingWriter) Header() http.Header  { return w.header }
+func (w *blockingWriter) WriteHeader(code int) { w.status = code }
+func (w *blockingWriter) Write(p []byte) (int, error) {
+	w.once.Do(func() { close(w.started) })
+	<-w.resume
+	return len(p), nil
 }
 
 func TestRangeRequests(t *testing.T) {
