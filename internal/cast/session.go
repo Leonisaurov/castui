@@ -308,7 +308,9 @@ func (s *Session) snapshotLocked(now time.Time) State {
 		ErrorCode:      s.errorCode,
 		UpdatedAt:      s.lastAt,
 	}
-	if s.ownedContentID != "" && s.ownedMediaSessionID != 0 && s.mediaSessionID == s.ownedMediaSessionID {
+	if s.ownedContentID != "" && s.ownedMediaSessionID != 0 &&
+		s.mediaSessionID == s.ownedMediaSessionID && s.last.Media != nil &&
+		s.last.Media.ContentID == s.ownedContentID {
 		st.LoadGeneration = s.ownedLoadGeneration
 	}
 	if st.PlayerState == "" {

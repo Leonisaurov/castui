@@ -2,8 +2,11 @@ package roku
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -352,7 +355,7 @@ func TestPollFinishedExactlyOnce(t *testing.T) {
 	s.pollOnce()
 	drainEvents(s)
 
-	f.setMedia(fixtureMediaPlayer("close", false, 90*time.Second, 100*time.Second))
+	f.setMedia(fixtureMediaPlayer("close", false, 99*time.Second, 100*time.Second))
 	s.pollOnce()
 	evs := drainEvents(s)
 	if got := countType(evs, cast.EventFinished); got != 1 {
@@ -1407,5 +1410,105 @@ func TestExternalSameDurationNeverEmitsOwnedNaturalFinish(t *testing.T) {
 		if ev.Type == cast.EventFinished && ev.State.LoadGeneration == 41 {
 			t.Fatalf("external same-duration media inherited owned generation: %+v", ev)
 		}
+	}
+}
+
+func newBlockedClosePoll(t *testing.T) (*Session, *fakeECP, <-chan struct{}, chan struct{}) {
+	t.Helper()
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var activeCalls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/query/active-app" && activeCalls.Add(1) == 2 {
+			close(entered)
+			<-release
+		}
+		f.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	c := NewClient("127.0.0.1", ECPPort)
+	c.BaseURL = server.URL
+	s := bareSession(t, c)
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/a.mp4", MIME: "video/mp4", Title: "A", LoadGeneration: 1}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(100 * time.Second)
+	for i := 0; i < 2; i++ {
+		f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+		s.pollOnce()
+	}
+	drainEvents(s)
+	f.setMedia(fixtureMediaPlayer("close", false, 99*time.Second, 100*time.Second))
+	return s, f, entered, release
+}
+
+func TestClosePollFromPreviousLoadCannotFinishReplacement(t *testing.T) {
+	s, _, entered, release := newBlockedClosePoll(t)
+	done := make(chan struct{})
+	go func() { s.pollOnce(); close(done) }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("poll did not reach blocked ActiveApp query")
+	}
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/b.mp4", MIME: "video/mp4", Title: "B", LoadGeneration: 2}); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stale close poll did not return")
+	}
+	if st := s.Snapshot(time.Now()); st.LoadGeneration != 2 || st.PlayerState != "BUFFERING" {
+		t.Fatalf("old close overwrote replacement load: %+v", st)
+	}
+	if got := countType(drainEvents(s), cast.EventFinished); got != 0 {
+		t.Fatalf("old close emitted %d FINISHED events", got)
+	}
+}
+
+func TestManualStopRacingClosePollCannotFinish(t *testing.T) {
+	s, _, entered, release := newBlockedClosePoll(t)
+	done := make(chan struct{})
+	go func() { s.pollOnce(); close(done) }()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("poll did not reach blocked ActiveApp query")
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	close(release)
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("stale close poll did not return")
+	}
+	if got := countType(drainEvents(s), cast.EventFinished); got != 0 {
+		t.Fatalf("manual stop race emitted %d FINISHED events", got)
+	}
+}
+
+func TestCloseWithUnknownPositionIsNotFinished(t *testing.T) {
+	f := newFakeECP()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/m.mp4", MIME: "video/mp4", Title: "m", LoadGeneration: 73}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(100 * time.Second)
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	for i := 0; i < 3; i++ {
+		f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+		s.pollOnce()
+	}
+	drainEvents(s)
+	f.setMedia(fixtureMediaPlayer("close", false, -1, 100*time.Second))
+	s.pollOnce()
+	if evs := drainEvents(s); countType(evs, cast.EventFinished) != 0 {
+		t.Fatalf("unknown close position emitted FINISHED: %+v", evs)
 	}
 }

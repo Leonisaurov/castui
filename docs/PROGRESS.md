@@ -1007,7 +1007,7 @@ recovery.
   `--version` returned `CastUI 0.0.0.r20261230.g6b39b988ea73 (commit
   6b39b988ea736e2551e73d5be6d2ed27971b3117)`. No system install was changed.
 
-## Phase XXIX — history observation and queue completion (in progress)
+## Phase XXIX — history observation and queue completion (refined in Phase XXX)
 
 Fixed the adversarial resume-point regression: history now records only fresh
 receiver observations with an explicit known position, so an unknown sample at
@@ -1019,10 +1019,15 @@ The Settings screen exposes the toggle, persists opt-out, and leaves manual `n`
 available. Cast, Roku, DLNA, and TUI now carry/validate a per-load generation.
 Roku copies that immutable identity into its natural-end event before clearing
 `ownLoaded`; it will not infer owned completion from an external same-duration
-playback. DLNA sender-side advancement requires matching owned URI, prior
-PLAYING, fresh known position near known duration, STOPPED, and no pending
-startup; plain STOPPED is not completion. Duplicate/stale events, manual stop,
-error and external replacement remain non-advancing.
+playback. DLNA `GetTransportInfo` STOPPED is ambiguous even with a matching URI and
+near-end position, so it no longer emits FINISHED or advances; `ERROR_OCCURRED`
+remains ERROR. Roku close completion requires a fresh known ECP position within
+two seconds of known duration, prior PLAYING, active Media Assistant and the
+same live load epoch/generation. A close lookup racing Stop or replacement Load
+is discarded. Cast reuses a load generation only when both media session ID
+and explicit content ID still match; a sparse status can retain metadata from
+the replacement without reviving old owned content. Duplicate/stale events,
+manual stop, error and external replacement remain non-advancing.
 
 Verification so far: the exact reported history regression failed before the
 fix (`previous bookmark=24s receiver position unknown, saved=0s`) and passes
@@ -1034,3 +1039,32 @@ TUI and verifies exactly two loads `[A B]`. Local commands:
 Next: Bubble Tea v2 stable migration as an isolated checkpoint, after verifying
 current official module releases, Go minimums and platform support. Then TUI
 interaction/layout polish and real fixture-terminal/PTY captures across sizes.
+
+
+## Phase XXX — adversarial natural-finish guards (in progress)
+
+Independent audit ZIP `castui-d359-audit.zip` matched SHA-256
+`65c9dd1798df6417a000137bea3483ecc5b820fc74385454279a0cbc3220a263`.
+All three reported failures reproduced on the previous checkpoint: Cast
+reported external content with reused mediaSessionId as generation 23; DLNA
+reported `ERROR_OCCURRED` with `IdleReason=FINISHED`; Roku emitted FINISHED for
+`close` at 11/100 seconds. The audit's stale-generation TUI test passed before
+and after the fixes.
+
+Corrections: Cast requires matching session ID and explicit content ID before
+stamping the load generation, while sparse statuses preserve only the latest
+content's metadata. DLNA no longer treats any polled STOPPED as natural finish;
+ERROR_OCCURRED remains ERROR. Roku requires a fresh known ECP position within
+2 seconds of duration, observed prior PLAYING, current Media Assistant/plugin,
+no Stop in flight, and unchanged load epoch/generation after ActiveApp lookup.
+Polls started before/during a replacement Load are invalidated and discarded.
+
+After fixes, the retained adversarial tests pass, including early/unknown Roku
+close, Stop racing close lookup, replacement Load racing close lookup, DLNA
+transport error, ambiguous STOPPED-at-duration, Cast sparse same-content and
+content replacement with reused ID, plus prior seek/history and actual Roku
+ECP→Session→TUI→Load-B checks. Commands:
+`bash /tmp/check test -p=1 ./... -count=1 -timeout=180s`,
+`bash /tmp/check vet ./...`, and `bash /tmp/check build -p=1 ./...` — all passed.
+Hosted exact-SHA qualification is pending this checkpoint. No physical device,
+LAN, AVD, or owner terminal was used; these remain NOT TESTED.

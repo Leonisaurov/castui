@@ -1478,7 +1478,10 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 		}
 		return nil
 	case cast.EventFailed:
-		tb.acceptSample(ev.State)
+		if !tb.acceptSample(ev.State) {
+			m.syncOwnership(tb)
+			return nil // failure belongs to a stale or unowned load
+		}
 		tb.cancelSeek()
 		tb.mediaURL = ""
 		tb.loadGeneration = 0
@@ -1841,6 +1844,8 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		tb.observed = cast.State{}
 		tb.mediaTitle = ""
 		tb.mediaURL = ""
+		tb.loadGeneration = 0
+		tb.observed = cast.State{}
 		tb.filePath = ""
 		m.clearArtwork(tb)
 		tb.probeInfo = probe.Info{}

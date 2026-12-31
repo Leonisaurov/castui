@@ -838,7 +838,7 @@ func xmlEscape(value string) string {
 	return b.String()
 }
 
-func TestNaturalFinishRequiresOwnedURIAndConfirmedNearEnd(t *testing.T) {
+func TestAmbiguousDLNAStopAtDurationDoesNotFinish(t *testing.T) {
 	transportState := "PLAYING"
 	currentURI := ""
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -866,10 +866,7 @@ func TestNaturalFinishRequiresOwnedURIAndConfirmedNearEnd(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	s, err := NewSession(context.Background(), SessionConfig{
-		AVTransportControlURL: server.URL + "/avtransport", ConnectionManagerControlURL: server.URL + "/connectionmanager",
-		Client: server.Client(), PollInterval: time.Hour,
-	})
+	s, err := NewSession(context.Background(), SessionConfig{AVTransportControlURL: server.URL + "/avtransport", ConnectionManagerControlURL: server.URL + "/connectionmanager", Client: server.Client(), PollInterval: time.Hour})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -877,39 +874,22 @@ func TestNaturalFinishRequiresOwnedURIAndConfirmedNearEnd(t *testing.T) {
 	if err := s.Load(context.Background(), streaming.Media{URL: "http://127.0.0.1/owned.mp4", MIME: "video/mp4", Duration: 10 * time.Second, LoadGeneration: 73}); err != nil {
 		t.Fatal(err)
 	}
-	state, err := s.Status(context.Background())
-	if err != nil || state.PlayerState != "PLAYING" {
+	if state, err := s.Status(context.Background()); err != nil || state.PlayerState != "PLAYING" {
 		t.Fatalf("playing sample=%+v err=%v", state, err)
 	}
 	transportState = "STOPPED"
-	state, err = s.Status(context.Background())
-	if err != nil || state.PlayerState != "IDLE" || state.IdleReason != "FINISHED" || state.LoadGeneration != 73 {
-		t.Fatalf("owned natural end=%+v err=%v", state, err)
-	}
-	finished := 0
-	for {
-		select {
-		case ev := <-s.Events():
-			if ev.Type == streaming.EventFinished {
-				finished++
-			}
-		default:
-			goto drained
-		}
-	}
-drained:
-	if finished != 1 {
-		t.Fatalf("natural finish events=%d", finished)
-	}
-	_, err = s.Status(context.Background())
+	state, err := s.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
+	if state.IdleReason == "FINISHED" || state.LoadGeneration != 73 {
+		t.Fatalf("ambiguous STOPPED was promoted to finish: %+v", state)
+	}
 	for {
 		select {
 		case ev := <-s.Events():
 			if ev.Type == streaming.EventFinished {
-				t.Fatal("duplicate natural finish")
+				t.Fatalf("ambiguous STOPPED emitted FINISHED: %+v", ev)
 			}
 		default:
 			return

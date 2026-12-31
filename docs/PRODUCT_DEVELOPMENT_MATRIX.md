@@ -400,12 +400,15 @@ in `docs/ADAPTERS.md`, `docs/BLOCKERS.md` and
 
 ## Current playback and queue checkpoint
 
-History writes require a fresh, explicit receiver position. Automatic queue
+Phase XXX adversarial guards supersede the Phase XXIX notes below: Cast
+requires exact content/session identity; Roku close requires confirmed near-end
+ECP position and rejects races; DLNA polling does not expose a natural-stop
+cause, so its auto-advance remains unsupported. History writes require a fresh, explicit receiver position. Automatic queue
 advance defaults on for legacy config, has a persisted Settings opt-out, and
 requires current owned-load generation through Cast, Roku or DLNA. Roku ECP
 fixture→Session→TUI verifies one next `Load`; external same-duration Roku media,
 stop, errors, stale/duplicate completion and unowned playback are rejected.
-DLNA completion additionally requires exact current owned URI, prior PLAYING,
-known fresh position/duration and terminal STOPPED; other cases remain
-ambiguous and do not advance. Full local Go tests and vet passed. Exact SHA `d359d6c39b488506d4125b91bac2a0c5f3d40036` passed CI 5/5 (run `52927842148`), Termux Runtime 4/4 (`52927842116`) and distribution 5/5 (`52927842143`). Physical receiver and real terminal qualification are NOT TESTED. See Phase XXIX in `docs/PROGRESS.md` and
+DLNA standard STOPPED remains ambiguous even for the owned URI at duration, so
+it does not emit FINISHED or advance; ERROR_OCCURRED remains ERROR. Full local
+Go tests and vet passed. Exact SHA `d359d6c39b488506d4125b91bac2a0c5f3d40036` passed CI 5/5 (run `52927842148`), Termux Runtime 4/4 (`52927842116`) and distribution 5/5 (`52927842143`). Physical receiver and real terminal qualification are NOT TESTED. See Phase XXIX in `docs/PROGRESS.md` and
 `docs/PLAYBACK_TUI_ROADMAP.md`.

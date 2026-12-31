@@ -88,8 +88,9 @@ Do not begin automatic queue advance until this slice is green. The queue slice
 must first retain owned playback generation/media identity across Roku's
 `ownLoaded` cleanup and the TUI's ownership/URL synchronization, then deduplicate
 one natural `FINISHED` while excluding stop, failure, takeover, replacement and
-ambiguous completion. DLNA can advance from strong, session-owned URI-end
-evidence even though the receiver has no native AutoAdvance capability.
+ambiguous completion. Phase XXIX implemented the owned queue and Phase XXX
+records adversarial corrections; current DLNA polling still cannot attribute
+STOPPED to natural completion and therefore does not auto-advance.
 
 ## Phase XXIX — owned completion and default queue advance
 
@@ -116,12 +117,13 @@ fixture cannot prove content URI identity when an external sender replaces
 content inside the same app/plugin, so this exact case remains ambiguous and
 must not be promoted to hardware certainty.
 
-DLNA performs sender-side queue loading only when the exact owned URI remains
-current, transport reports STOPPED after a previously confirmed PLAYING state,
-position is fresh and within two seconds of a known duration, startup is not
-pending, and the owned generation has not finished already. Explicit Stop
-clears ownership first. Generic STOPPED, unknown time, replacement URI, errors,
-and ambiguous transitions do not advance.
+DLNA's standard polled transport state exposes STOPPED but does not establish
+whether a user, controller, or natural completion caused it. Do not emit a
+natural FINISHED or sender-side next Load from STOPPED, even at the reported
+track duration; `ERROR_OCCURRED` remains ERROR. DLNA auto-advance stays
+unsupported until the adapter has an authoritative natural-end signal that
+also proves the same owned URI/generation. This avoids treating a remote stop
+near the end as permission to replace playback.
 
 Fixture evidence includes a full Roku ECP `httptest` → real `roku.Session`
 FINISHED → Bubble Tea TUI → next `Load` path, plus unknown-position bookmark
@@ -132,6 +134,38 @@ legacy config and persisted opt-out. Exact code SHA
 Termux Runtime 4/4 (`52927842116`) and distribution 5/5 (`52927842143`).
 Physical Roku, Cast and DLNA receivers and owner terminal interaction remain
 NOT TESTED. See `docs/PROGRESS.md` for links and local commands.
+
+
+## Phase XXX — adversarial natural-finish guards
+
+The independent audit supplied four local tests. Before the correction, the
+Cast adapter attached owned generation 23 to different content reusing media
+session ID 7; DLNA rewrote `ERROR_OCCURRED` into FINISHED; and a Roku `close` at
+11/100 seconds emitted FINISHED. The stale-generation TUI control already
+passed and remains protected.
+
+Cast now attaches a load generation only when both media session ID and
+explicit `contentId` match. A sparse status for the same content keeps its
+observed metadata; a replacement content ID keeps the replacement metadata and
+never revives the prior generation through a sparse follow-up.
+
+Roku close is eligible only with a fresh known ECP position within 2 seconds of
+a known duration, prior observed PLAYING, the Media Assistant app and plugin
+still matching, the same load epoch/generation, and no Stop in flight. Polls
+carry an epoch from before the HTTP request; a result that returns after a new
+Load or Stop is discarded. Early/unknown-position close, external same-duration
+playback and a close lookup racing replacement are not FINISHED.
+
+DLNA cannot distinguish natural completion from a controller STOPPED at or near
+the end through its current polling contract. It now emits no natural FINISHED
+from STOPPED, even for its owned URI at duration. `ERROR_OCCURRED` remains
+ERROR. Sender-side DLNA auto-advance is unsupported until an authoritative
+natural-end signal with current URI/generation identity is available.
+
+The audit repro tests are retained alongside regressions. Full local tests,
+vet, and build pass; exact hosted SHA evidence is recorded in `docs/PROGRESS.md`
+after this checkpoint. Physical protocol devices and real terminal interaction
+remain NOT TESTED.
 
 Next isolated increment: verify current official Bubble Tea v2 / Lip Gloss v2
 and optional Bubbles v2 releases, Go floors and supported platforms; migrate

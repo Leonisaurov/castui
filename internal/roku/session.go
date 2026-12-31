@@ -34,6 +34,7 @@ type Session struct {
 	cancel context.CancelFunc
 
 	mu           sync.Mutex
+	loadMu       sync.Mutex
 	state        cast.State
 	lastAt       time.Time
 	active       bool
@@ -52,6 +53,7 @@ type Session struct {
 	// duration that cannot be ours).
 	ownLoaded      bool
 	loadGeneration uint64
+	loadEpoch      uint64
 	ownDuration    time.Duration
 	hasOwnDuration bool
 	ownPlugin      string
@@ -257,15 +259,22 @@ func absDuration(d time.Duration) time.Duration {
 }
 
 func (s *Session) pollOnce() {
+	s.mu.Lock()
+	pollEpoch := s.loadEpoch
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
 	mp, err := s.client.GetMediaPlayer(ctx)
 	cancel()
 	now := time.Now()
 
 	s.mu.Lock()
-	if s.closed {
+	if s.closed || pollEpoch != s.loadEpoch {
 		s.mu.Unlock()
-		return
+		return // response raced a replacement Load; never apply old playback state
 	}
 	if err != nil {
 		s.failures++
@@ -350,6 +359,10 @@ func (s *Session) pollOnce() {
 	s.lastAt = now
 
 	if mp.Error {
+		generation := uint64(0)
+		if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+			generation = s.loadGeneration
+		}
 		s.active = false
 		s.stopping = false
 		s.observedPlay = false
@@ -360,7 +373,7 @@ func (s *Session) pollOnce() {
 		s.endCount = 0
 		s.endLatched = false
 		s.endDuration = 0
-		s.state = cast.State{PlayerState: "IDLE", IdleReason: "ERROR", Position: pos, Duration: s.duration}
+		s.state = cast.State{PlayerState: "IDLE", IdleReason: "ERROR", Position: pos, Duration: s.duration, LoadGeneration: generation}
 		st := s.state
 		s.mu.Unlock()
 		s.emit(cast.Event{Type: cast.EventFailed, State: st, Err: errors.New("Roku: error de reproducción")})
@@ -403,6 +416,8 @@ func (s *Session) pollOnce() {
 			return
 		}
 		observed := s.observedPlay
+		observedGeneration := s.loadGeneration
+		observedEpoch := s.loadEpoch
 		s.mu.Unlock()
 
 		// Only an observed active→close transition can be FINISHED, and only
@@ -413,11 +428,23 @@ func (s *Session) pollOnce() {
 		appCancel()
 
 		s.mu.Lock()
+		if s.closed || observedEpoch != s.loadEpoch {
+			s.mu.Unlock()
+			return // ActiveApp lookup completed after another Load/Stop transition
+		}
 		generation := uint64(0)
-		if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+		if s.ownLoaded && s.loadGeneration == observedGeneration && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
 			generation = s.loadGeneration
 		}
-		finished := mp.State == "close" && observed && !stopping && s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin && appErr == nil && app.ID == MediaAssistantAppID
+		finalTolerance := 2 * time.Second
+		closeDuration := s.duration
+		if mp.Duration > 0 && (closeDuration <= 0 || absDuration(mp.Duration-closeDuration) <= finalTolerance) {
+			closeDuration = mp.Duration
+		}
+		nearConfirmedEnd := mp.PositionKnown && closeDuration > 0 && pos+finalTolerance >= closeDuration
+		finished := mp.State == "close" && observed && !s.stopping && nearConfirmedEnd &&
+			s.ownLoaded && s.loadGeneration == observedGeneration &&
+			s.ownPlugin != "" && mp.PluginID == s.ownPlugin && appErr == nil && app.ID == MediaAssistantAppID
 		if finished {
 			if s.duration > 0 {
 				pos = s.duration
@@ -642,6 +669,13 @@ func (s *Session) Status(context.Context) (cast.State, error) {
 // available). Without either it returns an instructional error and sends
 // nothing.
 func (s *Session) Load(ctx context.Context, m cast.Media) error {
+	s.loadMu.Lock()
+	defer s.loadMu.Unlock()
+	// Invalidate polls already in flight before any receiver calls. Bump again
+	// when the accepted Load commits so queries started during setup are stale.
+	s.mu.Lock()
+	s.loadEpoch++
+	s.mu.Unlock()
 	apps, err := s.client.Apps(ctx)
 	if err != nil {
 		return fmt.Errorf("Roku apps: %w", err)
@@ -703,6 +737,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	// A fresh Load owns the playback. The previous duration (possibly an
 	// external movie's) is discarded; SetDuration repopulates it from ffprobe.
 	s.ownLoaded = true
+	s.loadEpoch++
 	s.loadGeneration = m.LoadGeneration
 	s.ownPlugin = ownPlugin
 	s.legacyPlayback = legacyPlayback
