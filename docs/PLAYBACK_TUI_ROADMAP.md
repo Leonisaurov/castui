@@ -162,10 +162,11 @@ from STOPPED, even for its owned URI at duration. `ERROR_OCCURRED` remains
 ERROR. Sender-side DLNA auto-advance is unsupported until an authoritative
 natural-end signal with current URI/generation identity is available.
 
-The audit repro tests are retained alongside regressions. Full local tests,
-vet, and build pass; exact hosted SHA evidence is recorded in `docs/PROGRESS.md`
-after this checkpoint. Physical protocol devices and real terminal interaction
-remain NOT TESTED.
+The audit repro tests are retained alongside regressions. Full local tests, vet and build pass. Exact code SHA
+`35f6ee8ae0b000337b3f6215076e2edfc04b303b` passed CI 5/5
+(`52930278395`), Termux Runtime 4/4 (`52930278414`) and distribution 5/5
+(`52930278559`). Physical protocol devices and real terminal interaction
+remain NOT TESTED. See `docs/PROGRESS.md` for commands and links.
 
 Next isolated increment: verify current official Bubble Tea v2 / Lip Gloss v2
 and optional Bubbles v2 releases, Go floors and supported platforms; migrate

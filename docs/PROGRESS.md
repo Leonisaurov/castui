@@ -1041,7 +1041,7 @@ current official module releases, Go minimums and platform support. Then TUI
 interaction/layout polish and real fixture-terminal/PTY captures across sizes.
 
 
-## Phase XXX — adversarial natural-finish guards (in progress)
+## Phase XXX — adversarial natural-finish guards (VERIFIED)
 
 Independent audit ZIP `castui-d359-audit.zip` matched SHA-256
 `65c9dd1798df6417a000137bea3483ecc5b820fc74385454279a0cbc3220a263`.
@@ -1066,5 +1066,10 @@ content replacement with reused ID, plus prior seek/history and actual Roku
 ECP→Session→TUI→Load-B checks. Commands:
 `bash /tmp/check test -p=1 ./... -count=1 -timeout=180s`,
 `bash /tmp/check vet ./...`, and `bash /tmp/check build -p=1 ./...` — all passed.
-Hosted exact-SHA qualification is pending this checkpoint. No physical device,
-LAN, AVD, or owner terminal was used; these remain NOT TESTED.
+Exact code SHA `35f6ee8ae0b000337b3f6215076e2edfc04b303b` passed hosted
+[CI 5/5](https://github.com/Leonisaurov/castui/actions/runs/52930278395),
+[Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52930278414)
+and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52930278559).
+No physical device, LAN, AVD, or owner terminal was used; these remain NOT
+TESTED. Next increment remains isolated Bubble Tea v2 stable/module Go-floor/
+platform verification, then responsive TUI interaction and PTY evidence.
