@@ -614,11 +614,12 @@ available; do not infer ECP timing or same-item identity from fixtures.
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Independent Fwd/Rev overshoots | ADDED — hosted pending | Exact Library archive SHA-256 `5c2142b6241e62105d4059b64cbb1ae8782adb535ff1ce253beea313cf4ffef1`; both counterexamples retained as loopback regression. |
-| Acknowledged batch overshoot | ADDED — hosted pending | Stop after the finite batch, retain the receiver sample, and send no correction or Play. |
-| Budget exhaustion | ADDED — hosted pending | Receiver mode and position remain observed; no false target success or recovery Play. |
-| Definite HTTP refusal | ADDED — hosted pending | 403 sends no recovery command and preserves the last confirmed position/state. |
-| Recovery uncertainty UX | ADDED — hosted pending | Known sample and truly unknown position get distinct F1 progress labels. |
+| Independent Fwd/Rev overshoots | PASS — hosted | Exact Library archive SHA-256 `5c2142b6241e62105d4059b64cbb1ae8782adb535ff1ce253beea313cf4ffef1`; both counterexamples retained as loopback regression. |
+| Acknowledged batch overshoot | PASS — hosted | Stop after the finite batch, retain the receiver sample, and send no correction or Play. |
+| Budget exhaustion | PASS — hosted | Receiver mode and position remain observed; no false target success or recovery Play. |
+| Definite HTTP refusal | PASS — hosted | 403 sends no recovery command and preserves the last confirmed position/state. |
+| Recovery uncertainty UX | PASS — hosted | Known sample and truly unknown position get distinct F1 progress labels. |
 | Local Go suite | NOT RUN | TCR failed CPU-group admission after five attempts; no local compile retry. |
-| First hosted attempt | PARTIAL | SHA `4820668eeb9da4da9ab9ebe23c57e654ce72a99e`: distribution 5/5 passed ([53056709320](https://github.com/Leonisaurov/castui/actions/runs/53056709320)); CI/Termux failed on three stale tests that expected the prior unknown-position/error-string contract. Follow-up SHA pending. |
+| Follow-up hosted qualification | PASS | SHA `3607039222a777957301081cf8c54e11d4427a0a`: CI 6/6 ([53057866511](https://github.com/Leonisaurov/castui/actions/runs/53057866511)), Termux Runtime 4/4 ([53057866619](https://github.com/Leonisaurov/castui/actions/runs/53057866619)), distribution 5/5 ([53057866498](https://github.com/Leonisaurov/castui/actions/runs/53057866498)). |
+| First hosted attempt | PARTIAL — superseded | SHA `4820668eeb9da4da9ab9ebe23c57e654ce72a99e`: distribution 5/5 passed ([53056709320](https://github.com/Leonisaurov/castui/actions/runs/53056709320)); CI/Termux exposed three stale test expectations, corrected and qualified by the follow-up above. |
 | Physical Roku / LAN | NOT TESTED | No hardware or receiver network was contacted. Same-plugin/same-duration replacement remains unidentifiable through ECP. |
