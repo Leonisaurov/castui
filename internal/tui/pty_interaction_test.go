@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/queue"
 )
 
@@ -49,4 +51,79 @@ func TestPTYInteractiveResizeAndSettings(t *testing.T) {
 	if !m.quitting {
 		t.Fatal("real PTY q key did not quit")
 	}
+}
+
+// TestPTYVisualProofSettingsQueueRemote exercises the user-visible workspace
+// flow in a real controlling PTY. The caller supplies keyboard/mouse input;
+// tests remain skipped in ordinary CI. CASTUI_PTY_EXPECT_SIZE is used only to
+// assert the terminal dimensions reported by Bubble Tea.
+func TestPTYVisualProofSettingsQueueRemote(t *testing.T) {
+	if os.Getenv("CASTUI_PTY_INTERACTION") != "1" {
+		t.Skip("requires an explicitly allocated controlling PTY")
+	}
+	m, streamSession := newTestModel(t)
+	remoteSession := &fakeRemoteSession{}
+	attachRemoteSvc(t, m, remoteSession, "SYNTHETIC-PTY-REMOTE")
+	streamSession.state = cast.State{PlayerState: "PLAYING", Position: 25 * time.Second, Duration: 100 * time.Second}
+	m.tab().state = streamSession.state
+	m.tab().mediaTitle = "Demo sintético"
+	m.tab().q.Replace(
+		queue.Item{ID: "one", Title: "Vídeo seleccionado.mp4", Source: queue.Source{Path: "/fixture/selected.mp4"}},
+		queue.Item{ID: "two", Title: "Siguiente muestra.mkv", Source: queue.Source{Path: "/fixture/next.mkv"}},
+	)
+
+	recorder := &ptyScreenRecorder{Model: m, seen: map[string]int{}}
+	p := tea.NewProgram(recorder)
+	if _, err := p.Run(); err != nil {
+		t.Fatal(err)
+	}
+	m = recorder.Model
+	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
+		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
+	}
+	if !m.quitting {
+		t.Fatal("PTY flow did not quit cleanly")
+	}
+	for _, screen := range []string{screenSettings, screenQueue, screenRemote} {
+		if recorder.seen[screen] == 0 {
+			t.Fatalf("PTY flow did not render the %s screen; observed=%v", screen, recorder.seen)
+		}
+	}
+	st, err := config.Load()
+	if err != nil {
+		t.Fatalf("load persisted PTY fixture config: %v", err)
+	}
+	if st.Appearance.ImageBackend != "none" {
+		t.Fatalf("Settings change was not persisted: image backend=%q", st.Appearance.ImageBackend)
+	}
+	if !remoteSession.has("pause") {
+		t.Fatalf("remote mouse action did not send Pause; commands=%v", remoteSession.calls)
+	}
+	if m.tab().q.Len() != 2 || m.tab().mediaTitle != "Demo sintético" {
+		t.Fatalf("queue/playback fixture changed unexpectedly: queue=%d title=%q", m.tab().q.Len(), m.tab().mediaTitle)
+	}
+	if len(remoteSession.calls) != 1 {
+		t.Fatalf("expected one user click command, got %v", remoteSession.calls)
+	}
+}
+
+type ptyScreenRecorder struct {
+	*Model
+	seen map[string]int
+}
+
+func (r *ptyScreenRecorder) Init() tea.Cmd { return r.Model.Init() }
+
+func (r *ptyScreenRecorder) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	model, cmd := r.Model.Update(msg)
+	if updated, ok := model.(*Model); ok {
+		r.Model = updated
+	}
+	return r, cmd
+}
+
+func (r *ptyScreenRecorder) View() tea.View {
+	_, screen := r.Model.frameAndScreen()
+	r.seen[screen]++
+	return r.Model.View()
 }

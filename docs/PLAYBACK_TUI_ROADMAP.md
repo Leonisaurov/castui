@@ -270,3 +270,23 @@ time but no stable current-item identity. Its `contentID` launch parameter is
 sender-defined input, not a receiver-side identity. The same-plugin,
 same-duration replacement case therefore remains ambiguous; physical Roku
 remains NOT TESTED.
+
+## Phase XXXVI — FIFO-safe file open and real PTY evidence
+
+Do not open a special file with blocking `os.Open` before checking its type.
+`SetFile` first rejects non-regular paths, uses Unix `O_NONBLOCK` for the open,
+then rechecks the descriptor and verifies that it names the same file as the
+preliminary stat. This closes the FIFO/symlink-to-FIFO hang without weakening
+the pinned-descriptor defense for replacement. Same-inode in-place writes are
+not snapshotted; the server does not duplicate media contents.
+
+Actual PTY captures and keyboard/mouse flows now cover Settings, queue and
+remote control at 40x18 and 100x40. The backend changed to `none` and was
+reloaded from config; a click sent one Pause to a fake remote. Evidence:
+`docs/evidence/castui-pty-settings-{40x18,100x40}.png`,
+`docs/evidence/castui-pty-queue-{40x18,100x40}.png`, and
+`docs/evidence/castui-pty-remote-{40x18,100x40}.png`. These are screenshots of
+the running terminal, not composed UI images. Exact commands and two PTY PASS
+results are in `docs/PROGRESS.md`. Hardware and receiver playback remain
+NOT TESTED. Next is UX refinement against these captures, then exact-SHA
+hosted qualification before the following roadmap increment.

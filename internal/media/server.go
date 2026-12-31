@@ -138,7 +138,20 @@ func (s *Server) URL() string {
 // URL handed to the receiver plus its MIME type. The opaque token grants
 // access to the single currently configured media file and rotates on reload.
 func (s *Server) SetFile(path string) (url string, mime string, err error) {
-	f, err := os.Open(path)
+	// Reject special files before opening; opening an unconnected FIFO with a
+	// plain os.Open can block forever. The descriptor checks below remain the
+	// authority because the path can change after this preliminary stat.
+	before, err := os.Stat(path)
+	if err != nil {
+		return "", "", fmt.Errorf("media file unavailable")
+	}
+	if !before.Mode().IsRegular() {
+		return "", "", fmt.Errorf("media file is not a regular file")
+	}
+	if before.Size() == 0 {
+		return "", "", fmt.Errorf("media file is empty")
+	}
+	f, err := openMediaCandidate(path)
 	if err != nil {
 		return "", "", fmt.Errorf("media file unavailable")
 	}
@@ -147,9 +160,9 @@ func (s *Server) SetFile(path string) (url string, mime string, err error) {
 		_ = f.Close()
 		return "", "", fmt.Errorf("media file unavailable")
 	}
-	if !fi.Mode().IsRegular() {
+	if !fi.Mode().IsRegular() || !os.SameFile(before, fi) {
 		_ = f.Close()
-		return "", "", fmt.Errorf("media file is not a regular file")
+		return "", "", fmt.Errorf("media file changed or is not a regular file")
 	}
 	if fi.Size() == 0 {
 		_ = f.Close()

@@ -1356,3 +1356,59 @@ replacement remains ambiguous; seek and finish ownership stay fail-closed.
 Physical Roku, receiver, terminal and network playback remain NOT TESTED.
 Next: add real PTY evidence for visible Settings, queue and remote navigation
 at 40x18 and 100x40 with synthetic fixtures; no physical device is required.
+
+## Phase XXXVI — nonblocking media selection and interactive terminal proof
+
+The FIFO audit found that `SetFile` could block while opening an unconnected
+FIFO. It now performs a preliminary `Stat` rejection, opens Unix candidates
+with `O_NONBLOCK`, then validates the opened descriptor as a nonempty regular
+file and checks `os.SameFile` against the preliminary path identity. This
+retains the descriptor-pinned selection from Phase XXXV while rejecting a FIFO
+or symlink-to-FIFO without waiting for a writer. The non-Unix helper keeps the
+portable open path and applies the same descriptor validation. New regression
+`TestAuditSetFileRejectsFIFOWithoutWaitingForWriter` verifies both FIFO cases
+return within 250ms; prior rename/replacement, symlink retarget, range,
+concurrency, reload and close tests remain in place.
+
+Real isolated controlling-PTY interactions now cover Settings, queue and
+remote control at 40x18 and 100x40. Keyboard opened Settings and queue; Right
+changed the image backend to `none`, and the PTY test reloaded config to check
+that the preference persisted. A real mouse click on the synthetic remote's
+Pause control produced exactly one Pause command. Each run checked Bubble Tea's
+reported rows and columns and captured the terminal renderer through the
+window screenshot path. Six PNGs are checked in under `docs/evidence/`:
+
+* `castui-pty-settings-40x18.png` — backend `none` visible after changing it.
+* `castui-pty-queue-40x18.png` and `castui-pty-remote-40x18.png`.
+* `castui-pty-settings-100x40.png`, `castui-pty-queue-100x40.png` and
+  `castui-pty-remote-100x40.png`.
+
+The PTY test uses temporary/synthetic queue titles and a fake remote session;
+it never contacts a receiver. Exact terminal commands and results:
+
+```text
+stty cols 40 rows 18
+CASTUI_PTY_INTERACTION=1 CASTUI_PTY_EXPECT_SIZE=40x18 TERM=xterm-256color ../.castui-tui-pty.test -test.run '^TestPTYVisualProofSettingsQueueRemote$' -test.v
+--- PASS: TestPTYVisualProofSettingsQueueRemote (14.90s)
+PASS
+
+stty cols 100 rows 40
+CASTUI_PTY_INTERACTION=1 CASTUI_PTY_EXPECT_SIZE=100x40 TERM=xterm-256color ../.castui-tui-pty.test -test.run '^TestPTYVisualProofSettingsQueueRemote$' -test.v
+--- PASS: TestPTYVisualProofSettingsQueueRemote (41.24s)
+PASS
+```
+
+The later compact run retaking the Settings image with the changed value also
+passed (`--- PASS: TestPTYVisualProofSettingsQueueRemote (14.90s)`). Local
+Go 1.27.5 full suite, media race, vet and build passed before the PTY captures;
+the new real-PTY test is intentionally gated and is also skipped in ordinary
+CI unless `CASTUI_PTY_INTERACTION=1` is set. PNGs are real terminal screenshots,
+not mockups. A native TUI design/PTY skill was not present in the selected
+skills catalog. Physical terminal behavior, receiver playback and Roku remain
+NOT TESTED.
+
+The descriptor pins file identity but does not freeze bytes if another process
+modifies the same inode in place; CastUI does not copy entire media files.
+Physical hardware, LAN and release actions were not used. Next: continue the
+roadmap's TUI polish from actual PTY evidence, then qualify the resulting exact
+source SHA through hosted CI, Termux Runtime and distribution workflows.
