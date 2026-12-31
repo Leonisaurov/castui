@@ -180,6 +180,18 @@ func TestVideoArtworkPreferenceDefaultsOnAndCanBeDisabled(t *testing.T) {
 	}
 }
 
+func TestRemoteLayoutDefaultsPhysicalAndNormalizes(t *testing.T) {
+	for input, want := range map[string]string{"": "physical", "physical": "physical", "compact": "compact", "wide": "physical"} {
+		if got := NormalizeRemoteLayout(input); got != want {
+			t.Errorf("NormalizeRemoteLayout(%q) = %q, want %q", input, got, want)
+		}
+	}
+	legacy := Migrate(State{})
+	if legacy.Appearance.RemoteLayout != "physical" {
+		t.Fatalf("legacy config layout = %q, want physical", legacy.Appearance.RemoteLayout)
+	}
+}
+
 func TestSaveIsAtomic(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if err := Save(State{LastDevice: "first"}); err != nil {

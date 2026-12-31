@@ -126,6 +126,10 @@ func (m *Model) currentVideoArtwork() string {
 	return config.NormalizeVideoArtwork(m.cfgAppearance.VideoArtwork)
 }
 
+func (m *Model) currentRemoteLayout() string {
+	return config.NormalizeRemoteLayout(m.cfgAppearance.RemoteLayout)
+}
+
 func cycleImageBackend(cur string, delta int) string {
 	idx := 0
 	for i, v := range imageBackends {
@@ -143,6 +147,19 @@ func cycleVideoArtwork(cur string, delta int) string {
 	idx := 0
 	for i, value := range values {
 		if value == config.NormalizeVideoArtwork(cur) {
+			idx = i
+			break
+		}
+	}
+	idx = ((idx+delta)%len(values) + len(values)) % len(values)
+	return values[idx]
+}
+
+func cycleRemoteLayout(cur string, delta int) string {
+	values := []string{"physical", "compact"}
+	idx := 0
+	for i, value := range values {
+		if value == config.NormalizeRemoteLayout(cur) {
 			idx = i
 			break
 		}
@@ -174,7 +191,7 @@ func (m *Model) closeFullSettings() {
 func (m *Model) fullSettingsRowCount() int {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
-		return 2
+		return 3
 	case fullTabKeybindings:
 		return len(keybindingActions)
 	case fullTabDevices:
@@ -215,10 +232,14 @@ func (m *Model) fullSettingsAdjust(delta int) {
 			next := cycleImageBackend(m.currentImageBackend(), delta)
 			m.cfgAppearance.ImageBackend = next
 			m.fullSettingsMsg = "backend de imágenes: " + next
-		} else {
+		} else if m.fullSettingsIdx == 1 {
 			next := cycleVideoArtwork(m.currentVideoArtwork(), delta)
 			m.cfgAppearance.VideoArtwork = next
 			m.fullSettingsMsg = "fotograma de vídeo automático: " + next
+		} else {
+			next := cycleRemoteLayout(m.currentRemoteLayout(), delta)
+			m.cfgAppearance.RemoteLayout = next
+			m.fullSettingsMsg = "diseño remoto: " + next
 		}
 		m.saveConfig()
 		if m.fullSettingsErr != "" {
@@ -445,9 +466,9 @@ func (m *Model) fullSettingsRows(inner int) []string {
 	case fullTabAppearance:
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 0, "backend de imágenes", m.currentImageBackend(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 1, "fotograma de vídeo", m.currentVideoArtwork(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 2, "diseño remoto", m.currentRemoteLayout(), inner))
 		active := termimage.Resolve(m.currentImageBackend(), m.graphicsCaps)
-		rows = append(rows, mutedStyle.Render(m.truncate(fmt.Sprintf("modo efectivo: %s (%s)", active, m.graphicsCaps.Source), inner)))
-		rows = append(rows, mutedStyle.Render(m.truncate("portada específica o incrustada; fotograma local sin red", inner)))
+		rows = append(rows, mutedStyle.Render(m.truncate(fmt.Sprintf("modo %s (%s) · fotograma local sin red", active, m.graphicsCaps.Source), inner)))
 	case fullTabKeybindings:
 		for i, action := range keybindingActions {
 			val := m.effectiveKey(action)

@@ -215,6 +215,10 @@ type Appearance struct {
 	// VideoArtwork controls extraction of a local frame when a video has no
 	// sidecar or embedded artwork. Empty and "auto" enable extraction.
 	VideoArtwork string `json:"video_artwork,omitempty"`
+	// RemoteLayout selects the dedicated remote control surface: physical uses
+	// the spacious hardware-inspired arrangement; compact keeps the same
+	// capability-gated buttons in a short layout. Empty defaults to physical.
+	RemoteLayout string `json:"remote_layout,omitempty"`
 	// Theme names a future palette; empty is the built-in theme.
 	Theme string `json:"theme,omitempty"`
 }
@@ -244,6 +248,18 @@ func NormalizeVideoArtwork(value string) string {
 		return value
 	default:
 		return "auto"
+	}
+}
+
+func NormalizeRemoteLayout(value string) string {
+	switch value {
+	case "", "physical", "compact":
+		if value == "" {
+			return "physical"
+		}
+		return value
+	default:
+		return "physical"
 	}
 }
 
@@ -315,6 +331,7 @@ func Migrate(st State) State {
 	}
 	st.Appearance.ImageBackend = NormalizeImageBackend(st.Appearance.ImageBackend)
 	st.Appearance.VideoArtwork = NormalizeVideoArtwork(st.Appearance.VideoArtwork)
+	st.Appearance.RemoteLayout = NormalizeRemoteLayout(st.Appearance.RemoteLayout)
 	st.Alignment = NormalizeAlignment(st.Alignment)
 	if len(st.PerScreenAlignment) > 0 {
 		clean := make(map[string]Alignment, len(st.PerScreenAlignment))

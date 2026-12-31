@@ -120,3 +120,30 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	}
 	t.Logf("real F1 PTY %dx%d loopback observed finite ECP commands: Fwd=%d Rev=%d Play=%d; artwork=real synthetic ffmpeg frame", m.width, m.height, fwd, rev, play)
 }
+
+// TestPTYF2RemoteDesign displays the real dedicated remote view in an isolated
+// PTY. Pair it with CASTUI_PTY_EXPECT_SIZE and an actual Tab/Enter/click/q flow
+// from the desktop terminal; the attached Roku session is synthetic.
+func TestPTYF2RemoteDesign(t *testing.T) {
+	if os.Getenv("CASTUI_PTY_REMOTE") != "1" {
+		t.Skip("requires an explicitly allocated PTY and synthetic remote session")
+	}
+	m, session := newRokuModel(t)
+	m.remoteOpen = true
+	m.remoteFocus = "up"
+	m.tab().workspace.mode = workspaceRemote
+	p := tea.NewProgram(m)
+	if _, err := p.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
+		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
+	}
+	if len(session.calls) == 0 {
+		t.Fatal("PTY remote did not receive an explicit user input")
+	}
+	if m.width >= 80 && m.currentRemoteLayout() == "physical" && m.remoteFullBodyWidth() <= remoteBodyW {
+		t.Fatalf("wide terminal did not get the spacious F2 body: width=%d body=%d", m.width, m.remoteFullBodyWidth())
+	}
+	t.Logf("real F2 PTY %dx%d; remote layout=%s; synthetic explicit commands=%v", m.width, m.height, m.currentRemoteLayout(), session.calls)
+}

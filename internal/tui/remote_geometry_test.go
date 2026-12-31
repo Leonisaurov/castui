@@ -23,8 +23,12 @@ func plain(s string) string { return ansiRe.ReplaceAllString(s, "") }
 
 // stripCell removes the shell border+padding from a rendered body's lines
 // and returns the plain body lines (each exactly remoteBodyW cells).
-func bodyLines(t *testing.T, body string) []string {
+func bodyLines(t *testing.T, body string, widths ...int) []string {
 	t.Helper()
+	bodyW := remoteBodyW
+	if len(widths) > 0 && widths[0] > 0 {
+		bodyW = widths[0]
+	}
 	raw := strings.Split(body, "\n")
 	if len(raw) < compactBodyH {
 		t.Fatalf("body has %d lines, want >= %d", len(raw), compactBodyH)
@@ -32,12 +36,12 @@ func bodyLines(t *testing.T, body string) []string {
 	out := make([]string, len(raw))
 	for i, ln := range raw {
 		p := plain(ln)
-		// shell: "|" + " " + body(36) + " " + "|" — strip borders/padding
+		// shell: border + horizontal padding + body + padding + border
 		if strings.HasPrefix(p, "|") || strings.HasPrefix(p, "+") {
-			// take cells 2..37
+			// strip two cells on either side
 			r := []rune(p)
-			if len(r) >= 2+remoteBodyW {
-				p = string(r[2 : 2+remoteBodyW])
+			if len(r) >= 2+bodyW {
+				p = string(r[2 : 2+bodyW])
 			}
 		}
 		out[i] = p
@@ -111,7 +115,7 @@ func checkGeometry(t *testing.T, m *Model, mode string) {
 	}
 	// Rendered body straight from the same layout the model published.
 	body := m.remoteBodyWith(l, m.tab())
-	lines := bodyLines(t, body)
+	lines := bodyLines(t, body, l.bodyW)
 
 	// 1) Every layout button: face is found on its body line and lies
 	//    fully inside [x0,x1]; its centre hits back to itself.
@@ -184,6 +188,22 @@ func checkGeometry(t *testing.T, m *Model, mode string) {
 	}
 }
 
+func TestDedicatedRemoteUsesSpaceAndNamesControlGroups(t *testing.T) {
+	for _, tc := range []struct{ width, want int }{{40, remoteBodyW}, {80, 64}, {100, 64}, {160, 64}} {
+		m, _ := newTestModel(t)
+		m.width = tc.width
+		if got := m.remoteFullBodyWidth(); got != tc.want {
+			t.Fatalf("remote width at terminal %d = %d, want %d", tc.width, got, tc.want)
+		}
+		body := plain(m.remoteBodyWith(m.beginRemoteLayoutForWidth(nil, tc.want), nil))
+		for _, label := range []string{"NAVIGATION", "D-PAD", "PLAYBACK", "VOLUME", "PROGRESS"} {
+			if !strings.Contains(body, label) {
+				t.Errorf("wide remote omitted group label %q", label)
+			}
+		}
+	}
+}
+
 // Rendered-face geometric equivalence across modes: the layout (cell
 // ranges) for the same times must be identical in ASCII and Unicode.
 func TestLayoutIdenticalAcrossCharsets(t *testing.T) {
@@ -248,7 +268,7 @@ func TestRenderedFaceClicksDispatch(t *testing.T) {
 			m := setupGeomModel(t, ascii, 120, 36, mode)
 			sess := m.tab().session.(*fakeSession)
 			l := m.layout()
-			lines := bodyLines(t, m.remoteBodyWith(l, m.tab()))
+			lines := bodyLines(t, m.remoteBodyWith(l, m.tab()), l.bodyW)
 			// exercise a spread: top row, dpad, transport, stop/vol
 			ids := []string{"home", "up", "ok", "down", "rew", "playpause", "ff", "stop", "volplus"}
 			for _, id := range ids {

@@ -371,3 +371,40 @@ the controls supported by the selected device. Add configurable layout and
 shortcut defaults/settings without branded service shortcuts, then capture
 and test actual keyboard and mouse navigation at compact and wide terminal
 sizes. Physical Roku remains NOT TESTED.
+
+## Phase XXXIX — F2 remote hierarchy and configurable layout (LOCAL VERIFIED)
+
+The dedicated F2 surface now expands to a capped 64-cell body on wide
+terminals while the inline remote stays narrow. Group rules label navigation,
+D-pad, playback, volume and progress so the physical button clusters read
+separately. The D-pad/OK remains centered and hit geometry continues to be
+computed from the same layout used for rendering. `Settings > Appearance >
+diseño remoto` persists `physical` (default) or `compact`; compact keeps the
+same capability-gated controls on a short surface. Remote shortcuts remain
+editable in `Settings > Teclas` and per-device button labels remain supported
+through the existing `remote_layouts` config map. No service shortcuts were
+added.
+
+The live F2 Bubble Tea screen was operated in controlling PTYs at both target
+sizes with synthetic Roku remote state. At 100x40, the expanded card showed
+all group names and Tab/Enter sent one `ok`; at 40x18 the compact card retained
+Back/Home/Info, centered D-pad/OK, transport, volume, mute/unmute, status and
+progress, and Tab/Enter also sent one `ok`:
+
+```text
+real F2 PTY 100x40; remote layout=physical; synthetic explicit commands=[ok]
+--- PASS: TestPTYF2RemoteDesign (38.10s)
+PASS
+
+real F2 PTY 40x18; remote layout=physical; synthetic explicit commands=[ok]
+--- PASS: TestPTYF2RemoteDesign (10.25s)
+PASS
+```
+
+The 40x18 screen automatically uses the compact geometry even while the saved
+preference is `physical`; explicitly choosing `compact` applies that same
+surface on wide terminals. Fixture coverage checks resize/geometry, capability
+gated controls, ASCII/Unicode, layout persistence and face/hit equivalence.
+Mouse dispatch remains covered by the existing geometric/TUI tests and earlier
+real PTY Pause click; the latest F2 screenshot flow used keyboard Tab/Enter.
+No physical Roku, receiver, mouse, LAN, or streaming service was tested.

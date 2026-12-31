@@ -515,3 +515,14 @@ Go tests and vet passed. Exact SHA `35f6ee8ae0b000337b3f6215076e2edfc04b303b` pa
 
 Next: F2 remote interaction redesign, capability-gated control groups, configurable
 layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TESTED.
+
+## Phase XXXIX — F2 remote UX (LOCAL VERIFIED)
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Wide dedicated F2 layout | PASS | 64-cell capped body at 100x40 with labelled navigation, D-pad, playback, volume and progress groups. |
+| Compact F2 layout | PASS | 40x18 real PTY keeps Back/Home/Info, D-pad/OK, transport, stop, volume/mute/unmute and progress visible. |
+| Configuration | PASS | Settings persists physical/compact layout. Existing Teclas settings configure commands; `remote_layouts` can override per-device labels. |
+| Capability honesty and hit geometry | PASS | Existing live capability checks gate controls; Unicode/ASCII tests require rendered button faces and hit cells to agree. |
+| Real PTY input | PASS | 100x40 and 40x18 synthetic remote PTYs used Tab/Enter and sent one `ok` to the fixture. Prior PTY and deterministic tests cover clicks; no new physical mouse claim. |
+| Roku hardware | NOT TESTED | Synthetic remote only; no physical device or LAN. |

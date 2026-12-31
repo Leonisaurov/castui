@@ -149,8 +149,8 @@ func TestSeekGeometryMatchesRenderedLine(t *testing.T) {
 	update(t, m, key("k"))
 	v := renderString(m)
 	l := m.layout()
-	line := m.seekLine(m.tab(), remoteBodyW)
-	if lipgloss.Width(line) > remoteBodyW {
+	line := m.seekLine(m.tab(), l.bodyW)
+	if lipgloss.Width(line) > l.bodyW {
 		t.Fatalf("seek line wider than body: %q (%d)", line, lipgloss.Width(line))
 	}
 	if !strings.Contains(v, "❚") && !strings.Contains(v, "▶") {

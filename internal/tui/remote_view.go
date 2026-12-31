@@ -76,10 +76,11 @@ func (m *Model) remoteView() string {
 		return titleStyle.Render("mando") + m.remoteTargetView()
 	}
 	tb := m.tab()
-	if m.height > 0 && m.height <= 20 && !m.remotePairOpen && !m.remotePairStarting && !m.remoteTextOpen && !m.remoteAppMode && !m.remoteAppManual && !m.remoteTransportOpen && !m.remoteTargetOpen {
+	if (m.height > 0 && m.height <= 20 || m.currentRemoteLayout() == "compact") && !m.remotePairOpen && !m.remotePairStarting && !m.remoteTextOpen && !m.remoteAppMode && !m.remoteAppManual && !m.remoteTransportOpen && !m.remoteTargetOpen {
 		return m.remoteCompactView(tb)
 	}
-	l := m.beginRemoteLayout(tb)
+	bodyW := m.remoteFullBodyWidth()
+	l := m.beginRemoteLayoutForWidth(tb, bodyW)
 	// Shell origin (0,3) in the un-aligned frame; placeInFrame shifts it
 	// by the alignment offset afterwards so hit-testing matches the draw.
 	if l != nil {
@@ -118,7 +119,7 @@ func (m *Model) remoteView() string {
 		b.WriteString(mutedStyle.Render(m.truncate(target+sep+providerLabel(m.remoteProvider()), m.width)))
 	}
 	b.WriteString("\n" + infoStyle.Render(m.truncate(m.remoteStatusLine(), m.width)) + "\n")
-	b.WriteString(m.shellForMode().Render(m.remoteBodyWith(l, tb)))
+	b.WriteString(m.shellForModeWidth(bodyW).Render(m.remoteBodyWith(l, tb)))
 	b.WriteString(m.remoteTransportView())
 	b.WriteString(m.remotePairView())
 	b.WriteString(m.remoteTextAppsView())
@@ -162,6 +163,23 @@ func (m *Model) remoteView() string {
 	b.WriteString("\n" + footerStyle.Render("a completo"+sep+shortcuts[0]))
 	b.WriteString("\n" + footerStyle.Render(closeHint))
 	return b.String()
+}
+
+// remoteFullBodyWidth uses available horizontal space in the dedicated F2
+// view. The inline panel remains compact so it does not crowd playback. A
+// ceiling keeps long labels and button groups readable on very wide terminals.
+func (m *Model) remoteFullBodyWidth() int {
+	if m.width <= 0 {
+		return remoteBodyW
+	}
+	w := m.width - 8 // outer shell, page gutter and a small breathing margin
+	if w < remoteBodyW {
+		return remoteBodyW
+	}
+	if w > 64 {
+		return 64
+	}
+	return w
 }
 
 // remoteCompactView is the short-terminal control surface. Its shell body is
@@ -488,11 +506,15 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	lines[bodyYLCD1] = m.lcdLine1(tb, w)
 	lines[bodyYLCD2] = m.lcdLine2(tb, w)
 	// Buttons: drawn at the layout's cells (top, D-pad, transport, stop/vol)
+	lines[3] = m.remoteGroupLabel("NAVIGATION", w)
 	lines[bodyYTop] = m.renderLayoutRow(tb, l.rowAt(bodyYTop), w)
+	lines[5] = m.remoteGroupLabel("D-PAD", w)
 	lines[bodyYDpadUp] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadUp), w)
 	lines[bodyYDpadMid] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadMid), w)
 	lines[bodyYDpadDown] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadDown), w)
+	lines[9] = m.remoteGroupLabel("PLAYBACK", w)
 	lines[bodyYTransport] = m.renderLayoutRow(tb, l.rowAt(bodyYTransport), w)
+	lines[11] = m.remoteGroupLabel("VOLUME", w)
 	lines[bodyYStopVol] = m.renderLayoutRow(tb, l.rowAt(bodyYStopVol), w)
 	// Text labels under the stop/vol row, centred in that row's cells.
 	volMinus := "VOL\u2212"
@@ -501,12 +523,26 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	}
 	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"STOP", volMinus, "MUTE", "VOL+", "UNMUTE"}, w)
 	// seek bar + volume meter
+	lines[14] = m.remoteGroupLabel("PROGRESS", w)
 	lines[bodyYSeek] = m.seekLineWith(l, tb)
 	lines[bodyYVolume] = m.volumeLine(tb, w)
 	for i := range lines {
 		lines[i] = m.padWidth(lines[i], w)
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (m *Model) remoteGroupLabel(label string, width int) string {
+	if width <= 0 {
+		return ""
+	}
+	line := "── " + label + " "
+	fill := "─"
+	if m.isASCII() {
+		line = "-- " + label + " "
+		fill = "-"
+	}
+	return mutedStyle.Render(line + strings.Repeat(fill, max(0, width-len(label)-5)))
 }
 
 // renderLayoutRow draws one layout row: each cell is rendered in exactly
@@ -867,7 +903,7 @@ func centre(s string, slot int) string {
 
 // seekLine is kept for tests/compat: it builds a layout and renders from it.
 func (m *Model) seekLine(tb *tab, w int) string {
-	return m.seekLineWith(m.beginRemoteLayout(tb), tb)
+	return m.seekLineWith(m.beginRemoteLayoutForWidth(tb, w), tb)
 }
 
 // seekLineWith renders the seek line at the layout's exact span: the left

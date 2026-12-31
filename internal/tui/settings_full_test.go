@@ -128,6 +128,29 @@ func TestFullSettingsVideoArtworkTogglePersistsAndRestores(t *testing.T) {
 	}
 }
 
+func TestFullSettingsRemoteLayoutPersistsAndRestores(t *testing.T) {
+	m, _ := newTestModel(t)
+	if got := m.currentRemoteLayout(); got != "physical" {
+		t.Fatalf("legacy/default remote layout = %q, want physical", got)
+	}
+	m.fullSettingsOpen = true
+	m.fullSettingsTab = fullTabAppearance
+	m.fullSettingsIdx = 2
+	m.fullSettingsAdjust(1)
+	if got := m.currentRemoteLayout(); got != "compact" {
+		t.Fatalf("layout after Settings toggle = %q, want compact", got)
+	}
+	st, err := config.Load()
+	if err != nil || st.Appearance.RemoteLayout != "compact" {
+		t.Fatalf("layout did not persist: layout=%q err=%v", st.Appearance.RemoteLayout, err)
+	}
+	restored := New(context.Background(), Options{State: &st})
+	defer restored.Shutdown()
+	if got := restored.currentRemoteLayout(); got != "compact" {
+		t.Fatalf("reloaded remote layout = %q, want compact", got)
+	}
+}
+
 func TestFullSettingsKeybindingCaptureConflictAndReset(t *testing.T) {
 	m, _ := newTestModel(t)
 	update(t, m, key("C"))

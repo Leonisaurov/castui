@@ -1535,3 +1535,50 @@ remote screenshot and official Roku remote conventions: visible D-pad/OK,
 Back/Home/Options, replay/transport and volume groups, capability-specific
 controls only, configurable layout/shortcuts, then actual keyboard and mouse
 PTY coverage at compact and wide sizes.
+
+## Phase XXXIX — F2 remote controls and configurable layout (local)
+
+The standalone F2 remote now uses a wider but capped body on wide terminals and
+labels the navigation, D-pad, playback, volume and progress groups. Compact
+40x18 geometry keeps the same useful controls visible. `Settings > Appearance`
+can persist physical or compact layout; existing `Settings > Teclas` continues
+to configure shortcuts and per-device labels remain in `remote_layouts`.
+Controls remain capability-gated; no streaming-service shortcuts or pretend
+capabilities were added.
+
+Real controlling PTYs showed the F2 view at both dimensions. At 100x40 the
+expanded layout displayed its group hierarchy; 40x18 displayed the compact
+control surface. Tab/Enter sent a single `ok` to the synthetic Roku remote in
+each run:
+
+```text
+real F2 PTY 100x40; remote layout=physical; synthetic explicit commands=[ok]
+--- PASS: TestPTYF2RemoteDesign (38.10s)
+PASS
+
+real F2 PTY 40x18; remote layout=physical; synthetic explicit commands=[ok]
+--- PASS: TestPTYF2RemoteDesign (10.25s)
+PASS
+```
+
+The earlier PTY remote flow exercised a real visible mouse click and the
+current geometry suite verifies click hit-target equivalence; this new pair
+used keyboard input. The 40x18 PTY automatically selected compact geometry
+because of its height. Physical Roku, physical mouse behavior for this exact
+layout, and any streaming service remain NOT TESTED.
+
+The combined local qualification after Phase XXXIX was run through TCR with
+one Go job and a 1 GiB reserve (Go 1.27.5):
+
+```text
+bash /tmp/check test -p=1 ./... -count=1 -timeout=240s
+ok github.com/leonisauro/castui/internal/tui 38.321s
+ok (all packages)
+
+bash /tmp/check vet ./... PASS
+bash /tmp/check build -p=1 ./... PASS
+```
+
+TCR printed its environment warning that `/proc/<pid>/oom_score_adj` is
+read-only; its 1 GiB free-memory guard remained active. The exact hosted
+qualification below will be recorded after the F2 checkpoint is pushed.
