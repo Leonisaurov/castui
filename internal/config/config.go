@@ -122,6 +122,10 @@ type State struct {
 	// synced and round-tripped wholesale — putting secrets in it would
 	// spray them into every backup and sync (see docs/ADAPTERS.md §1).
 	AdapterSettings map[string]map[string]string `json:"adapter_settings,omitempty"`
+
+	// AutoAdvance defaults to enabled when absent (legacy configs). A pointer
+	// preserves the distinction between an omitted setting and an explicit off.
+	AutoAdvance *bool `json:"auto_advance,omitempty"`
 }
 
 // CurrentVersion is the on-disk settings schema version written by Save.

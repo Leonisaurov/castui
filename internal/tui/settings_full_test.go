@@ -39,6 +39,35 @@ func TestFullSettingsKeyCDistinctFromAlignmentOverlay(t *testing.T) {
 	update(t, m, key("esc"))
 }
 
+func TestAutoAdvanceSettingsDefaultsOnAndPersistsOff(t *testing.T) {
+	m, _ := newTestModel(t)
+	if !m.autoAdvance {
+		t.Fatal("legacy/absent preference did not default automatic advance on")
+	}
+	m.openSettings()
+	if !strings.Contains(m.settingsView(), "avance automático de cola") {
+		t.Fatal("queue auto-advance is not visible in Settings")
+	}
+	update(t, m, key(" "))
+	if m.autoAdvance {
+		t.Fatal("Settings did not turn automatic advance off")
+	}
+	st, err := config.Load()
+	if err != nil || st.AutoAdvance == nil || *st.AutoAdvance {
+		t.Fatalf("persisted opt-out = %+v, err=%v", st.AutoAdvance, err)
+	}
+	restored := New(context.Background(), Options{State: &st})
+	defer restored.Shutdown()
+	if restored.autoAdvance {
+		t.Fatal("explicit opt-out did not restore")
+	}
+	restored.openSettings()
+	update(t, restored, key(" "))
+	if !restored.autoAdvance {
+		t.Fatal("Settings did not re-enable automatic advance")
+	}
+}
+
 func TestRegisteredDeviceStatusKeepsUnavailableStateUnknown(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.fullSettingsTab = fullTabDevices

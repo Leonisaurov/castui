@@ -837,3 +837,144 @@ func xmlEscape(value string) string {
 	_ = xml.EscapeText(&b, []byte(value))
 	return b.String()
 }
+
+func TestNaturalFinishRequiresOwnedURIAndConfirmedNearEnd(t *testing.T) {
+	transportState := "PLAYING"
+	currentURI := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.Trim(strings.Trim(r.Header.Get("SOAPACTION"), `"`), " ")
+		action = action[strings.LastIndex(action, "#")+1:]
+		switch action {
+		case "GetProtocolInfo":
+			writeSOAPResponse(w, action, `<Sink>http-get:*:video/mp4:*</Sink>`)
+		case "SetAVTransportURI":
+			var request testSOAPEnvelope
+			body, _ := io.ReadAll(r.Body)
+			if err := xml.Unmarshal(body, &request); err != nil {
+				t.Errorf("decode SetAVTransportURI: %v", err)
+			}
+			currentURI = request.Body.Action.CurrentURI
+			writeSOAPResponse(w, action, "")
+		case "GetTransportInfo":
+			writeSOAPResponse(w, action, `<CurrentTransportState>`+transportState+`</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>`)
+		case "GetPositionInfo":
+			writeSOAPResponse(w, action, `<TrackDuration>00:00:10.000</TrackDuration><RelTime>00:00:10.000</RelTime>`)
+		case "GetMediaInfo":
+			writeSOAPResponse(w, action, `<CurrentURI>`+xmlEscape(currentURI)+`</CurrentURI>`)
+		default:
+			writeSOAPResponse(w, action, "")
+		}
+	}))
+	defer server.Close()
+	s, err := NewSession(context.Background(), SessionConfig{
+		AVTransportControlURL: server.URL + "/avtransport", ConnectionManagerControlURL: server.URL + "/connectionmanager",
+		Client: server.Client(), PollInterval: time.Hour,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Load(context.Background(), streaming.Media{URL: "http://127.0.0.1/owned.mp4", MIME: "video/mp4", Duration: 10 * time.Second, LoadGeneration: 73}); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.Status(context.Background())
+	if err != nil || state.PlayerState != "PLAYING" {
+		t.Fatalf("playing sample=%+v err=%v", state, err)
+	}
+	transportState = "STOPPED"
+	state, err = s.Status(context.Background())
+	if err != nil || state.PlayerState != "IDLE" || state.IdleReason != "FINISHED" || state.LoadGeneration != 73 {
+		t.Fatalf("owned natural end=%+v err=%v", state, err)
+	}
+	finished := 0
+	for {
+		select {
+		case ev := <-s.Events():
+			if ev.Type == streaming.EventFinished {
+				finished++
+			}
+		default:
+			goto drained
+		}
+	}
+drained:
+	if finished != 1 {
+		t.Fatalf("natural finish events=%d", finished)
+	}
+	_, err = s.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		select {
+		case ev := <-s.Events():
+			if ev.Type == streaming.EventFinished {
+				t.Fatal("duplicate natural finish")
+			}
+		default:
+			return
+		}
+	}
+}
+
+func TestExplicitStopCannotBecomeDLNANaturalFinish(t *testing.T) {
+	transportState := "PLAYING"
+	currentURI := ""
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		action := strings.Trim(strings.Trim(r.Header.Get("SOAPACTION"), `"`), " ")
+		action = action[strings.LastIndex(action, "#")+1:]
+		switch action {
+		case "GetProtocolInfo":
+			writeSOAPResponse(w, action, `<Sink>http-get:*:video/mp4:*</Sink>`)
+		case "SetAVTransportURI":
+			var request testSOAPEnvelope
+			body, _ := io.ReadAll(r.Body)
+			_ = xml.Unmarshal(body, &request)
+			currentURI = request.Body.Action.CurrentURI
+			writeSOAPResponse(w, action, "")
+		case "Stop":
+			transportState = "STOPPED"
+			writeSOAPResponse(w, action, "")
+		case "GetTransportInfo":
+			writeSOAPResponse(w, action, `<CurrentTransportState>`+transportState+`</CurrentTransportState><CurrentTransportStatus>OK</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>`)
+		case "GetPositionInfo":
+			writeSOAPResponse(w, action, `<TrackDuration>00:00:10.000</TrackDuration><RelTime>00:00:10.000</RelTime>`)
+		case "GetMediaInfo":
+			writeSOAPResponse(w, action, `<CurrentURI>`+xmlEscape(currentURI)+`</CurrentURI>`)
+		default:
+			writeSOAPResponse(w, action, "")
+		}
+	}))
+	defer server.Close()
+	s, err := NewSession(context.Background(), SessionConfig{AVTransportControlURL: server.URL + "/avtransport", ConnectionManagerControlURL: server.URL + "/connectionmanager", Client: server.Client(), PollInterval: time.Hour})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if err := s.Load(context.Background(), streaming.Media{URL: "http://127.0.0.1/owned.mp4", MIME: "video/mp4", Duration: 10 * time.Second, LoadGeneration: 74}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	state, err := s.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.IdleReason == "FINISHED" || state.LoadGeneration != 0 {
+		t.Fatalf("manual stop became natural finish: %+v", state)
+	}
+	for {
+		select {
+		case ev := <-s.Events():
+			if ev.Type == streaming.EventFinished {
+				t.Fatalf("manual stop emitted FINISHED: %+v", ev)
+			}
+		default:
+			return
+		}
+	}
+}

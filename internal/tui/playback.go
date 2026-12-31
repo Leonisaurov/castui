@@ -56,6 +56,8 @@ func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.
 		tb.connecting = true
 		return m.connectCmd(tb)
 	}
+	tb.nextLoadGeneration++
+	loadGeneration := tb.nextLoadGeneration
 	id := tb.id
 	sess, msrv := tb.session, tb.media
 	var info probe.Info
@@ -66,31 +68,31 @@ func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.
 	gen := tb.opGen
 	return func() tea.Msg {
 		if sess == nil {
-			return playResultMsg{tabID: id, gen: gen, item: it, err: errors.New("sin dispositivo conectado")}
+			return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: errors.New("sin dispositivo conectado")}
 		}
 		ctx, cancel := m.timeoutCtx(tb, 20*time.Second)
 		defer cancel()
 		if bookmark != nil {
 			idle, ok := sess.(interface{ IdleForHistory(context.Context) bool })
 			if !ok || !idle.IdleForHistory(ctx) {
-				return playResultMsg{tabID: id, gen: gen, item: it, err: errors.New("no se confirmó un receptor libre")}
+				return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: errors.New("no se confirmó un receptor libre")}
 			}
 		}
 		url, mime := it.Source.URL, it.Source.MIME
 		if it.Source.Path != "" {
 			if msrv == nil {
-				return playResultMsg{tabID: id, gen: gen, item: it, err: errors.New("media server no iniciado")}
+				return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: errors.New("media server no iniciado")}
 			}
 			var err error
 			url, mime, err = msrv.SetFile(it.Source.Path)
 			if err != nil {
-				return playResultMsg{tabID: id, gen: gen, item: it, err: err}
+				return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: err}
 			}
 		}
 		if url == "" {
-			return playResultMsg{tabID: id, gen: gen, item: it, err: errors.New("la fuente no tiene URL")}
+			return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: errors.New("la fuente no tiene URL")}
 		}
-		request := streaming.Media{URL: url, MIME: mime, Title: it.Title, Local: it.Source.Path != ""}
+		request := streaming.Media{URL: url, MIME: mime, Title: it.Title, Local: it.Source.Path != "", LoadGeneration: loadGeneration}
 		if request.Local {
 			if file, err := os.Stat(it.Source.Path); err == nil {
 				request.Size = file.Size()
@@ -102,7 +104,7 @@ func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.
 			}
 		}
 		err := sess.Load(ctx, request)
-		result := playResultMsg{tabID: id, gen: gen, item: it, url: url, mime: mime, err: err, fromHistory: bookmark != nil}
+		result := playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, url: url, mime: mime, err: err, fromHistory: bookmark != nil}
 		if err == nil && bookmark != nil && bookmark.Resumable() {
 			result.resumeFailed = !resumeOwned(ctx, sess, url, bookmark.Position)
 		}
@@ -173,8 +175,11 @@ func (m *Model) maybeAutoAdvance(tb *tab, ev cast.Event) tea.Cmd {
 	if tb == nil || ev.State.PlayerState != "IDLE" || ev.State.IdleReason != "FINISHED" {
 		return nil
 	}
-	if caps, ok := tb.session.(CapabilityReporter); ok && !caps.Capabilities().AutoAdvance {
+	if !m.autoAdvance {
 		return nil
+	}
+	if ev.State.LoadGeneration == 0 || ev.State.LoadGeneration != tb.loadGeneration {
+		return nil // finish belongs to no current, explicitly owned Load
 	}
 	if tb.advancing || tb.advanceBlocked {
 		return nil
@@ -185,15 +190,16 @@ func (m *Model) maybeAutoAdvance(tb *tab, ev cast.Event) tea.Cmd {
 		m.setNotice("fin de reproducción externa", noticeInfo)
 		return nil
 	}
-	if reporter, ok := tb.session.(OwnershipReporter); ok && !reporter.OwnsPlayback() {
-		m.syncOwnership(tb)
-		m.setNotice("fin de reproducción externa", noticeInfo)
+	// Terminal adapters may release their live ownership flag before emitting
+	// FINISHED. The immutable load generation is captured before release and
+	// checked above; it is the proof for this terminal event.
+	if ev.State.LoadGeneration == tb.lastFinishedGeneration {
 		return nil
 	}
-	if ev.State.MediaSessionID != 0 && ev.State.MediaSessionID == tb.lastFinishedMedia {
-		return nil // duplicate event or GET_STATUS echo
-	}
+	// The monotonically increasing load generation is the dedupe key. Receiver
+	// mediaSessionId values may be reused by a reload of the same URL.
 	tb.lastFinishedMedia = ev.State.MediaSessionID
+	tb.lastFinishedGeneration = ev.State.LoadGeneration
 
 	var next queue.Item
 	var ok bool
@@ -342,6 +348,8 @@ func (m *Model) queueKey(key string) (tea.Model, tea.Cmd) {
 		m.setNotice(fmt.Sprintf("eliminado: %s (%d en cola)", it.Title, tb.q.Len()), noticeInfo)
 		if isCurrent {
 			tb.mediaURL = ""
+			tb.loadGeneration = 0
+			tb.observed = cast.State{}
 			tb.mediaTitle = ""
 			tb.filePath = ""
 			m.clearArtwork(tb)

@@ -21,12 +21,18 @@ func qitem(id, title string) queue.Item {
 func finishedEvent(mediaSessionID int) cast.Event {
 	return cast.Event{
 		Type:  cast.EventFinished,
-		State: cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", MediaSessionID: mediaSessionID},
+		State: cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", MediaSessionID: mediaSessionID, LoadGeneration: 1},
 	}
+}
+
+func startOwnedLoad(tb *tab) {
+	tb.loadGeneration = 1
+	tb.nextLoadGeneration = 1
 }
 
 func TestAutoAdvanceOnCleanFinish(t *testing.T) {
 	m, sess := newTestModel(t)
+	startOwnedLoad(m.tab())
 	m.tab().q.Replace(qitem("a", "A"), qitem("b", "B"))
 	m.tab().state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
 	m.tab().mediaURL = "http://x/media.mp4?t=1"
@@ -49,6 +55,7 @@ func TestAutoAdvanceOnCleanFinish(t *testing.T) {
 
 func TestNoAutoAdvanceForExternalMedia(t *testing.T) {
 	m, sess := newTestModel(t)
+	startOwnedLoad(m.tab())
 	m.tab().q.Replace(qitem("a", "A"), qitem("b", "B"))
 	m.tab().state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
 	m.tab().mediaURL = "" // external playback, not loaded by castui
@@ -71,25 +78,29 @@ func TestNoAutoAdvanceForExternalMedia(t *testing.T) {
 func TestNoAutoAdvanceAfterOwnedCastMediaIsReplacedExternally(t *testing.T) {
 	m, sess := newTestModel(t)
 	tb := m.tab()
+	startOwnedLoad(tb)
 	tb.session = &ownershipTestSession{fakeSession: sess, owned: false}
 	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
 	tb.state = cast.State{PlayerState: "PLAYING", MediaSessionID: 2, MediaTitle: "External replacement"}
 	tb.mediaURL = "http://x/media.mp4?t=1"
 	tb.mediaTitle = "CastUI item"
 
-	if cmd := m.handleCastEvent(tb, finishedEvent(2)); cmd != nil {
+	ev := finishedEvent(2)
+	ev.State.LoadGeneration = 0 // Cast external takeover no longer belongs to our Load.
+	if cmd := m.handleCastEvent(tb, ev); cmd != nil {
 		t.Fatal("externally replaced playback triggered queue advancement")
 	}
 	if tb.q.Index() != 0 || sess.has("Load") {
 		t.Fatalf("external finish changed the queue or loaded media: index=%d calls=%v", tb.q.Index(), sess.calls)
 	}
-	if tb.mediaURL != "" || tb.mediaTitle != "" {
+	if tb.mediaURL != "" || tb.mediaTitle == "CastUI item" {
 		t.Fatalf("stale CastUI ownership/title survived external finish: URL=%q title=%q", tb.mediaURL, tb.mediaTitle)
 	}
 }
 
 func TestAutoAdvanceIgnoresDuplicateFinished(t *testing.T) {
 	m, _ := newTestModel(t)
+	startOwnedLoad(m.tab())
 	m.tab().q.Replace(qitem("a", "A"), qitem("b", "B"))
 	m.tab().state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
 	m.tab().mediaURL = "http://x/media.mp4?t=1"
@@ -113,6 +124,7 @@ func TestAutoAdvanceIgnoresDuplicateFinished(t *testing.T) {
 
 func TestManualStopNeverAutoAdvances(t *testing.T) {
 	m, _ := newTestModel(t)
+	startOwnedLoad(m.tab())
 	m.tab().q.Replace(qitem("a", "A"), qitem("b", "B"))
 	m.tab().state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
 
@@ -127,6 +139,7 @@ func TestManualStopNeverAutoAdvances(t *testing.T) {
 
 func TestNoAutoAdvanceOnErrorOrCancel(t *testing.T) {
 	m, _ := newTestModel(t)
+	startOwnedLoad(m.tab())
 	m.tab().q.Replace(qitem("a", "A"), qitem("b", "B"))
 	for _, reason := range []string{"ERROR", "CANCELLED", "INTERRUPTED"} {
 		m.tab().advanceBlocked = false
@@ -141,6 +154,7 @@ func TestNoAutoAdvanceOnErrorOrCancel(t *testing.T) {
 
 func TestFailedNextLoadDoesNotLoop(t *testing.T) {
 	m, _ := newTestModel(t)
+	startOwnedLoad(m.tab())
 	m.tab().q.Replace(qitem("a", "A"), qitem("b", "B"))
 	m.tab().media = &fakeMedia{err: errors.New("boom")}
 	m.tab().state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
@@ -164,6 +178,7 @@ func TestFailedNextLoadDoesNotLoop(t *testing.T) {
 
 func TestEndOfQueueStaysFinished(t *testing.T) {
 	m, _ := newTestModel(t)
+	startOwnedLoad(m.tab())
 	m.tab().q.Replace(qitem("a", "A"))
 	m.tab().state = cast.State{PlayerState: "PLAYING", MediaSessionID: 1}
 	m.tab().mediaURL = "http://x/media.mp4?t=1"
@@ -182,6 +197,7 @@ func TestEndOfQueueStaysFinished(t *testing.T) {
 func TestRepeatOneReplaysCurrentAfterCleanFinish(t *testing.T) {
 	m, sess := newTestModel(t)
 	tb := m.tab()
+	startOwnedLoad(tb)
 	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
 	tb.q.SetIndex(1)
 	tb.repeat = repeatOne
@@ -201,6 +217,7 @@ func TestRepeatOneReplaysCurrentAfterCleanFinish(t *testing.T) {
 func TestRepeatAllWrapsButAmbiguousStopDoesNotAdvance(t *testing.T) {
 	m, sess := newTestModel(t)
 	tb := m.tab()
+	startOwnedLoad(tb)
 	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
 	tb.q.SetIndex(1)
 	tb.repeat = repeatAll
@@ -218,6 +235,7 @@ func TestRepeatAllWrapsButAmbiguousStopDoesNotAdvance(t *testing.T) {
 
 	other, otherSession := newTestModel(t)
 	otherTab := other.tab()
+	startOwnedLoad(otherTab)
 	otherTab.q.Replace(qitem("a", "A"), qitem("b", "B"))
 	otherTab.q.SetIndex(1)
 	otherTab.repeat = repeatAll
@@ -370,4 +388,24 @@ func mustQueueID(t *testing.T, q *queue.Queue, index int) string {
 		t.Fatalf("queue has no item at %d", index)
 	}
 	return it.ID
+}
+
+func TestStaleFinishCannotAdvanceReloadedSameURL(t *testing.T) {
+	m, sess := newTestModel(t)
+	tb := m.tab()
+	startOwnedLoad(tb)
+	tb.nextLoadGeneration = 1
+	tb.q.Replace(qitem("a", "A"), qitem("b", "B"))
+	tb.mediaURL = "http://x/shared.mp4?t=stable"
+	old := finishedEvent(0)
+	old.State.LoadGeneration = tb.loadGeneration
+	// A reload can have the same URL and duration; generation remains distinct.
+	tb.loadGeneration = 2
+	tb.nextLoadGeneration = 2
+	if cmd := m.handleCastEvent(tb, old); cmd != nil {
+		t.Fatal("stale FINISHED for prior generation advanced same-URL reload")
+	}
+	if tb.q.Index() != 0 || sess.has("Load") {
+		t.Fatalf("stale finish changed queue: index=%d calls=%v", tb.q.Index(), sess.calls)
+	}
 }

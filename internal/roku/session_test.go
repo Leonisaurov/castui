@@ -800,7 +800,7 @@ func TestNaturalEndPlayAtDuration(t *testing.T) {
 	}
 }
 
-func TestExternalNaturalEnd(t *testing.T) {
+func TestExternalNaturalEndDoesNotEmitOwnedFinish(t *testing.T) {
 	f := newFakeECP()
 	s := bareSession(t, fakeClient(t, f))
 	drainEvents(s)
@@ -809,22 +809,13 @@ func TestExternalNaturalEnd(t *testing.T) {
 		f.enqueueMedia(fixtureMediaPlayer("play", false, 100*time.Second, 100*time.Second))
 		s.pollOnce()
 	}
-	evs := drainEvents(s)
-	if countType(evs, cast.EventFinished) != 1 {
-		t.Fatalf("external natural end events = %+v, want one FINISHED", evs)
-	}
-	for _, ev := range evs {
+	for _, ev := range drainEvents(s) {
 		if ev.Type == cast.EventFinished {
-			if ev.State.IdleReason != "FINISHED" || ev.State.PlayerState != "IDLE" || ev.State.Duration != 100*time.Second {
-				t.Fatalf("external finished state = %+v", ev.State)
-			}
+			t.Fatalf("external natural end emitted FINISHED without owned load: %+v", ev)
 		}
 	}
-
-	f.enqueueMedia(fixtureMediaPlayer("play", false, 100*time.Second, 100*time.Second))
-	s.pollOnce()
-	if evs := drainEvents(s); len(evs) != 0 {
-		t.Fatalf("latched external poll emitted: %+v", evs)
+	if st := s.Snapshot(time.Now()); st.LoadGeneration != 0 {
+		t.Fatalf("external playback state inherited generation %d", st.LoadGeneration)
 	}
 }
 
@@ -1391,5 +1382,30 @@ func TestReceiverReportsZeroAfterRewind(t *testing.T) {
 	s.pollOnce()
 	if got := s.Snapshot(time.Now()).Position; got != 0 {
 		t.Fatalf("reported zero became %s", got)
+	}
+}
+
+func TestExternalSameDurationNeverEmitsOwnedNaturalFinish(t *testing.T) {
+	f := newFakeECP()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://x/a.mp4", MIME: "video/mp4", Title: "A", LoadGeneration: 41}); err != nil {
+		t.Fatal(err)
+	}
+	s.SetDuration(66 * time.Second)
+	f.setActive("782875", "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 66*time.Second))
+	s.pollOnce()
+	s.pollOnce()
+	drainEvents(s)
+	// ECP has no content URI. A different plugin identity is the available
+	// evidence that this same-duration playback belongs to another sender.
+	f.setMedia(fixtureMediaPlayerPlugin("play", false, "837", 66*time.Second, 66*time.Second))
+	s.pollOnce()
+	f.setMedia(fixtureMediaPlayerPlugin("play", false, "837", 66*time.Second, 66*time.Second))
+	s.pollOnce()
+	for _, ev := range drainEvents(s) {
+		if ev.Type == cast.EventFinished && ev.State.LoadGeneration == 41 {
+			t.Fatalf("external same-duration media inherited owned generation: %+v", ev)
+		}
 	}
 }

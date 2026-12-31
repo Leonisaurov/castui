@@ -161,6 +161,7 @@ func TestRokuHintBannerAfterConnect(t *testing.T) {
 
 func TestRokuAutoAdvanceOnFinished(t *testing.T) {
 	m, _ := newTestModel(t)
+	startOwnedLoad(m.tab())
 	r := newFakeRoku()
 	m.tab().session = r
 	m.tab().events = r.events
@@ -171,7 +172,7 @@ func TestRokuAutoAdvanceOnFinished(t *testing.T) {
 
 	cmd := m.handleCastEvent(m.tab(), cast.Event{
 		Type:  cast.EventFinished,
-		State: cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", MediaSessionID: 1},
+		State: cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", MediaSessionID: 1, LoadGeneration: 1},
 	})
 	if cmd == nil {
 		t.Fatal("no auto-advance command")

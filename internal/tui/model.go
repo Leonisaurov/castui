@@ -197,6 +197,7 @@ type (
 		fromHistory, resumeFailed bool
 		tabID                     int
 		gen                       uint64
+		loadGeneration            uint64
 		item                      queue.Item
 		url                       string
 		mime                      string
@@ -281,13 +282,15 @@ type tab struct {
 	muted       bool
 	volumeKnown bool
 
-	state      cast.State // screen state; may include bounded progress projection
-	observed   cast.State // last receiver sample, never extrapolated
-	seek       *seekPlan
-	seekFlight *seekPlan
-	seekCancel context.CancelFunc
-	seekEntry  bool
-	seekText   string
+	state              cast.State // screen state; may include bounded progress projection
+	observed           cast.State // last receiver sample, never extrapolated
+	loadGeneration     uint64     // current successful CastUI-owned Load identity
+	nextLoadGeneration uint64
+	seek               *seekPlan
+	seekFlight         *seekPlan
+	seekCancel         context.CancelFunc
+	seekEntry          bool
+	seekText           string
 
 	lastBookmark      time.Time
 	historySuppressed bool
@@ -310,9 +313,10 @@ type tab struct {
 	stats          media.Stats
 	lastNetRefresh time.Time
 
-	advancing         bool
-	advanceBlocked    bool
-	lastFinishedMedia int
+	advancing              bool
+	advanceBlocked         bool
+	lastFinishedMedia      int
+	lastFinishedGeneration uint64
 	// opGen increments on every issued async tab operation; results
 	// carrying an older generation are stale (superseded by a newer
 	// load/status/volume command) and dropped in Update, so a slow
@@ -549,6 +553,7 @@ type Model struct {
 	cfgAppearance      config.Appearance
 	cfgRemoteLayouts   map[string]map[string]string
 	cfgAdapterSettings map[string]map[string]string
+	autoAdvance        bool
 
 	// Universal device service: physical devices + autonomous remote
 	// sessions, keyed by stable device ID. Wired by the composition root
@@ -641,6 +646,7 @@ func New(parent context.Context, opts Options) *Model {
 	m.cfgAppearance.ImageBackend = config.NormalizeImageBackend(m.cfgAppearance.ImageBackend)
 	m.cfgRemoteLayouts = st.RemoteLayouts
 	m.cfgAdapterSettings = st.AdapterSettings
+	m.autoAdvance = st.AutoAdvance == nil || *st.AutoAdvance
 	m.devicesSvc = opts.DevicesSvc
 	m.alignment = config.NormalizeAlignment(st.Alignment)
 	m.perScreenAlign = map[string]config.Alignment{}
@@ -758,6 +764,8 @@ func (m *Model) syncOwnership(tb *tab) {
 	}
 	m.debugf("OWNERSHIP tab=%d lost; the TV plays external media", tb.id)
 	tb.mediaURL = ""
+	tb.loadGeneration = 0
+	tb.observed = cast.State{}
 	if isActiveState(tb.state.PlayerState) {
 		tb.mediaTitle = strings.TrimSpace(tb.state.MediaTitle)
 		if tb.mediaTitle == "" {
@@ -1027,7 +1035,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tb.historySuppressed = false
 		tb.mediaURL = msg.url
 		tb.mediaTitle = msg.item.Title
-		tb.state = cast.State{PlayerState: "BUFFERING"}
+		tb.loadGeneration = msg.loadGeneration
+		tb.observed = cast.State{}
+		tb.state = cast.State{PlayerState: "BUFFERING", LoadGeneration: msg.loadGeneration}
 		m.clearArtwork(tb)
 		if msg.item.Source.Path != "" {
 			tb.filePath = msg.item.Source.Path
@@ -1121,6 +1131,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if msg.action == "stop" {
 			tb.mediaURL = ""
+			tb.loadGeneration = 0
+			tb.observed = cast.State{}
 			tb.mediaTitle = ""
 			tb.filePath = ""
 			m.clearArtwork(tb)
@@ -1420,14 +1432,20 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 			return nil
 		}
 		m.noteExternal(tb)
-		m.syncOwnership(tb)
-		if ev.State.PlayerState == "IDLE" && !tb.advancing {
+		terminalOwned := ev.State.PlayerState == "IDLE" && ev.State.IdleReason == "FINISHED" &&
+			ev.State.LoadGeneration != 0 && ev.State.LoadGeneration == tb.loadGeneration
+		if !terminalOwned {
+			m.syncOwnership(tb)
+		}
+		if ev.State.PlayerState == "IDLE" && !tb.advancing && !terminalOwned {
 			stillOwned := false
 			if reporter, ok := tb.session.(OwnershipReporter); ok {
 				stillOwned = reporter.OwnsPlayback()
 			}
 			if !stillOwned {
 				tb.mediaURL = ""
+				tb.loadGeneration = 0
+				tb.observed = cast.State{}
 				tb.filePath = ""
 				m.clearArtwork(tb)
 				tb.probePath = ""
@@ -1436,26 +1454,35 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 		}
 	case cast.EventFinished:
 		if !tb.acceptSample(ev.State) {
+			// A terminal status from an unowned generation can still be the
+			// signal that an external controller replaced our current media.
+			m.syncOwnership(tb)
 			return nil
+		}
+		cmd := m.maybeAutoAdvance(tb, ev)
+		if cmd != nil {
+			return cmd
 		}
 		m.noteExternal(tb)
 		m.syncOwnership(tb)
-		dup := ev.State.MediaSessionID != 0 && ev.State.MediaSessionID == tb.lastFinishedMedia
-		cmd := m.maybeAutoAdvance(tb, ev)
-		if cmd == nil && !tb.advancing && !dup {
+		if !tb.advancing {
 			// No advance happened: drop ownership so a later external
 			// playback cannot inherit the item that just ended.
 			tb.mediaURL = ""
+			tb.loadGeneration = 0
+			tb.observed = cast.State{}
 			tb.filePath = ""
 			m.clearArtwork(tb)
 			tb.probePath = ""
 			tb.probeInfo = probe.Info{}
 		}
-		return cmd
+		return nil
 	case cast.EventFailed:
 		tb.acceptSample(ev.State)
 		tb.cancelSeek()
 		tb.mediaURL = ""
+		tb.loadGeneration = 0
+		tb.observed = cast.State{}
 		tb.filePath = ""
 		m.clearArtwork(tb)
 		tb.probePath = ""
@@ -1810,6 +1837,8 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		}
 		cmd := m.stopOwnMediaCmd(tb)
 		tb.state = cast.State{PlayerState: "IDLE"}
+		tb.loadGeneration = 0
+		tb.observed = cast.State{}
 		tb.mediaTitle = ""
 		tb.mediaURL = ""
 		tb.filePath = ""

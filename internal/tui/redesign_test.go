@@ -809,6 +809,7 @@ func TestAlignmentAndSettings(t *testing.T) {
 	delete(m.perScreenAlign, screenPicker)
 
 	// --- settings menu persists to the JSON state file --------------------
+	m.settingsIdx = 1 // global alignment row (row 0 is the new queue setting)
 	runCmd(t, update(t, m, key("o")))
 	if !m.settingsOpen {
 		t.Fatal("'o' must open settings")

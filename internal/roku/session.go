@@ -51,6 +51,7 @@ type Session struct {
 	// receiver is seen playing something else (different plugin or a
 	// duration that cannot be ours).
 	ownLoaded      bool
+	loadGeneration uint64
 	ownDuration    time.Duration
 	hasOwnDuration bool
 	ownPlugin      string
@@ -412,12 +413,16 @@ func (s *Session) pollOnce() {
 		appCancel()
 
 		s.mu.Lock()
-		finished := mp.State == "close" && observed && !stopping && appErr == nil && app.ID == MediaAssistantAppID
+		generation := uint64(0)
+		if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+			generation = s.loadGeneration
+		}
+		finished := mp.State == "close" && observed && !stopping && s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin && appErr == nil && app.ID == MediaAssistantAppID
 		if finished {
 			if s.duration > 0 {
 				pos = s.duration
 			}
-			s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: pos, Duration: s.duration}
+			s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: pos, Duration: s.duration, LoadGeneration: generation}
 		} else {
 			s.state = cast.State{PlayerState: "IDLE", IdleReason: "CANCELLED", Position: pos, Duration: s.duration}
 		}
@@ -450,7 +455,8 @@ func (s *Session) pollOnce() {
 		if dur == 0 && s.ownLoaded && s.hasOwnDuration {
 			dur = s.ownDuration
 		}
-		atEnd := mp.State == "play" && dur > 0 && mp.Position > 0 &&
+		ownedIdentity := s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin
+		atEnd := ownedIdentity && mp.State == "play" && dur > 0 && mp.PositionKnown && mp.Position > 0 &&
 			mp.Position+200*time.Millisecond >= dur && !graceSkip && !stopping
 
 		if s.endLatched {
@@ -472,7 +478,11 @@ func (s *Session) pollOnce() {
 			backward := mp.PositionKnown && endDur > 0 && mp.Position+margin < endDur
 			if !backward {
 				s.active = false
-				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur}
+				generation := uint64(0)
+				if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+					generation = s.loadGeneration
+				}
+				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur, LoadGeneration: generation}
 				s.mu.Unlock()
 				return
 			}
@@ -497,7 +507,11 @@ func (s *Session) pollOnce() {
 				if endDur <= 0 {
 					endDur = dur
 				}
-				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur}
+				generation := uint64(0)
+				if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+					generation = s.loadGeneration
+				}
+				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur, LoadGeneration: generation}
 				s.active = false
 				s.stopping = false
 				s.observedPlay = false
@@ -519,7 +533,11 @@ func (s *Session) pollOnce() {
 
 		s.active = true
 		s.observedPlay = true
-		s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration, UpdatedAt: now, PositionUnknown: !mp.PositionKnown}
+		generation := uint64(0)
+		if s.ownLoaded && s.ownPlugin != "" && mp.PluginID == s.ownPlugin {
+			generation = s.loadGeneration
+		}
+		s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration, UpdatedAt: now, PositionUnknown: !mp.PositionKnown, LoadGeneration: generation}
 		st := s.state
 		s.mu.Unlock()
 		s.emit(cast.Event{Type: cast.EventStatus, State: st})
@@ -685,6 +703,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	// A fresh Load owns the playback. The previous duration (possibly an
 	// external movie's) is discarded; SetDuration repopulates it from ffprobe.
 	s.ownLoaded = true
+	s.loadGeneration = m.LoadGeneration
 	s.ownPlugin = ownPlugin
 	s.legacyPlayback = legacyPlayback
 	s.ownDuration = 0
@@ -694,7 +713,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	s.endLatched = false
 	s.endDuration = 0
 	s.duration = 0
-	s.state = cast.State{PlayerState: "BUFFERING"}
+	s.state = cast.State{PlayerState: "BUFFERING", LoadGeneration: s.loadGeneration}
 	s.lastAt = time.Now()
 	st := s.state
 	s.mu.Unlock()

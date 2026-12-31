@@ -104,6 +104,7 @@ func TestOwnershipLossBlocksAutoAdvance(t *testing.T) {
 	r := newFakeRoku()
 	r.owns = false
 	tb := m.tab()
+	startOwnedLoad(tb)
 	tb.session = r
 	tb.events = r.events
 	m.bindSessionCapabilities(tb)
@@ -139,6 +140,7 @@ func TestBackendIDLEClearsMediaOwnership(t *testing.T) {
 func TestFinishedClearsOwnershipOnlyWhenNotAdvancing(t *testing.T) { // No next item: ownership is dropped.
 	m, _ := newTestModel(t)
 	tb := m.tab()
+	startOwnedLoad(tb)
 	tb.mediaURL = "http://x/m.mp4?t=1"
 	tb.q.Replace(qitem("a", "A"))
 	tb.state = cast.State{PlayerState: "PLAYING"}
@@ -152,6 +154,7 @@ func TestFinishedClearsOwnershipOnlyWhenNotAdvancing(t *testing.T) { // No next 
 	// Next item: the ownership stays until the new load lands.
 	m2, _ := newTestModel(t)
 	tb2 := m2.tab()
+	startOwnedLoad(tb2)
 	tb2.mediaURL = "http://x/m.mp4?t=1"
 	tb2.q.Replace(qitem("a", "A"), qitem("b", "B"))
 	tb2.state = cast.State{PlayerState: "PLAYING"}

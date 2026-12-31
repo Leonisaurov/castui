@@ -59,6 +59,7 @@ type Session struct {
 	mediaSessionID      int
 	ownedContentID      string
 	ownedMediaSessionID int
+	ownedLoadGeneration uint64
 	appCheckedAt        time.Time
 	duration            time.Duration // fallback when a status carries none
 	last                mediaStatus
@@ -307,6 +308,9 @@ func (s *Session) snapshotLocked(now time.Time) State {
 		ErrorCode:      s.errorCode,
 		UpdatedAt:      s.lastAt,
 	}
+	if s.ownedContentID != "" && s.ownedMediaSessionID != 0 && s.mediaSessionID == s.ownedMediaSessionID {
+		st.LoadGeneration = s.ownedLoadGeneration
+	}
 	if st.PlayerState == "" {
 		st.PlayerState = "IDLE"
 	}
@@ -449,6 +453,7 @@ func (s *Session) Load(ctx context.Context, m Media) error {
 	s.mu.Lock()
 	s.ownedContentID = m.URL
 	s.ownedMediaSessionID = mediaSessionID
+	s.ownedLoadGeneration = m.LoadGeneration
 	s.mu.Unlock()
 	return nil
 }

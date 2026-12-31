@@ -90,3 +90,49 @@ must first retain owned playback generation/media identity across Roku's
 one natural `FINISHED` while excluding stop, failure, takeover, replacement and
 ambiguous completion. DLNA can advance from strong, session-owned URI-end
 evidence even though the receiver has no native AutoAdvance capability.
+
+## Phase XXIX — owned completion and default queue advance
+
+Queue completion now uses a monotonically increasing CastUI load generation.
+Adapters carry that generation only while the observed playback matches the
+owned session: Cast requires the owned content and media session, Roku captures
+the generation before `ownLoaded` is cleared on terminal ECP state, and DLNA
+requires the owned current URI. The TUI accepts a finish only for its current
+generation and deduplicates by that generation, so a repeated URL or receiver
+media-session ID cannot make a stale finish advance a replacement load.
+
+The preference defaults ON when absent (including old config files), is saved
+atomically, and is available as the first row in Settings. Turning it off
+leaves manual `n` available. Queue restore does not start media. Repeat-one,
+repeat-all, end-of-queue, manual stop, errors, load failure, external takeover,
+stale events, and duplicate events remain guarded by existing queue/ownership
+rules.
+
+Roku Media Assistant ECP now emits a natural finish only for a still-owned
+Media Assistant plugin, after two end-position polls; the immutable load token
+is copied into the terminal event before ownership cleanup. An external
+same-duration playback is not enough to claim completion. The ECP protocol
+fixture cannot prove content URI identity when an external sender replaces
+content inside the same app/plugin, so this exact case remains ambiguous and
+must not be promoted to hardware certainty.
+
+DLNA performs sender-side queue loading only when the exact owned URI remains
+current, transport reports STOPPED after a previously confirmed PLAYING state,
+position is fresh and within two seconds of a known duration, startup is not
+pending, and the owned generation has not finished already. Explicit Stop
+clears ownership first. Generic STOPPED, unknown time, replacement URI, errors,
+and ambiguous transitions do not advance.
+
+Fixture evidence includes a full Roku ECP `httptest` → real `roku.Session`
+FINISHED → Bubble Tea TUI → next `Load` path, plus unknown-position bookmark
+preservation, explicit zero, stale history, duplicate/stale finish, same-URL
+reload, external same-duration Roku, manual stop, failure, queue end, repeat,
+legacy config and persisted opt-out. Physical Roku, Cast and DLNA receivers and
+owner terminal interaction remain NOT TESTED. See `docs/PROGRESS.md` for exact
+SHA and hosted workflow results.
+
+Next isolated increment: verify current official Bubble Tea v2 / Lip Gloss v2
+and optional Bubbles v2 releases, Go floors and supported platforms; migrate
+only after the queue checkpoint is qualified. Follow with interactive TUI
+quality and real fixture-terminal/PTY evidence at compact, medium and wide
+sizes.

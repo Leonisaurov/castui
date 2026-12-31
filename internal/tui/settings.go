@@ -46,17 +46,25 @@ func (m *Model) alignLabel(a config.Alignment) string {
 }
 
 // settingsRowCount is 1 global row + one row per screen.
-func settingsRowCount() int { return 1 + len(alignmentScreens) }
+func settingsRowCount() int { return 2 + len(alignmentScreens) }
 
 // settingsRowScreen maps a row index to "" (global) or a screen id.
 func settingsRowScreen(row int) string {
-	if row <= 0 {
+	if row <= 1 {
 		return ""
 	}
-	if row-1 < len(alignmentScreens) {
-		return alignmentScreens[row-1]
+	if row-2 < len(alignmentScreens) {
+		return alignmentScreens[row-2]
 	}
 	return ""
+}
+
+func (m *Model) settingsSetAutoAdvance(enabled bool) {
+	old := m.autoAdvance
+	m.autoAdvance = enabled
+	if !m.saveConfig() {
+		m.autoAdvance = old
+	}
 }
 
 func (m *Model) openSettings() {
@@ -145,11 +153,23 @@ func (m *Model) settingsKey(key string) (tea.Model, tea.Cmd) {
 			m.settingsIdx++
 		}
 	case "left", "h":
-		m.settingsSet(m.settingsIdx, cycleAlignment(m.settingsCurrent(m.settingsIdx), -1))
+		if m.settingsIdx == 0 {
+			m.settingsSetAutoAdvance(false)
+		} else {
+			m.settingsSet(m.settingsIdx, cycleAlignment(m.settingsCurrent(m.settingsIdx), -1))
+		}
 	case "right", "l", "tab", " ", "enter":
-		m.settingsSet(m.settingsIdx, cycleAlignment(m.settingsCurrent(m.settingsIdx), +1))
+		if m.settingsIdx == 0 {
+			m.settingsSetAutoAdvance(!m.autoAdvance)
+		} else {
+			m.settingsSet(m.settingsIdx, cycleAlignment(m.settingsCurrent(m.settingsIdx), +1))
+		}
 	case "backspace", "delete":
-		m.settingsResetRow(m.settingsIdx)
+		if m.settingsIdx == 0 {
+			m.settingsSetAutoAdvance(true)
+		} else {
+			m.settingsResetRow(m.settingsIdx)
+		}
 	case "shift+tab":
 		m.settingsSet(m.settingsIdx, cycleAlignment(m.settingsCurrent(m.settingsIdx), -1))
 	}
@@ -218,6 +238,19 @@ func (m *Model) settingsView() string {
 
 	var rows []string
 	for row := 0; row < settingsRowCount(); row++ {
+		if row == 0 {
+			val := "no"
+			if m.autoAdvance {
+				val = "sí"
+			}
+			line := "avance automático de cola" + strings.Repeat(" ", max(1, dataW-lipgloss.Width("avance automático de cola")-lipgloss.Width(val)-4)) + val
+			if row == m.settingsIdx {
+				rows = append(rows, selectedStyle.Render(padTo("> "+line, dataW)))
+			} else {
+				rows = append(rows, "  "+line)
+			}
+			continue
+		}
 		screen := settingsRowScreen(row)
 		label := "todas las pantallas"
 		if screen != "" {

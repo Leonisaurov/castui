@@ -28,6 +28,9 @@ type Media struct {
 	Width    int
 	Height   int
 	Local    bool
+	// LoadGeneration is an opaque sender-local identity copied to all status
+	// and terminal events for this particular Load. It is never persisted.
+	LoadGeneration uint64
 }
 
 // State is the normalized playback snapshot shared by all transports.
@@ -35,6 +38,7 @@ type State struct {
 	PositionUnknown, Stale bool
 	ObservedPosition       time.Duration
 	PositionProjected      bool
+	LoadGeneration         uint64
 	PlayerState            string
 	IdleReason             string
 	ErrorMessage           string

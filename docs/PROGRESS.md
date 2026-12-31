@@ -1006,3 +1006,31 @@ recovery.
   checkpoint with the repository's `packaging/version.sh`; running its
   `--version` returned `CastUI 0.0.0.r20261230.g6b39b988ea73 (commit
   6b39b988ea736e2551e73d5be6d2ed27971b3117)`. No system install was changed.
+
+## Phase XXIX — history observation and queue completion (in progress)
+
+Fixed the adversarial resume-point regression: history now records only fresh
+receiver observations with an explicit known position, so an unknown sample at
+zero cannot erase a confirmed 24-second bookmark; a fresh explicit zero remains
+valid. New loads, explicit stop, and ownership loss clear old observed state.
+
+Automatic queue advance defaults ON for configurations without the new field.
+The Settings screen exposes the toggle, persists opt-out, and leaves manual `n`
+available. Cast, Roku, DLNA, and TUI now carry/validate a per-load generation.
+Roku copies that immutable identity into its natural-end event before clearing
+`ownLoaded`; it will not infer owned completion from an external same-duration
+playback. DLNA sender-side advancement requires matching owned URI, prior
+PLAYING, fresh known position near known duration, STOPPED, and no pending
+startup; plain STOPPED is not completion. Duplicate/stale events, manual stop,
+error and external replacement remain non-advancing.
+
+Verification so far: the exact reported history regression failed before the
+fix (`previous bookmark=24s receiver position unknown, saved=0s`) and passes
+with unknown/stale preservation plus explicit-zero coverage. The end-to-end
+local Roku ECP HTTP fixture exercises the actual adapter/session event into the
+TUI and verifies exactly two loads `[A B]`. Local command:
+`bash /tmp/check test -p=1 ./internal/tui ./internal/roku ./internal/dlna ./internal/cast ./internal/config ./internal/streaming -count=1 -timeout=90s` — passed all six packages. This is protocol-fixture evidence, not physical receiver qualification. Physical Roku/Cast/DLNA and visible owner-terminal input are NOT TESTED. Hosted exact-SHA CI, Termux Runtime and distribution qualification are pending this phase's checkpoint.
+
+Next: Bubble Tea v2 stable migration as an isolated checkpoint, after verifying
+current official module releases, Go minimums and platform support. Then TUI
+interaction/layout polish and real fixture-terminal/PTY captures across sizes.

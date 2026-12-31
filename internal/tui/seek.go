@@ -46,6 +46,9 @@ func (tb *tab) cancelSeek() {
 }
 
 func (tb *tab) acceptSample(st streaming.State) bool {
+	if tb.loadGeneration != 0 && st.LoadGeneration != tb.loadGeneration {
+		return false
+	}
 	if !st.UpdatedAt.IsZero() && !tb.observed.UpdatedAt.IsZero() && st.UpdatedAt.Before(tb.observed.UpdatedAt) {
 		return false
 	}

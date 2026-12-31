@@ -51,15 +51,17 @@ type Session struct {
 	done   chan struct{}
 	events chan streaming.Event
 
-	opMu             sync.Mutex
-	mu               sync.Mutex
-	state            streaming.State
-	closed           bool
-	ownedURI         string
-	ownsPlayback     bool
-	startPending     bool
-	startDeadline    time.Time
-	lastDisconnected bool
+	opMu               sync.Mutex
+	mu                 sync.Mutex
+	state              streaming.State
+	closed             bool
+	ownedURI           string
+	ownsPlayback       bool
+	loadGeneration     uint64
+	finishedGeneration uint64
+	startPending       bool
+	startDeadline      time.Time
+	lastDisconnected   bool
 }
 
 type soapArgument struct {
@@ -246,9 +248,10 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 	s.mu.Lock()
 	s.ownedURI = media.URL
 	s.ownsPlayback = true
+	s.loadGeneration = media.LoadGeneration
 	s.startPending = true
 	s.startDeadline = time.Now().Add(startupWindow)
-	s.state = streaming.State{PlayerState: "BUFFERING", Duration: media.Duration, UpdatedAt: time.Now()}
+	s.state = streaming.State{PlayerState: "BUFFERING", Duration: media.Duration, UpdatedAt: time.Now(), LoadGeneration: media.LoadGeneration}
 	s.mu.Unlock()
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Play", []soapArgument{
 		{Name: "InstanceID", Value: "0"},
@@ -454,6 +457,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 		}
 	}
 	state.PositionUnknown = strings.Count(position["RelTime"], ":") != 2
+	finished := false
 	if s.ownedURI != "" {
 		if mediaInfo["CurrentURI"] != s.ownedURI {
 			s.ownsPlayback = false
@@ -464,6 +468,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 			}
 		} else {
 			s.ownsPlayback = true
+			state.LoadGeneration = s.loadGeneration
 			if strings.EqualFold(strings.TrimSpace(transport["CurrentTransportStatus"]), "ERROR_OCCURRED") {
 				s.startPending = false
 				state.PlayerState = "IDLE"
@@ -492,9 +497,23 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 	} else if state.PlayerState == "IDLE" {
 		state.IdleReason = "CANCELLED"
 	}
+	if s.ownsPlayback && s.ownedURI != "" && mediaInfo["CurrentURI"] == s.ownedURI &&
+		strings.EqualFold(strings.TrimSpace(transport["CurrentTransportState"]), "STOPPED") &&
+		s.state.PlayerState == "PLAYING" && !state.PositionUnknown && state.Duration > 0 &&
+		state.Position+2*time.Second >= state.Duration && !s.startPending &&
+		s.loadGeneration != 0 && s.finishedGeneration != s.loadGeneration {
+		state.PlayerState = "IDLE"
+		state.IdleReason = "FINISHED"
+		state.LoadGeneration = s.loadGeneration
+		s.finishedGeneration = s.loadGeneration
+		finished = true
+	}
 	s.state = state
 	s.lastDisconnected = false
 	s.mu.Unlock()
+	if finished {
+		s.emit(streaming.Event{Type: streaming.EventFinished, State: state})
+	}
 	return state, nil
 }
 

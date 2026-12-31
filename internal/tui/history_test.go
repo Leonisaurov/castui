@@ -47,8 +47,9 @@ func TestHistoryPrivacyRetentionAndOptOut(t *testing.T) {
 	id := historyID(tb)
 	tb.filePath = b.Path
 	tb.mediaURL = "https://example.invalid/private"
-	s.state = streaming.State{PlayerState: "PLAYING", Position: b.Position, Duration: b.Duration}
-	update(t, m, tickMsg(time.Now()))
+	now := time.Now()
+	s.state = streaming.State{PlayerState: "PLAYING", Position: b.Position, Duration: b.Duration, UpdatedAt: now}
+	update(t, m, tickMsg(now))
 	if len(m.history) != 0 {
 		t.Fatal("history default on")
 	}
@@ -74,10 +75,12 @@ func TestHistoryPrivacyRetentionAndOptOut(t *testing.T) {
 	}
 	tb.dev.ID = "fixture-one"
 	playlistKeys(t, m, "esc", "esc")
-	now := time.Now()
+	now = time.Now()
 	for i := 1; i <= 21; i++ {
+		at := now.Add(time.Duration(i) * time.Minute)
 		tb.filePath = filepath.Join(filepath.Dir(b.Path), fmt.Sprintf("%d.mp4", i))
-		m.recordHistory(tb, now.Add(time.Duration(i)*time.Minute))
+		tb.acceptSample(streaming.State{PlayerState: "PLAYING", Position: time.Duration(i) * time.Second, Duration: time.Minute, UpdatedAt: at})
+		m.recordHistory(tb, at)
 	}
 	if len(m.history[id]) != 20 || filepath.Base(m.history[id][0].Path) != "21.mp4" {
 		t.Fatal(m.history)
@@ -115,6 +118,42 @@ func TestHistoryRecordsReceiverSampleNotProjectedProgress(t *testing.T) {
 	m.recordHistory(tb, sampleAt.Add(5*time.Second))
 	if got := m.history[id]; len(got) != 1 || got[0].Position != 24*time.Second {
 		t.Fatalf("history retained projected position instead of receiver sample: %+v", got)
+	}
+}
+
+func TestAuditUnknownReceiverPositionDoesNotOverwriteBookmark(t *testing.T) {
+	m, _, b := historyFixture(t)
+	tb := m.tab()
+	id := historyID(tb)
+	tb.filePath = b.Path
+	tb.mediaURL = "http://127.0.0.1:9000/owned.mp4"
+	b.Position = 24 * time.Second
+	if !m.saveHistory(id, []config.Bookmark{b}, true) {
+		t.Fatal("save fixture")
+	}
+	now := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	tb.acceptSample(streaming.State{PlayerState: "PLAYING", PositionUnknown: true, Position: 0, Duration: time.Minute, UpdatedAt: now})
+	m.recordHistory(tb, now)
+	got := m.history[id]
+	if len(got) != 1 || got[0].Position != 24*time.Second {
+		t.Fatalf("unknown receiver sample destroyed confirmed resume point: got=%+v", got)
+	}
+	// Explicit, fresh zero is different from an absent receiver position and
+	// is allowed to replace a bookmark with a deliberate restart point.
+	tb.acceptSample(streaming.State{PlayerState: "PLAYING", Position: 0, Duration: time.Minute, UpdatedAt: now.Add(time.Second)})
+	m.recordHistory(tb, now.Add(time.Second))
+	if got = m.history[id]; len(got) != 1 || got[0].Position != 0 {
+		t.Fatalf("fresh explicit zero was not recorded: got=%+v", got)
+	}
+	b.Position = 24 * time.Second
+	if !m.saveHistory(id, []config.Bookmark{b}, true) {
+		t.Fatal("restore bookmark fixture")
+	}
+	tb.observed = streaming.State{}
+	tb.acceptSample(streaming.State{PlayerState: "PLAYING", Position: 0, Duration: time.Minute, UpdatedAt: now.Add(-8 * time.Second)})
+	m.recordHistory(tb, now.Add(time.Second))
+	if got = m.history[id]; len(got) != 1 || got[0].Position != 24*time.Second {
+		t.Fatalf("stale receiver sample overwrote bookmark: got=%+v", got)
 	}
 }
 

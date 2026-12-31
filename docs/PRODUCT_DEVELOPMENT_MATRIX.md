@@ -397,3 +397,17 @@ DLNA limits (IPv4 SSDP, no GENA, no transcode/remux or detailed codec profile
 probing), adapter details and physical qualification evidence remain recorded
 in `docs/ADAPTERS.md`, `docs/BLOCKERS.md` and
 `docs/DLNA_SAMSUNG_N5200.md`.
+
+## Current playback and queue checkpoint
+
+History writes require a fresh, explicit receiver position. Automatic queue
+advance defaults on for legacy config, has a persisted Settings opt-out, and
+requires current owned-load generation through Cast, Roku or DLNA. Roku ECP
+fixture→Session→TUI verifies one next `Load`; external same-duration Roku media,
+stop, errors, stale/duplicate completion and unowned playback are rejected.
+DLNA completion additionally requires exact current owned URI, prior PLAYING,
+known fresh position/duration and terminal STOPPED; other cases remain
+ambiguous and do not advance. Local six-package Go fixtures passed. Hosted
+qualification for this phase is pending; physical receiver and real terminal
+qualification are NOT TESTED. See Phase XXIX in `docs/PROGRESS.md` and
+`docs/PLAYBACK_TUI_ROADMAP.md`.

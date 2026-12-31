@@ -76,6 +76,11 @@ func (m *Model) recordHistory(tb *tab, now time.Time) {
 	if st.PlayerState != "PLAYING" && st.PlayerState != "PAUSED" {
 		return
 	}
+	// A receiver's missing position is not an observed restart at zero. Do
+	// not erase a usable resume point with unknown or expired samples.
+	if st.PositionUnknown || st.UpdatedAt.IsZero() || now.Before(st.UpdatedAt) || now.Sub(st.UpdatedAt) > 7*time.Second {
+		return
+	}
 	id := historyID(tb)
 	entries, enabled := m.history[id]
 	owner, ok := tb.session.(OwnershipReporter)

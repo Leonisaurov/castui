@@ -126,6 +126,7 @@ func TestBackgroundTabAutoAdvance(t *testing.T) {
 	m, sess0 := newTestModel(t)
 	sess1 := newFakeSession()
 	tb1 := addTab(t, m, device.Device{Kind: device.KindRoku, Name: "RokuTestReceiver", Host: "192.0.2.40", Port: 8060}, sess1)
+	startOwnedLoad(tb1)
 	tb1.q.Replace(qitem("a", "A"), qitem("b", "B"))
 	tb1.state = cast.State{PlayerState: "PLAYING", MediaSessionID: 7}
 	tb1.mediaURL = "http://x/media.mp4?t=1"
