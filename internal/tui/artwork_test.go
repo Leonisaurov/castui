@@ -90,17 +90,15 @@ func TestVideoArtworkOffSkipsFFmpegAndKeepsTileFallback(t *testing.T) {
 }
 
 func TestVideoArtworkSettingOffInvalidatesPendingGeneratedThumbnail(t *testing.T) {
-	mediaPath := independentVideo(t, t.TempDir(), "pending", "green", "2")
+	mediaPath := independentVideoPath(t, t.TempDir(), "pending")
 	m, _ := newTestModel(t)
 	tb := m.tab()
 	tb.filePath = mediaPath
 	tb.mediaURL = "http://fixture.invalid/pending.mp4"
 	tb.artworkGen = 4
 	m.cfgAppearance.VideoArtwork = "auto"
-	late := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
-	if late.err != nil || !late.generatedVideo || len(late.data) == 0 {
-		t.Fatalf("synthetic auto thumbnail = bytes:%d generated:%t error:%v", len(late.data), late.generatedVideo, late.err)
-	}
+	_ = m.artworkCmd(tb, mediaPath, tb.artworkGen) // retain an in-flight generation without invoking ffmpeg
+	late := artworkResultMsg{tabID: tb.id, gen: tb.artworkGen, mediaPath: mediaPath, artworkPath: mediaPath, generatedVideo: true, data: artworkPNG(t)}
 	m.fullSettingsTab = fullTabAppearance
 	m.fullSettingsIdx = 1
 	offCmd := m.fullSettingsAdjust(1)
@@ -122,7 +120,7 @@ func TestVideoArtworkSettingOffInvalidatesPendingGeneratedThumbnail(t *testing.T
 }
 
 func TestVideoArtworkSettingOffPreservesExplicitSidecar(t *testing.T) {
-	mediaPath := independentVideo(t, t.TempDir(), "explicit", "blue", "2")
+	mediaPath := independentVideoPath(t, t.TempDir(), "explicit")
 	explicit := filepath.Join(filepath.Dir(mediaPath), "explicit.cover.png")
 	want := artworkPNG(t)
 	if err := os.WriteFile(explicit, want, 0600); err != nil {

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"image"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
@@ -16,11 +17,20 @@ func independentVideo(t *testing.T, dir, name, color, seconds string) string {
 	t.Helper()
 	ffmpeg, err := exec.LookPath("ffmpeg")
 	if err != nil {
-		t.Fatal(err)
+		t.Skip("real synthetic-video artwork qualification requires optional ffmpeg")
 	}
 	path := filepath.Join(dir, name+".mp4")
 	if out, err := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c="+color+":s=64x48:d="+seconds, "-t", seconds, "-pix_fmt", "yuv420p", path).CombinedOutput(); err != nil {
 		t.Fatalf("ffmpeg synthetic fixture: %v %s", err, out)
+	}
+	return path
+}
+
+func independentVideoPath(t *testing.T, dir, name string) string {
+	t.Helper()
+	path := filepath.Join(dir, name+".mp4")
+	if err := os.WriteFile(path, []byte("synthetic local video path"), 0600); err != nil {
+		t.Fatal(err)
 	}
 	return path
 }

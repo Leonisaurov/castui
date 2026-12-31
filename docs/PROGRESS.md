@@ -1698,3 +1698,13 @@ container, but did not disable the guard. The hosted CI, Termux Runtime and
 distribution runs for the pushed exact code commit are appended below after
 qualification. Real Roku, receiver-app behavior, owner terminal, physical
 mouse, Kitty/SIXEL and LAN remain NOT TESTED.
+
+### Phase XLI hosted-runner adjustment
+
+The first CI run for `b450e9c89aa2de00dfbc38b6404e2f46533865fd`
+found that four artwork tests assumed optional `ffmpeg` existed on the hosted
+Linux runner. Production ffmpeg remains optional. Settings invalidation and
+explicit-sidecar tests now use synthetic message/path fixtures and do not need
+ffmpeg; tests whose assertions require real encoded video call `t.Skip` when
+ffmpeg is absent. Local real-ffmpeg qualification still passes. The follow-up
+exact-SHA hosted runs are tracked after this correction is pushed.
