@@ -259,6 +259,56 @@ func TestSeekForwardResumes(t *testing.T) {
 	}
 }
 
+func TestSeparateSeekGesturesDoNotRemainHeld(t *testing.T) {
+	f := newFakeECP()
+	f.setActive(MediaAssistantAppID, "Media Assistant")
+	f.setMedia(fixtureMediaPlayer("play", false, 10*time.Second, 100*time.Second))
+	f.simulatePlaybackKeys()
+	s := bareSession(t, fakeClient(t, f))
+	if err := s.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/owned.mp4", MIME: "video/mp4", Title: "owned", LoadGeneration: 144}); err != nil {
+		t.Fatal(err)
+	}
+	s.mu.Lock()
+	s.active = true
+	s.ownGrace = 0
+	s.ownDuration = 100 * time.Second
+	s.hasOwnDuration = true
+	s.duration = 100 * time.Second
+	s.state = cast.State{PlayerState: "PLAYING", Position: 10 * time.Second, Duration: 100 * time.Second, LoadGeneration: 144}
+	s.lastAt = time.Now()
+	s.mu.Unlock()
+
+	for _, tc := range []struct {
+		target time.Duration
+		fwd    int
+		rev    int
+	}{{30 * time.Second, 2, 0}, {60 * time.Second, 3, 0}, {40 * time.Second, 0, 2}} {
+		before := len(f.postList())
+		if err := s.Seek(context.Background(), tc.target); err != nil {
+			t.Fatalf("separate seek to %s failed: %v", tc.target, err)
+		}
+		posts := postsAfter(f, before)
+		if got := countKey(t, posts, "Fwd"); got != tc.fwd {
+			t.Fatalf("seek to %s sent Fwd=%d, want %d: %v", tc.target, got, tc.fwd, posts)
+		}
+		if got := countKey(t, posts, "Rev"); got != tc.rev {
+			t.Fatalf("seek to %s sent Rev=%d, want %d: %v", tc.target, got, tc.rev, posts)
+		}
+		if got := countKey(t, posts, "Play"); got != 1 {
+			t.Fatalf("seek to %s sent Play=%d, want one completion recovery: %v", tc.target, got, posts)
+		}
+		st := s.Snapshot(time.Now())
+		if st.PositionUnknown || st.ObservedPosition != tc.target || st.PlayerState != "PLAYING" {
+			t.Fatalf("seek to %s did not reconcile receiver observation: %+v", tc.target, st)
+		}
+		count := len(f.postList())
+		time.Sleep(150 * time.Millisecond)
+		if got := len(f.postList()); got != count {
+			t.Fatalf("released gesture kept sending ECP commands after completion: before=%d after=%d", count, got)
+		}
+	}
+}
+
 func TestSeekDeadlineCancelsLastFwdWithoutLatePlay(t *testing.T) {
 	f := newFakeECP()
 	f.setActive(MediaAssistantAppID, "Media Assistant")

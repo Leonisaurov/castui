@@ -14,6 +14,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/termimage"
 )
 
@@ -145,6 +146,53 @@ func TestVideoArtworkSettingOffPreservesExplicitSidecar(t *testing.T) {
 	}
 	if m.currentVideoArtwork() != "off" || tb.artworkGenerated || tb.artworkPath != explicit || !bytes.Equal(tb.artwork, before) {
 		t.Fatal("turning off automatic thumbnails removed or replaced explicit artwork")
+	}
+}
+
+func TestGlobalVideoArtworkOffPreservesBackgroundExplicitSidecar(t *testing.T) {
+	dir := t.TempDir()
+	video := independentVideoPath(t, dir, "background-explicit")
+	sidecar := filepath.Join(dir, "background-explicit.cover.png")
+	want := artworkPNG(t)
+	if err := os.WriteFile(sidecar, want, 0600); err != nil {
+		t.Fatal(err)
+	}
+	m, _ := newTestModel(t)
+	active := m.tab()
+	active.filePath, active.mediaURL = independentVideoPath(t, dir, "active-generated"), "http://fixture.invalid/a.mp4"
+	background := addTab(t, m, device.Device{Kind: device.KindRoku, Name: "FixtureArt", Host: "192.0.2.45", Port: 8060}, newFakeRoku())
+	background.filePath, background.mediaURL = video, "http://fixture.invalid/b.mp4"
+	msg, ok := m.artworkCmd(background, video, background.artworkGen)().(artworkResultMsg)
+	if !ok || msg.err != nil || msg.generatedVideo || msg.artworkPath != sidecar || !bytes.Equal(msg.data, want) {
+		t.Fatalf("background explicit sidecar precondition = (%t path:%q generated:%t bytes:%d err:%v)", ok, msg.artworkPath, msg.generatedVideo, len(msg.data), msg.err)
+	}
+	m.Update(msg)
+	m.fullSettingsTab, m.fullSettingsIdx = fullTabAppearance, 1
+	off := m.fullSettingsAdjust(1)
+	applyArtworkSettingCmd(t, m, off)
+	if m.currentVideoArtwork() != "off" || background.artworkPath != sidecar || background.artworkGenerated || !bytes.Equal(background.artwork, want) {
+		t.Fatal("global off removed or replaced an explicit background sidecar")
+	}
+}
+
+func TestVideoArtworkExtractionFailureKeepsFallbackAndCanBeDisabled(t *testing.T) {
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	path := independentVideoPath(t, t.TempDir(), "invalid-container")
+	tb.filePath, tb.mediaURL = path, "http://fixture.invalid/broken.mp4"
+	failed, ok := m.artworkCmd(tb, path, tb.artworkGen)().(artworkResultMsg)
+	if !ok || failed.err == nil || len(failed.data) != 0 {
+		t.Fatalf("unsupported local video should fail to produce art cleanly: valid=%t bytes=%d err=%v", ok, len(failed.data), failed.err)
+	}
+	m.Update(failed)
+	if len(tb.artwork) != 0 || tb.artworkGenerated {
+		t.Fatal("failed extraction left generated art visible")
+	}
+	m.fullSettingsTab, m.fullSettingsIdx = fullTabAppearance, 1
+	off := m.fullSettingsAdjust(1)
+	applyArtworkSettingCmd(t, m, off)
+	if m.currentVideoArtwork() != "off" || len(tb.artwork) != 0 || tb.artworkGenerated {
+		t.Fatal("disabling failed extraction did not retain a clean fallback tile")
 	}
 }
 

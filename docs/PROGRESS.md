@@ -1716,3 +1716,35 @@ and distribution 5/5
 ([53039730067](https://github.com/Leonisaurov/castui/actions/runs/53039730067)).
 This exact source SHA is the qualified checkpoint; `b450e9c` is superseded
 because of the optional-ffmpeg test assumption above.
+
+## Phase XLII — global artwork settings and F2 labels (in qualification)
+
+An independent two-tab test reproduced global artwork `off` clearing the
+active video's generated frame while leaving a background tab's generated
+frame cached and visible. The preference reload now invalidates/reloads every
+loaded local video tab; explicit sidecar/embedded artwork is preserved. One
+shared artwork slot bounds extraction across tabs, including a burst of
+commands from a setting change. Tests cover Auto→off→Auto with delayed results,
+background-tab clearing, tab closure before a result returns, explicit art,
+and ffmpeg failure/fallback. The provided audit archive was SHA-256 checked as
+`b104bc0acf570cc4ee78e3724299c6cafb7ae6063f145f478abb71cfd27d28fa`.
+
+F2 group headings and the Stop/unmute labels now use consistent Spanish
+terminology while retaining the existing capability-gated remote actions and
+physical-style grouping. A real 100x40 Bubble Tea PTY on the updated binary
+showed two fixture `ok` commands, one after Tab/Enter and one after a mouse
+click. A 40x18 run had passed for this layout before this label-only change;
+the current desktop automation could not relaunch the compact test because its
+clipboard paste timed out. Earlier real 40x18 captures and tests therefore
+remain the compact-layout evidence; they are not a fresh capture of these
+translated labels.
+
+Roku F1 session tests now exercise three distinct seek gestures and confirm no
+additional Fwd/Rev commands after each gesture is released. This complements
+existing tests for repeated key input, delayed observations, timeout, and Stop
+cancellation. These are loopback ECP fixtures and make no physical-remote
+claim. Roku, LAN, physical terminal input and Kitty/SIXEL remain NOT TESTED.
+
+At this checkpoint, the full TCR `bash /tmp/check test ./...` suite passed on
+Go 1.27.5. Exact-SHA hosted CI, Termux Runtime, distribution, vet, and build
+qualification will be recorded after the checkpoint push.

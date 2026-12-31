@@ -528,24 +528,24 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	lines[bodyYLCD1] = m.lcdLine1(tb, w)
 	lines[bodyYLCD2] = m.lcdLine2(tb, w)
 	// Buttons: drawn at the layout's cells (top, D-pad, transport, stop/vol)
-	lines[3] = m.remoteGroupLabel("NAVIGATION", w)
+	lines[3] = m.remoteGroupLabel("NAVEGACIÓN", w)
 	lines[bodyYTop] = m.renderLayoutRow(tb, l.rowAt(bodyYTop), w)
-	lines[5] = m.remoteGroupLabel("D-PAD", w)
+	lines[5] = m.remoteGroupLabel("CRUCETA", w)
 	lines[bodyYDpadUp] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadUp), w)
 	lines[bodyYDpadMid] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadMid), w)
 	lines[bodyYDpadDown] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadDown), w)
-	lines[9] = m.remoteGroupLabel("PLAYBACK", w)
+	lines[9] = m.remoteGroupLabel("REPRODUCCIÓN", w)
 	lines[bodyYTransport] = m.renderLayoutRow(tb, l.rowAt(bodyYTransport), w)
-	lines[11] = m.remoteGroupLabel("VOLUME", w)
+	lines[11] = m.remoteGroupLabel("VOLUMEN", w)
 	lines[bodyYStopVol] = m.renderLayoutRow(tb, l.rowAt(bodyYStopVol), w)
 	// Text labels under the stop/vol row, centred in that row's cells.
 	volMinus := "VOL\u2212"
 	if m.isASCII() {
 		volMinus = "VOL-"
 	}
-	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"STOP", volMinus, "MUTE", "VOL+", "UNMUTE"}, w)
+	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"DETENER", volMinus, "MUTE", "VOL+", "SONIDO"}, w)
 	// seek bar + volume meter
-	lines[14] = m.remoteGroupLabel("PROGRESS", w)
+	lines[14] = m.remoteGroupLabel("PROGRESO", w)
 	lines[bodyYSeek] = m.seekLineWith(l, tb)
 	lines[bodyYVolume] = m.volumeLine(tb, w)
 	for i := range lines {

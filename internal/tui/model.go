@@ -595,10 +595,13 @@ type Model struct {
 	gset         glyphs
 	remoteLayout atomic.Pointer[remoteLayout]
 
-	graphicsCaps    termimage.Caps
-	cellPixels      termimage.CellPixels
-	artworkCache    *termimage.Cache
-	artworkDisplay  termimage.Display
+	graphicsCaps   termimage.Caps
+	cellPixels     termimage.CellPixels
+	artworkCache   *termimage.Cache
+	artworkDisplay termimage.Display
+	// artworkSlots bounds local cover/frame decoding across all device tabs.
+	// Global artwork-setting changes can enqueue several pending lookups at once.
+	artworkSlots    chan struct{}
 	pendingGraphics string
 
 	shutdownOnce sync.Once
@@ -620,6 +623,7 @@ func New(parent context.Context, opts Options) *Model {
 		gset:                glyphSet(asciiMode()),
 		graphicsCaps:        termimage.Detect(),
 		artworkCache:        termimage.NewCache(8 << 20),
+		artworkSlots:        make(chan struct{}, 1),
 		browserPreviewCache: newBrowserPreviewCache(browserPreviewCacheBytes),
 	}
 	if m.debugf == nil {

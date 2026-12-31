@@ -196,7 +196,7 @@ func TestDedicatedRemoteUsesSpaceAndNamesControlGroups(t *testing.T) {
 			t.Fatalf("remote width at terminal %d = %d, want %d", tc.width, got, tc.want)
 		}
 		body := plain(m.remoteBodyWith(m.beginRemoteLayoutForWidth(nil, tc.want), nil))
-		for _, label := range []string{"NAVIGATION", "D-PAD", "PLAYBACK", "VOLUME", "PROGRESS"} {
+		for _, label := range []string{"NAVEGACIÓN", "CRUCETA", "REPRODUCCIÓN", "VOLUMEN", "PROGRESO"} {
 			if !strings.Contains(body, label) {
 				t.Errorf("wide remote omitted group label %q", label)
 			}

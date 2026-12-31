@@ -19,6 +19,10 @@ func (m *Model) artworkCmd(tb *tab, mediaPath string, gen uint64) tea.Cmd {
 		ctx = m.ctx
 	}
 	ctx, cancel := context.WithCancel(ctx)
+	if m.artworkSlots == nil {
+		m.artworkSlots = make(chan struct{}, 1)
+	}
+	slots := m.artworkSlots
 	if tb.artworkCancel != nil {
 		tb.artworkCancel()
 	}
@@ -26,6 +30,12 @@ func (m *Model) artworkCmd(tb *tab, mediaPath string, gen uint64) tea.Cmd {
 	autoVideoFrame := config.NormalizeVideoArtwork(m.cfgAppearance.VideoArtwork) == "auto" && classifyPath(mediaPath) == kindVideo
 	return func() tea.Msg {
 		defer cancel()
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+		case <-ctx.Done():
+			return nil
+		}
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
@@ -67,20 +77,31 @@ func (m *Model) clearArtwork(tb *tab) {
 	tb.artworkGenerated = false
 }
 
-// reloadActiveVideoArtwork applies a changed auto/off preference to the
-// currently owned local video. It invalidates in-flight results before
+// reloadActiveVideoArtwork applies the global auto/off preference to every
+// currently loaded local video. It invalidates in-flight results before
 // restarting lookup; explicit sidecar or embedded art remains authoritative.
 func (m *Model) reloadActiveVideoArtwork() tea.Cmd {
-	tb := m.tab()
-	if tb == nil || tb.filePath == "" || tb.mediaURL == "" || classifyPath(tb.filePath) != kindVideo {
+	var cmds []tea.Cmd
+	for _, tb := range m.tabs {
+		if tb == nil || tb.filePath == "" || tb.mediaURL == "" || classifyPath(tb.filePath) != kindVideo {
+			continue
+		}
+		if tb.artworkCancel == nil && len(tb.artwork) > 0 &&
+			(m.currentVideoArtwork() == "auto" || !tb.artworkGenerated) {
+			continue
+		}
+		m.clearArtwork(tb)
+		if cmd := m.artworkCmd(tb, tb.filePath, tb.artworkGen); cmd != nil {
+			cmds = append(cmds, cmd)
+		}
+	}
+	if len(cmds) == 0 {
 		return nil
 	}
-	if tb.artworkCancel == nil && len(tb.artwork) > 0 &&
-		(m.currentVideoArtwork() == "auto" || !tb.artworkGenerated) {
-		return nil
+	if len(cmds) == 1 {
+		return cmds[0]
 	}
-	m.clearArtwork(tb)
-	return m.artworkCmd(tb, tb.filePath, tb.artworkGen)
+	return tea.Batch(cmds...)
 }
 
 func (m *Model) artworkTile(tb *tab, kind mediaKind, widthCells, heightCells int) string {

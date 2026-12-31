@@ -139,8 +139,8 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
 	}
-	if len(session.calls) == 0 {
-		t.Fatal("PTY remote did not receive an explicit user input")
+	if len(session.calls) < 2 {
+		t.Fatalf("PTY remote needs both keyboard activation and a mouse click; commands=%v", session.calls)
 	}
 	if m.width >= 80 && m.currentRemoteLayout() == "physical" && m.remoteFullBodyWidth() <= remoteBodyW {
 		t.Fatalf("wide terminal did not get the spacious F2 body: width=%d body=%d", m.width, m.remoteFullBodyWidth())

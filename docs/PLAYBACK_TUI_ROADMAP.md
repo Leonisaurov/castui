@@ -479,3 +479,37 @@ Next: review this checkpoint, then continue visual F2 remote refinement and
 artwork/backend options. Long-seek behavior remains approximate by receiver
 key granularity; real Roku hardware, receiver app variants, physical terminal,
 Kitty/SIXEL and local-network behavior remain NOT TESTED.
+
+## Phase XLII — global artwork and Spanish F2 terminology
+
+The independent archive `castui-24c292-multitab-artwork-independent.zip` was
+materialized and SHA-256 verified (`b104bc0acf570cc4ee78e3724299c6cafb7ae6063f145f478abb71cfd27d28fa`).
+Its reproducer showed global artwork `off` cleared active tab A but left the
+generated thumbnail in background tab B. The settings reload now cancels and
+invalidates pending work for every loaded local video tab, clears generated
+frames globally when disabled, and reloads them when enabled. Explicit
+sidecar/embedded artwork is preserved. A single model-wide slot limits decoder
+concurrency across tabs. Tests cover the independent failure, off and back on
+with pending results, late results after tab close, explicit covers, and
+ffmpeg failure/fallback. No media file, playback, queue, or origin is changed
+by applying the artwork preference.
+
+F2 labels now use Spanish section names and labels for Stop and unmute. The
+existing physical-style grouping, explicit command capabilities, per-device
+configuration and focus/hit geometry remain intact. On the updated code, a
+real 100x40 terminal run sent `ok` to a loopback fixture after both Tab/Enter
+and a mouse click. A 40x18 F2 test passed just before this text-only change;
+the desktop automation's clipboard paste timed out when attempting a fresh
+compact relaunch. Do not treat that older compact capture as evidence of the
+new strings. No physical Roku or terminal device was used.
+
+Roku F1 tests now also check three separately completed seek gestures and the
+absence of extra remote keypresses after release. Existing bounded gesture,
+fresh-position, timeout and Stop-cancellation coverage remains. All Roku
+behavior is loopback fixture evidence, not receiver hardware qualification.
+
+Next: continue F2 interaction and capability review from PTY evidence, then
+consider further artwork/backend preferences. The following policy remains:
+no physical receiver/LAN tests, no claim of absolute precision for Roku's
+approximate Fwd/Rev behavior, and no false natural-finish inference for DLNA.
+Exact final SHA and hosted run results are appended after qualification.
