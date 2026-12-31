@@ -103,8 +103,8 @@ func TestInlineMouseClickAndSeek(t *testing.T) {
 			found100 = true
 		}
 	}
-	if found100 || !strings.Contains(m.notice, "máximo 60 s") {
-		t.Fatalf("Roku should refuse a >60s adjustment instead of flooding Fwd/Rev: calls=%v notice=%q", sess.calls, m.notice)
+	if !found100 || strings.Count(strings.Join(sess.calls, ","), "Seek:") != 1 {
+		t.Fatalf("Roku should coalesce a long target into one bounded seek operation: calls=%v notice=%q", sess.calls, m.notice)
 	}
 	sess.calls = nil
 	// just left of the bar (on the left time string) and just past it: no seek

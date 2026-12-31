@@ -253,7 +253,7 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 		keys := fmt.Sprintf("%s/%s ±10s · %s · [/] ±60s · ctrl+g hora/%% · click/arrastra",
 			m.effectiveKey(config.KeySeekBack), m.effectiveKey(config.KeySeekForward), fine)
 		if tb.dev.Kind == device.KindRoku {
-			keys += " · Roku aprox. 10s, máx. 60s"
+			keys += " · Roku aprox. 10s/tecla, busca por lotes acotados"
 		}
 		tc = append(tc, mutedStyle.Render(m.truncate(keys, max(8, innerW-tileW))))
 	}

@@ -35,11 +35,16 @@ type Session struct {
 
 	mu           sync.Mutex
 	loadMu       sync.Mutex
+	commandOnce  sync.Once
+	commandGate  chan struct{} // orders keypresses against Stop and Load
 	state        cast.State
 	lastAt       time.Time
 	active       bool
 	stopping     bool
+	loading      bool
+	loadCancel   context.CancelFunc
 	seeking      bool
+	seekCancel   context.CancelFunc
 	observedPlay bool // an active ECP state was seen since the last Load
 	disconnected bool
 	failures     int
@@ -258,12 +263,102 @@ func absDuration(d time.Duration) time.Duration {
 	return d
 }
 
+func (s *Session) cancelSeekLocked() {
+	if s.seekCancel != nil {
+		s.seekCancel()
+		s.seekCancel = nil
+	}
+	s.seeking = false
+}
+
+func (s *Session) lockCommand(ctx context.Context) error {
+	s.commandOnce.Do(func() {
+		s.commandGate = make(chan struct{}, 1)
+		s.commandGate <- struct{}{}
+	})
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-s.commandGate:
+		if err := ctx.Err(); err != nil {
+			s.commandGate <- struct{}{}
+			return err
+		}
+		return nil
+	}
+}
+
+func (s *Session) unlockCommand() { s.commandGate <- struct{}{} }
+
+func (s *Session) seekValidLocked(epoch, generation uint64) bool {
+	return !s.closed && !s.loading && s.ownLoaded && !s.legacyPlayback && s.ownPlugin != "" &&
+		!s.stopping && s.seeking && s.loadEpoch == epoch && s.loadGeneration == generation
+}
+
+func (s *Session) sendSeekKey(ctx context.Context, key string, epoch, generation uint64) error {
+	if err := s.lockCommand(ctx); err != nil {
+		return err
+	}
+	defer s.unlockCommand()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	valid := s.seekValidLocked(epoch, generation)
+	s.mu.Unlock()
+	if !valid {
+		return errors.New("Roku: búsqueda cancelada por cambio de sesión")
+	}
+	return s.client.Keypress(ctx, key)
+}
+
+// observeOwnedSeek queries and applies one receiver observation only when the
+// load token and exact Media Assistant plugin still match after the HTTP call.
+func (s *Session) observeOwnedSeek(ctx context.Context, epoch, generation uint64) (MediaPlayer, bool) {
+	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	mp, err := s.client.GetMediaPlayer(rctx)
+	cancel()
+	if err != nil || !isActiveECPState(mp.State) || mp.Error {
+		return mp, false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.seekValidLocked(epoch, generation) || mp.PluginID == "" || mp.PluginID != s.ownPlugin {
+		return mp, false
+	}
+	s.applyMediaObservationLocked(mp, time.Now())
+	return mp, true
+}
+
+func (s *Session) applyMediaObservationLocked(mp MediaPlayer, now time.Time) {
+	s.state.PositionUnknown = !mp.PositionKnown
+	if mp.PositionKnown {
+		s.state.Position = mp.Position
+	}
+	s.state.UpdatedAt = now
+	s.lastAt = now
+	if s.ownLoaded && s.hasOwnDuration {
+		s.duration = s.ownDuration
+		s.state.Duration = s.ownDuration
+		if s.duration > 0 && s.state.Position > s.duration {
+			s.state.Position = s.duration
+		}
+	} else if mp.Duration > 0 && !s.endLatched {
+		s.duration = mp.Duration
+		s.state.Duration = mp.Duration
+	}
+	s.state.PlayerState = mapECPState(mp.State)
+	s.active = true
+	s.observedPlay = true
+}
+
 func (s *Session) pollOnce() {
 	s.mu.Lock()
 	pollEpoch := s.loadEpoch
 	closed := s.closed
+	loading := s.loading
 	s.mu.Unlock()
-	if closed {
+	if closed || loading {
 		return
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 3*time.Second)
@@ -306,8 +401,8 @@ func (s *Session) pollOnce() {
 			s.ownPlugin = ""
 			s.hasOwnDuration = false
 			s.ownGrace = 0
-			s.seeking = false
 			s.loadEpoch++
+			s.cancelSeekLocked()
 			logf("OWNERSHIP lost during seek: pluginChanged=%v durationChanged=%v", pluginChanged, durationChanged)
 		}
 	}
@@ -342,9 +437,13 @@ func (s *Session) pollOnce() {
 			switch {
 			case s.ownPlugin != "" && mp.PluginID != "" && mp.PluginID != s.ownPlugin:
 				s.ownLoaded = false
+				s.loadEpoch++
+				s.cancelSeekLocked()
 				logf("OWNERSHIP lost: plugin %s != %s", mp.PluginID, s.ownPlugin)
 			case s.hasOwnDuration && s.ownDuration > 0 && mp.Duration > 0 && absDuration(mp.Duration-s.ownDuration) > 2*time.Second:
 				s.ownLoaded = false
+				s.loadEpoch++
+				s.cancelSeekLocked()
 				logf("OWNERSHIP lost: duration %s != %s", mp.Duration, s.ownDuration)
 			}
 		}
@@ -384,6 +483,8 @@ func (s *Session) pollOnce() {
 		s.stopping = false
 		s.observedPlay = false
 		s.ownLoaded = false
+		s.loadEpoch++
+		s.cancelSeekLocked()
 		s.ownPlugin = ""
 		s.hasOwnDuration = false
 		s.ownGrace = 0
@@ -405,8 +506,8 @@ func (s *Session) pollOnce() {
 		// without being promoted to FINISHED.
 		s.endCount = 0
 		if mp.State == "close" || mp.State == "stop" {
-			s.seeking = false
 			s.loadEpoch++
+			s.cancelSeekLocked()
 			s.active = false
 			s.stopping = false
 			s.ownLoaded = false
@@ -442,6 +543,8 @@ func (s *Session) pollOnce() {
 			}
 			s.state = cast.State{PlayerState: "IDLE", IdleReason: reason, Position: pos, Duration: s.duration}
 			s.ownLoaded = false
+			s.loadEpoch++
+			s.cancelSeekLocked()
 			s.ownPlugin = ""
 			s.hasOwnDuration = false
 			s.ownGrace = 0
@@ -497,6 +600,8 @@ func (s *Session) pollOnce() {
 		s.stopping = false
 		s.observedPlay = false
 		s.ownLoaded = false
+		s.loadEpoch++
+		s.cancelSeekLocked()
 		s.ownPlugin = ""
 		s.hasOwnDuration = false
 		s.ownGrace = 0
@@ -583,6 +688,8 @@ func (s *Session) pollOnce() {
 				s.stopping = false
 				s.observedPlay = false
 				s.ownLoaded = false
+				s.loadEpoch++
+				s.cancelSeekLocked()
 				s.ownPlugin = ""
 				s.hasOwnDuration = false
 				s.ownGrace = 0
@@ -620,6 +727,13 @@ func (s *Session) pollOnce() {
 
 // refreshState re-reads media-player after a seek without emitting events.
 func (s *Session) refreshState(ctx context.Context) bool {
+	s.mu.Lock()
+	epoch, generation := s.loadEpoch, s.loadGeneration
+	s.mu.Unlock()
+	return s.refreshStateAt(ctx, epoch, generation, false)
+}
+
+func (s *Session) refreshStateAt(ctx context.Context, epoch, generation uint64, requireOwned bool) bool {
 	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	mp, err := s.client.GetMediaPlayer(rctx)
 	cancel()
@@ -628,33 +742,20 @@ func (s *Session) refreshState(ctx context.Context) bool {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.closed || s.loading || s.loadEpoch != epoch || s.loadGeneration != generation {
+		return false
+	}
+	if requireOwned {
+		if !s.seekValidLocked(epoch, generation) || mp.PluginID == "" || mp.PluginID != s.ownPlugin {
+			return false
+		}
+	} else if s.ownLoaded && (s.ownPlugin == "" || mp.PluginID != s.ownPlugin) {
+		return false
+	}
 	if !isActiveECPState(mp.State) || mp.Error {
 		return false
 	}
-	s.state.PositionUnknown = !mp.PositionKnown
-	if mp.PositionKnown {
-		s.state.Position = mp.Position
-	}
-	s.lastAt = time.Now()
-	// The receiver's duration must not overwrite our probe duration while we
-	// own the playback (a residual external movie's duration may still be
-	// reported right after Load or after a seek).
-	if s.ownLoaded && s.hasOwnDuration {
-		s.duration = s.ownDuration
-		s.state.Duration = s.ownDuration
-		if s.duration > 0 && s.state.Position > s.duration {
-			s.state.Position = s.duration
-		}
-	} else if mp.Duration > 0 && !s.endLatched {
-		s.duration = mp.Duration
-		s.state.Duration = mp.Duration
-	}
-	if isActiveECPState(mp.State) {
-		s.state.PlayerState = mapECPState(mp.State)
-		s.active = true
-		s.observedPlay = true
-	}
-	s.lastAt = time.Now()
+	s.applyMediaObservationLocked(mp, time.Now())
 	return true
 }
 
@@ -733,10 +834,29 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	defer s.loadMu.Unlock()
 	// Invalidate polls already in flight before any receiver calls. Bump again
 	// when the accepted Load commits so queries started during setup are stale.
+	loadCtx, loadCancel := context.WithCancel(ctx)
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		loadCancel()
+		return errors.New("sesión Roku cerrada")
+	}
 	s.loadEpoch++
+	loadEpoch := s.loadEpoch
+	s.cancelSeekLocked()
+	s.loading = true
+	s.loadCancel = loadCancel
 	s.mu.Unlock()
-	apps, err := s.client.Apps(ctx)
+	defer func() {
+		loadCancel()
+		s.mu.Lock()
+		if s.loadEpoch == loadEpoch {
+			s.loading = false
+			s.loadCancel = nil
+		}
+		s.mu.Unlock()
+	}()
+	apps, err := s.client.Apps(loadCtx)
 	if err != nil {
 		return fmt.Errorf("Roku apps: %w", err)
 	}
@@ -757,18 +877,32 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 		q.Set("videoName", m.Title)
 	}
 
+	if err := s.lockCommand(loadCtx); err != nil {
+		return fmt.Errorf("Roku: carga cancelada: %w", err)
+	}
+	defer s.unlockCommand()
+	s.mu.Lock()
+	loadValid := !s.closed && s.loading && s.loadEpoch == loadEpoch
+	if loadValid {
+		s.stopping = false
+	}
+	s.mu.Unlock()
+	if !loadValid {
+		return errors.New("Roku: carga cancelada por cambio de sesión")
+	}
+
 	ownPlugin := ""
 	legacyPlayback := false
 	switch {
 	case HasApp(apps, MediaAssistantAppID):
 		ownPlugin = MediaAssistantAppID
-		active, activeErr := s.client.ActiveApp(ctx)
+		active, activeErr := s.client.ActiveApp(loadCtx)
 		if activeErr == nil && active.ID == MediaAssistantAppID {
-			if err := s.client.Input(ctx, MediaAssistantAppID, q); err != nil {
+			if err := s.client.Input(loadCtx, MediaAssistantAppID, q); err != nil {
 				return fmt.Errorf("Media Assistant input: %w", err)
 			}
 		} else {
-			if err := s.client.Launch(ctx, MediaAssistantAppID, q); err != nil {
+			if err := s.client.Launch(loadCtx, MediaAssistantAppID, q); err != nil {
 				return fmt.Errorf("Media Assistant launch: %w", err)
 			}
 		}
@@ -783,7 +917,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 			legacy.Set("videoName", m.Title)
 			legacy.Set("videoFormat", videoFormatFor(m))
 		}
-		if err := s.client.Input(ctx, LegacyPlayOnRokuID, legacy); err != nil {
+		if err := s.client.Input(loadCtx, LegacyPlayOnRokuID, legacy); err != nil {
 			return fmt.Errorf("PlayOnRoku input: %w", err)
 		}
 	default:
@@ -791,8 +925,14 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	}
 
 	s.mu.Lock()
+	if s.closed || !s.loading || s.loadEpoch != loadEpoch || s.stopping {
+		s.mu.Unlock()
+		return errors.New("Roku: carga cancelada por cambio de sesión")
+	}
 	s.active = true
 	s.stopping = false
+	s.loading = false
+	s.loadCancel = nil
 	s.observedPlay = false
 	// A fresh Load owns the playback. The previous duration (possibly an
 	// external movie's) is discarded; SetDuration repopulates it from ffprobe.
@@ -874,31 +1014,74 @@ func formatFor(m cast.Media) string {
 
 // Play/Pause send the matching ECP keypress; they require active media.
 func (s *Session) Play(ctx context.Context) error {
-	if !s.isActive() {
-		return errors.New("Roku: sin medio activo")
-	}
-	return s.client.Keypress(ctx, "Play")
+	return s.userPlaybackKey(ctx, "Play")
 }
 
 // Pause pauses the active media.
 func (s *Session) Pause(ctx context.Context) error {
-	if !s.isActive() {
+	return s.userPlaybackKey(ctx, "Pause")
+}
+
+func (s *Session) userPlaybackKey(ctx context.Context, key string) error {
+	return s.sendRemotePlaybackKey(ctx, key, true)
+}
+
+func (s *Session) sendRemotePlaybackKey(ctx context.Context, key string, requireActive bool) error {
+	s.mu.Lock()
+	active := s.active
+	if !requireActive || active {
+		s.loadEpoch++
+		s.cancelSeekLocked()
+		if s.loading {
+			s.loading = false
+			if s.loadCancel != nil {
+				s.loadCancel()
+				s.loadCancel = nil
+			}
+		}
+		if key == "Home" {
+			s.stopping = true
+		}
+	}
+	s.mu.Unlock()
+	if requireActive && !active {
 		return errors.New("Roku: sin medio activo")
 	}
-	return s.client.Keypress(ctx, "Pause")
+	if err := s.lockCommand(ctx); err != nil {
+		return err
+	}
+	defer s.unlockCommand()
+	return s.client.Keypress(ctx, key)
 }
 
 // Stop sends Home only when something is active. Close never does this.
 func (s *Session) Stop(ctx context.Context) error {
 	s.mu.Lock()
 	active := s.active
+	if s.loading {
+		s.loadEpoch++
+		s.loading = false
+		if s.loadCancel != nil {
+			s.loadCancel()
+			s.loadCancel = nil
+		}
+	}
 	if active {
 		s.stopping = true
+		s.loadEpoch++
+		s.cancelSeekLocked()
+	} else if s.seeking {
+		s.loadEpoch++
+		s.cancelSeekLocked()
 	}
 	s.mu.Unlock()
 	if !active {
 		return nil
 	}
+	if err := s.lockCommand(ctx); err != nil {
+		return err
+	}
+	defer s.unlockCommand()
 	return s.client.Keypress(ctx, "Home")
 }
 
@@ -909,12 +1092,14 @@ func (s *Session) isActive() bool {
 }
 
 // Seek uses Media Assistant Fwd/Rev (approximately ten seconds per press).
-// Limit each gesture to six keys. The target is clamped to
-// [0, duration-5s] when the duration is known.
+// Long gestures run in three-key batches, re-observe the owned receiver after
+// every batch, and stop on unknown/no-progress state. The hard budget is 120
+// keypresses and the whole operation has a 45-second deadline.
 func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 	if pos < 0 {
 		pos = 0
 	}
+	seekCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	s.mu.Lock()
 	dur := s.duration
 	if s.state.Duration > dur {
@@ -929,114 +1114,156 @@ func (s *Session) Seek(ctx context.Context, pos time.Duration) error {
 			pos = maxPos
 		}
 	}
-	if s.legacyPlayback || s.seeking || s.state.PositionUnknown || (!s.lastAt.IsZero() && time.Since(s.lastAt) > 7*time.Second) {
+	if s.legacyPlayback || s.loading || s.seeking || s.stopping || !s.ownLoaded || s.ownPlugin == "" || s.state.PositionUnknown ||
+		(!s.lastAt.IsZero() && time.Since(s.lastAt) > 7*time.Second) {
 		s.mu.Unlock()
+		cancel()
 		return errors.New("Roku: posición o búsqueda no disponible")
 	}
-	cur := s.state.Position
-	if s.state.PlayerState == "PLAYING" && !s.lastAt.IsZero() {
-		cur += time.Since(s.lastAt)
-	}
-	active := s.active
-	prevState := s.state.PlayerState
-	s.mu.Unlock()
-	if !active {
+	if !s.active {
+		s.mu.Unlock()
+		cancel()
 		return errors.New("Roku: sin medio activo")
 	}
-
-	delta := pos - cur
-	steps := int(math.Round(math.Abs(delta.Seconds()) / 10))
-	if steps > 6 {
-		return errors.New("Roku: máximo 60 s por ajuste")
-	}
-	if steps == 0 {
-		return nil
-	}
-	// Media Assistant maps Fwd/Rev to seek ±10s (overrideControls); Left and
-	// Right are Roku's native trickplay and leave the player in odd states.
-	keyName := "Fwd"
-	if delta < 0 {
-		keyName = "Rev"
-	}
-
-	s.mu.Lock()
-	seekEpoch := s.loadEpoch
-	seekGeneration := s.loadGeneration
+	epoch, generation := s.loadEpoch, s.loadGeneration
+	previousState := s.state.PlayerState
 	s.seeking = true
+	s.seekCancel = cancel
 	s.endCount = 0
 	s.mu.Unlock()
-	recoveryNeeded := false
 	defer func() {
-		defer func() {
-			s.mu.Lock()
-			if s.loadEpoch == seekEpoch && s.loadGeneration == seekGeneration {
-				s.seeking = false
-			}
-			s.mu.Unlock()
-		}()
+		cancel()
 		s.mu.Lock()
-		samePlayback := !s.closed && s.ownLoaded && !s.stopping && s.loadEpoch == seekEpoch && s.loadGeneration == seekGeneration
+		if s.loadEpoch == epoch && s.loadGeneration == generation {
+			s.seeking = false
+			s.seekCancel = nil
+		}
 		s.mu.Unlock()
-		if !recoveryNeeded || !samePlayback {
-			return
-		}
-		// ECP keypress is a press-and-release, but Media Assistant can remain
-		// in its Fwd/Rev trickplay state after an interrupted seek. Re-query
-		// the still-owned generation and issue at most one explicit mode
-		// correction. Never send Play to a replacement/unknown session.
-		recoverCtx, recoverCancel := context.WithTimeout(s.ctx, 1200*time.Millisecond)
-		defer recoverCancel()
-		mp, err := s.client.GetMediaPlayer(recoverCtx)
-		if err != nil || !isActiveECPState(mp.State) {
-			s.markSeekUnknown(seekEpoch, seekGeneration)
-			return
-		}
-		s.mu.Lock()
-		stillSame := !s.closed && s.ownLoaded && !s.stopping && s.loadEpoch == seekEpoch && s.loadGeneration == seekGeneration &&
-			(s.ownPlugin == "" || mp.PluginID == "" || mp.PluginID == s.ownPlugin)
-		s.mu.Unlock()
-		if !stillSame {
-			return
-		}
-		key := "Play"
-		if prevState == "PAUSED" {
-			if mp.State != "play" {
-				return // preserve a confirmed pause; never resume it blindly
-			}
-			key = "Pause" // explicit pause restores the pre-seek intent
-		}
-		if err := s.client.Keypress(recoverCtx, key); err != nil || !s.refreshState(recoverCtx) {
-			s.markSeekUnknown(seekEpoch, seekGeneration)
-		}
 	}()
 
-	for i := 0; i < steps; i++ {
-		if err := ctx.Err(); err != nil {
+	first, ok := s.observeOwnedSeek(seekCtx, epoch, generation)
+	if !ok || !first.PositionKnown {
+		s.markSeekUnknown(epoch, generation)
+		return fmt.Errorf("Roku: posición del receptor desconocida o sesión reemplazada (ok=%v state=%q known=%v plugin=%q)", ok, first.State, first.PositionKnown, first.PluginID)
+	}
+	remaining := pos - first.Position
+	if absDuration(remaining) <= 5*time.Second {
+		return nil
+	}
+	budget := int(math.Round(math.Abs(remaining.Seconds()) / 10))
+	if budget > 120 {
+		return errors.New("Roku: el ajuste excede el presupuesto seguro de 120 pasos")
+	}
+	used := 0
+	current := first
+	for used < budget {
+		if err := seekCtx.Err(); err != nil {
 			return err
 		}
-		s.mu.Lock()
-		valid := !s.closed && s.ownLoaded && !s.stopping && s.loadEpoch == seekEpoch && s.loadGeneration == seekGeneration
-		s.mu.Unlock()
-		if !valid {
-			return errors.New("Roku: búsqueda cancelada por cambio de sesión")
+		remaining = pos - current.Position
+		if absDuration(remaining) <= 5*time.Second {
+			break
 		}
-		recoveryNeeded = true
-		if err := s.client.Keypress(ctx, keyName); err != nil {
-			return err
+		stepBudget := int(math.Round(math.Abs(remaining.Seconds()) / 10))
+		if stepBudget == 0 {
+			break
+		}
+		batch := min(3, min(stepBudget, budget-used))
+		key := "Fwd"
+		if remaining < 0 {
+			key = "Rev"
+		}
+		before := current.Position
+		for i := 0; i < batch; i++ {
+			if err := s.sendSeekKey(seekCtx, key, epoch, generation); err != nil {
+				if seekCtx.Err() == nil {
+					if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
+						s.markSeekUnknown(epoch, generation)
+					}
+				} else {
+					s.markSeekUnknown(epoch, generation)
+				}
+				return err
+			}
+			used++
+		}
+		settle := time.NewTimer(100 * time.Millisecond)
+		select {
+		case <-seekCtx.Done():
+			if !settle.Stop() {
+				select {
+				case <-settle.C:
+				default:
+				}
+			}
+			s.markSeekUnknown(epoch, generation)
+			return seekCtx.Err()
+		case <-settle.C:
+		}
+		var observed bool
+		current, observed = s.observeOwnedSeek(seekCtx, epoch, generation)
+		if !observed || !current.PositionKnown {
+			s.markSeekUnknown(epoch, generation)
+			return errors.New("Roku: no se pudo reobservar la posición de la sesión propia")
+		}
+		progress := current.Position - before
+		if remaining < 0 {
+			progress = -progress
+		}
+		if progress < 5*time.Second {
+			if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
+				s.markSeekUnknown(epoch, generation)
+			}
+			return fmt.Errorf("Roku: búsqueda detenida; el receptor no confirmó progreso (%s)", progress)
 		}
 	}
-	// Fwd/Rev pause the video: resume only if it was playing before.
-	if prevState == "PLAYING" {
-		if err := s.client.Keypress(ctx, "Play"); err != nil {
-			return err
+	if absDuration(pos-current.Position) > 5*time.Second && used >= budget {
+		if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
+			s.markSeekUnknown(epoch, generation)
 		}
-		recoveryNeeded = false
+		return errors.New("Roku: búsqueda detenida al alcanzar el presupuesto de pasos")
 	}
-	if !s.refreshState(ctx) {
-		s.markSeekUnknown(seekEpoch, seekGeneration)
+	if !s.reconcileSeekMode(seekCtx, epoch, generation, previousState) {
+		s.markSeekUnknown(epoch, generation)
 		return errors.New("Roku: no se pudo confirmar el estado tras la búsqueda")
 	}
 	return nil
+}
+
+// reconcileSeekMode reobserves the same owned load and sends at most one
+// explicit key only if the receiver is in a confirmed mode different from the
+// mode that was active before seeking. It never guesses through BUFFERING or
+// a missing plugin identity.
+func (s *Session) reconcileSeekMode(ctx context.Context, epoch, generation uint64, desired string) bool {
+	mp, ok := s.observeOwnedSeek(ctx, epoch, generation)
+	if !ok {
+		return false
+	}
+	want := ""
+	switch desired {
+	case "PLAYING":
+		want = "play"
+	case "PAUSED":
+		want = "pause"
+	default:
+		return false
+	}
+	if mp.State == want {
+		return true
+	}
+	key := ""
+	if desired == "PLAYING" && mp.State == "pause" {
+		key = "Play"
+	} else if desired == "PAUSED" && mp.State == "play" {
+		key = "Pause"
+	} else {
+		return false
+	}
+	if err := s.sendSeekKey(ctx, key, epoch, generation); err != nil {
+		return false
+	}
+	confirmed, ok := s.observeOwnedSeek(ctx, epoch, generation)
+	return ok && confirmed.State == want
 }
 
 // allowedKeys is the exact ECP keypress allowlist exposed to the remote UI.
@@ -1053,6 +1280,12 @@ var allowedKeys = map[string]bool{
 func (s *Session) Key(ctx context.Context, key string) error {
 	if !allowedKeys[key] {
 		return fmt.Errorf("tecla ECP no permitida: %q", key)
+	}
+	if key == "Play" || key == "Pause" {
+		return s.sendRemotePlaybackKey(ctx, key, false)
+	}
+	if key == "Home" {
+		return s.sendRemotePlaybackKey(ctx, key, false)
 	}
 	return s.client.Keypress(ctx, key)
 }
@@ -1093,6 +1326,13 @@ func (s *Session) Close() error {
 		return nil
 	}
 	s.closed = true
+	s.loadEpoch++
+	s.cancelSeekLocked()
+	if s.loadCancel != nil {
+		s.loadCancel()
+		s.loadCancel = nil
+	}
+	s.loading = false
 	s.mu.Unlock()
 	s.cancel()
 	close(s.done)

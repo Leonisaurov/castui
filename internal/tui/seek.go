@@ -111,10 +111,6 @@ func (m *Model) requestSeek(tb *tab, pos time.Duration) {
 			return
 		}
 		delta := pos - st.Position
-		if delta > 60*time.Second || delta < -60*time.Second {
-			m.setNotice("Roku: máximo 60 s por ajuste", noticeWarn)
-			return
-		}
 		quantized := delta.Round(10 * time.Second)
 		if delta != 0 && quantized == 0 {
 			m.setNotice("Roku: el ajuste mínimo aproximado es 10 s", noticeInfo)
@@ -176,7 +172,11 @@ func (m *Model) advanceSeek(tb *tab, now time.Time) tea.Cmd {
 	}
 	p.sent = now
 	tb.seekFlight = p
-	ctx, cancel := m.timeoutCtx(tb, 5*time.Second)
+	timeout := 5 * time.Second
+	if tb.dev.Kind == device.KindRoku {
+		timeout = 50 * time.Second // adapter has its own 45s finite long-seek deadline
+	}
+	ctx, cancel := m.timeoutCtx(tb, timeout)
 	tb.seekCancel = cancel
 	sess, id := tb.session, tb.id
 	return func() tea.Msg {

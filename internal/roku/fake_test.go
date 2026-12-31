@@ -24,9 +24,12 @@ type fakeECP struct {
 	posts             []string
 	postDelayKey      string
 	postDelay         time.Duration
-	failPostKey       string
-	failPostLeft      int
+	failPosts         map[string]int
 	simulateMediaKeys bool
+	keepPlayingOnFwd  bool
+	blockMediaRead    bool
+	mediaReadStarted  chan struct{}
+	releaseMediaRead  chan struct{}
 }
 
 func newFakeECP() *fakeECP {
@@ -53,7 +56,9 @@ func (f *fakeECP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if mp, err := parseMediaPlayer([]byte(f.mediaPlayer)); err == nil {
 				switch strings.ToLower(path.Base(r.URL.Path)) {
 				case "fwd":
-					mp.State = "pause"
+					if !f.keepPlayingOnFwd {
+						mp.State = "pause"
+					}
 					mp.Position = min(mp.Duration, mp.Position+10*time.Second)
 				case "rev":
 					mp.State = "pause"
@@ -74,9 +79,9 @@ func (f *fakeECP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			delay = f.postDelay
 		}
 		fail := false
-		if f.failPostLeft > 0 && strings.EqualFold(path.Base(r.URL.Path), f.failPostKey) {
+		if key := strings.ToLower(path.Base(r.URL.Path)); f.failPosts[key] > 0 {
 			fail = true
-			f.failPostLeft--
+			f.failPosts[key]--
 		}
 		f.mu.Unlock()
 		if delay > 0 {
@@ -89,28 +94,41 @@ func (f *fakeECP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		return
 	}
-	defer f.mu.Unlock()
+	var resp string
 	switch r.URL.Path {
 	case "/query/device-info":
-		io.WriteString(w, f.deviceInfo)
+		resp = f.deviceInfo
 	case "/query/apps":
-		io.WriteString(w, f.apps)
+		resp = f.apps
 	case "/query/active-app":
-		io.WriteString(w, f.activeApp)
+		resp = f.activeApp
 	case "/query/media-player":
 		if f.mediaErr {
+			f.mu.Unlock()
 			http.Error(w, "boom", http.StatusInternalServerError)
 			return
 		}
-		resp := f.mediaPlayer
+		resp = f.mediaPlayer
 		if len(f.mediaQueue) > 0 {
 			resp = f.mediaQueue[0]
 			f.mediaQueue = f.mediaQueue[1:]
 		}
-		io.WriteString(w, resp)
+		if f.blockMediaRead {
+			f.blockMediaRead = false
+			started, release := f.mediaReadStarted, f.releaseMediaRead
+			f.mu.Unlock()
+			close(started)
+			<-release
+			io.WriteString(w, resp)
+			return
+		}
 	default:
+		f.mu.Unlock()
 		http.NotFound(w, r)
+		return
 	}
+	f.mu.Unlock()
+	io.WriteString(w, resp)
 }
 
 func (f *fakeECP) setDeviceInfo(x string) { f.mu.Lock(); f.deviceInfo = x; f.mu.Unlock() }
@@ -122,6 +140,13 @@ func (f *fakeECP) setActive(id, name string) {
 }
 func (f *fakeECP) setMedia(x string)  { f.mu.Lock(); f.mediaPlayer = x; f.mu.Unlock() }
 func (f *fakeECP) setMediaErr(b bool) { f.mu.Lock(); f.mediaErr = b; f.mu.Unlock() }
+func (f *fakeECP) blockNextMediaRead() {
+	f.mu.Lock()
+	f.blockMediaRead = true
+	f.mediaReadStarted = make(chan struct{})
+	f.releaseMediaRead = make(chan struct{})
+	f.mu.Unlock()
+}
 func (f *fakeECP) delayPost(key string, delay time.Duration) {
 	f.mu.Lock()
 	f.postDelayKey, f.postDelay = key, delay
@@ -129,10 +154,19 @@ func (f *fakeECP) delayPost(key string, delay time.Duration) {
 }
 func (f *fakeECP) failPost(key string, count int) {
 	f.mu.Lock()
-	f.failPostKey, f.failPostLeft = key, count
+	if f.failPosts == nil {
+		f.failPosts = make(map[string]int)
+	}
+	f.failPosts[strings.ToLower(key)] = count
 	f.mu.Unlock()
 }
 func (f *fakeECP) simulatePlaybackKeys() { f.mu.Lock(); f.simulateMediaKeys = true; f.mu.Unlock() }
+func (f *fakeECP) simulateFwdWhilePlaying() {
+	f.mu.Lock()
+	f.simulateMediaKeys = true
+	f.keepPlayingOnFwd = true
+	f.mu.Unlock()
+}
 func (f *fakeECP) enqueueMedia(xs ...string) {
 	f.mu.Lock()
 	f.mediaQueue = append(f.mediaQueue, xs...)
