@@ -246,3 +246,10 @@ same-duration identity ambiguity and Roku Fwd/Rev remains approximate rather
 than absolute. Next: determine whether ECP/Media Assistant exposes any stronger
 per-item identity that can safely distinguish such a replacement; retain
 fail-closed seek behavior while that evidence is absent.
+
+Code checkpoint `113c377cadcc56083d62408717ab786155c00c29` passed exact-SHA
+hosted [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/52945764151),
+[Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52945764137)
+and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52945764156).
+Local full tests, vet, build, Roku/TUI race and the isolated real-PTY capture
+also passed; commands are in `docs/PROGRESS.md`.

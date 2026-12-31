@@ -1255,3 +1255,58 @@ Media Assistant behavior remain NOT TESTED. The adapter's approximate key
 step and the 120-key/45s safety ceiling are software bounds, not hardware
 acceptance. Next: responsive TUI visual polish at compact, medium and wide
 sizes while preserving the new bounded seek behavior.
+
+
+## Phase XXXIV — same-plugin duration guard and responsive TUI (hosted qualification pending)
+
+An adversarial receiver can replace the owned video with another item in the
+same Media Assistant plugin. The new seek-path regression reported 100s for
+CastUI's load and 300s on the first fresh re-observation; before the change,
+the adapter sent six Fwd keys and Play and retained ownership. The same
+contradiction was also tested between batches.
+
+Roku now shares one identity comparison between regular polls and seek
+re-observations: exact Media Assistant plugin ID and, when known, duration
+within 2s of the owned load. A contradictory known duration invalidates the
+load epoch, clears generation, cancels the seek, and prevents further Fwd/Rev
+or recovery Play. Unknown duration is inconclusive, not a reason to drop
+existing ownership or renew it: the seek aborts before any keypress. Tests also
+cover the ±2s accepted tolerance and matching-duration long-seek path. Roku
+ECP exposes no content URL/token here, so a same-plugin, same-duration external
+replacement remains ambiguous and cannot be rejected from these observations
+alone. Physical Roku remains NOT TESTED.
+
+Responsive corrections are small and fixture-driven: the stacked main view
+drops its optional device rail below 28 terminal rows, and queue rows truncate
+to cell width. `TestPrimaryScreensStayWithinRequestedResponsiveFrames` renders
+main, queue, browser and Settings at 40x18, 60x20, 80x24, 100x40 and 120x30 in
+ASCII and Unicode modes and checks row/column bounds and screen landmarks.
+The isolated real PTY test navigated Files → queue → Settings, recorded an
+SGR mouse press/release, resized through the requested dimensions, and quit.
+The captured output and instructions are in
+[`docs/evidence/castui-responsive-pty-synthetic-40x18-through-120x30.ansi`](evidence/castui-responsive-pty-synthetic-40x18-through-120x30.ansi)
+and its companion Markdown; the capture SHA-256 is
+`5275ee008fb83381e29a741d44706bb1116a9659541f0269f48463af713aa55b`.
+Fixtures use synthetic titles and temporary empty files, not user media or a
+receiver.
+
+At code SHA `113c377cadcc56083d62408717ab786155c00c29`, local Linux amd64
+Go 1.27.5 commands passed under TCR (one job, 1 GiB reserve):
+
+```text
+bash /tmp/check test -p=1 ./... -count=1 -timeout=240s PASS
+bash /tmp/check vet ./... PASS
+bash /tmp/check build -p=1 ./... PASS
+bash /tmp/check test -race -p=1 ./internal/roku ./internal/tui -count=1 -timeout=180s PASS
+```
+
+The frame-matrix test and audit-specific Roku tests passed in the full suite.
+The PTY capture was produced from a compiled test binary after
+`bash /tmp/check test -c -p=1 -o /tmp/castui-tui-pty.test ./internal/tui`;
+the isolated controlling-PTY driver completed with `pty_rc=0 bytes=8490`.
+The exact-SHA hosted qualification passed: CI 6/6, including Go 1.26.0
+([run 52945764151](https://github.com/Leonisaurov/castui/actions/runs/52945764151));
+Termux Runtime 4/4 for aarch64, armv7, i686 and x86_64
+([run 52945764137](https://github.com/Leonisaurov/castui/actions/runs/52945764137));
+and distribution 5/5 ([run 52945764156](https://github.com/Leonisaurov/castui/actions/runs/52945764156)).
+No release, merge, hardware, AVD, or LAN action was performed.
