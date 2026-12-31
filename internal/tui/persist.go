@@ -66,6 +66,7 @@ func (m *Model) saveConfig() bool {
 	st.LibraryFolders = append([]config.LibraryFolder(nil), m.cfgLibraryFolders...)
 	st.Keybindings = m.cfgKeybindings
 	st.Appearance = m.cfgAppearance
+	st.DeviceAppearance = config.SanitizeDeviceAppearance(m.cfgDeviceAppearance)
 	st.RemoteLayouts = m.cfgRemoteLayouts
 	st.AdapterSettings = m.cfgAdapterSettings
 	autoAdvance := m.autoAdvance

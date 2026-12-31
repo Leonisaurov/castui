@@ -565,6 +565,7 @@ type Model struct {
 	cfgLibraryFolders  []config.LibraryFolder
 	cfgKeybindings     map[string]string
 	cfgAppearance      config.Appearance
+	cfgDeviceAppearance map[string]config.DeviceAppearance
 	cfgRemoteLayouts   map[string]map[string]string
 	cfgAdapterSettings map[string]map[string]string
 	autoAdvance        bool
@@ -661,6 +662,7 @@ func New(parent context.Context, opts Options) *Model {
 	m.cfgLibraryFolders = config.SanitizeLibraryFolders(st.LibraryFolders)
 	m.cfgKeybindings = st.Keybindings
 	m.cfgAppearance = st.Appearance
+	m.cfgDeviceAppearance = config.SanitizeDeviceAppearance(st.DeviceAppearance)
 	m.cfgAppearance.ImageBackend = config.NormalizeImageBackend(m.cfgAppearance.ImageBackend)
 	m.cfgAppearance.VideoArtwork = config.NormalizeVideoArtwork(m.cfgAppearance.VideoArtwork)
 	m.cfgRemoteLayouts = st.RemoteLayouts

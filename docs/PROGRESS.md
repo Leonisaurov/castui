@@ -1814,3 +1814,29 @@ before a new frame is rendered.
 `bash /tmp/check test ./internal/tui -run '^(TestIndependentF2OnlyPrimaryMouseActivates|TestRemoteMouseRejectsOldLayoutAfterResizeAndDeviceSwitch|TestRemoteVisibleClickAndKeyboardActivationMatchAtBothSizes|TestMainSeek.*|Test.*Seek.*Mouse.*)$' -count=1 -v` passed. At both sizes the independent test observed no command for right/middle/release/wheel and exactly `[home]` for left. The resize/device-switch fixture verifies old coordinates dispatch nowhere and fresh Beta geometry sends only `[up]` to Beta. `bash /tmp/check test ./internal/tui -count=1` passed in 44.132s.
 
 The wide 100x40 real desktop PTY flow passed with `[left down home]`. A fresh compact relaunch was blocked by the desktop automation bridge's inability to focus the terminal text field after duplicate terminal windows; no fresh 40x18 PTY result is claimed for this increment. Compact and wide model tests passed. No physical remote, LAN or receiver was used; these are synthetic sessions.
+
+## Phase XLV — per-device artwork preferences
+
+Settings now has two additional controls for the current stable physical
+device: video-frame extraction and image backend. `global` removes that field's
+override and inherits the existing global value. Preferences are keyed by
+stable physical ID only; endpoint-derived/provisional identities cannot create
+or apply an override. Config remains additive and compatible with existing
+files, and the device map contains no endpoint URL, host, or credential data.
+
+Artwork extraction resolves the effective setting per playback tab. Turning
+off a device clears its generated frame and cancels pending work for that
+identity; explicit sidecar/embedded covers remain available. Other tabs retain
+their own setting. Backend rendering uses the same effective per-device value.
+No session, media URL, playback state, or queue is recreated or changed. The
+five settings rows are kept within the existing 40x18 frame by removing a
+redundant renderer note; `global` is visible as the inheritance state.
+
+Tests cover legacy/global defaults, config sanitization, two stable device IDs,
+per-device opt-out and inheritance, Settings persistence/removal, provisional
+identity refusal, and the existing global multi-tab artwork tests. A first
+full `./...` run exposed a one-row compact Settings overflow; after removing
+that redundant note, `GOMAXPROCS=1 GOMEMLIMIT=768MiB bash /tmp/check test ./... -count=1`
+passed across all packages. This slice has synthetic file and device fixtures;
+real terminal image protocol rendering and physical Roku behavior remain
+NOT TESTED.

@@ -109,6 +109,11 @@ type State struct {
 	// Appearance holds layout/terminal preferences.
 	Appearance Appearance `json:"appearance,omitempty"`
 
+	// DeviceAppearance contains optional visual overrides keyed only by stable
+	// physical-device ID. Empty values inherit Appearance; URLs, hosts and
+	// credential material are not valid keys or values here.
+	DeviceAppearance map[string]DeviceAppearance `json:"device_appearance,omitempty"`
+
 	// RemoteLayouts holds per-protocol or per-device label overrides for
 	// built-in remote button IDs. It never adds commands or bypasses caps.
 	RemoteLayouts map[string]map[string]string `json:"remote_layouts,omitempty"`
@@ -225,6 +230,13 @@ type Appearance struct {
 	Theme string `json:"theme,omitempty"`
 }
 
+// DeviceAppearance selectively overrides global image and video-artwork
+// preferences for one stable physical device. Empty means inherit globally.
+type DeviceAppearance struct {
+	ImageBackend string `json:"image_backend,omitempty"`
+	VideoArtwork string `json:"video_artwork,omitempty"`
+}
+
 // NormalizeImageBackend keeps unknown or malformed preferences on the safe,
 // non-probing automatic path while preserving the existing config schema.
 func NormalizeImageBackend(backend string) string {
@@ -334,6 +346,7 @@ func Migrate(st State) State {
 	st.Appearance.ImageBackend = NormalizeImageBackend(st.Appearance.ImageBackend)
 	st.Appearance.VideoArtwork = NormalizeVideoArtwork(st.Appearance.VideoArtwork)
 	st.Appearance.RemoteLayout = NormalizeRemoteLayout(st.Appearance.RemoteLayout)
+	st.DeviceAppearance = SanitizeDeviceAppearance(st.DeviceAppearance)
 	st.Alignment = NormalizeAlignment(st.Alignment)
 	if len(st.PerScreenAlignment) > 0 {
 		clean := make(map[string]Alignment, len(st.PerScreenAlignment))
@@ -359,6 +372,32 @@ func Migrate(st State) State {
 	// (recall matches only on rediscovery); the in-memory model drops
 	// the pin only when the user explicitly picks another device.
 	return st
+}
+
+// SanitizeDeviceAppearance drops empty/endpoint-like keys and normalizes
+// preference values so persisted per-device choices stay deterministic.
+func SanitizeDeviceAppearance(in map[string]DeviceAppearance) map[string]DeviceAppearance {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]DeviceAppearance, len(in))
+	for id, appearance := range in {
+		id = strings.TrimSpace(id)
+		if id == "" || strings.ContainsAny(id, "\r\n\t") || strings.Contains(id, "://") || strings.ContainsAny(id, "/\\") {
+			continue
+		}
+		if appearance.ImageBackend != "" {
+			appearance.ImageBackend = NormalizeImageBackend(appearance.ImageBackend)
+		}
+		if appearance.VideoArtwork != "" {
+			appearance.VideoArtwork = NormalizeVideoArtwork(appearance.VideoArtwork)
+		}
+		if appearance.ImageBackend == "" && appearance.VideoArtwork == "" {
+			continue
+		}
+		out[id] = appearance
+	}
+	return out
 }
 
 // SanitizeDevices normalizes a registered-device list: entries with an

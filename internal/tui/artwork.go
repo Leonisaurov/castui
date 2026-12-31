@@ -27,7 +27,7 @@ func (m *Model) artworkCmd(tb *tab, mediaPath string, gen uint64) tea.Cmd {
 		tb.artworkCancel()
 	}
 	tb.artworkCancel = cancel
-	autoVideoFrame := config.NormalizeVideoArtwork(m.cfgAppearance.VideoArtwork) == "auto" && classifyPath(mediaPath) == kindVideo
+	autoVideoFrame := m.videoArtworkPreference(tb) == "auto" && classifyPath(mediaPath) == kindVideo
 	return func() tea.Msg {
 		defer cancel()
 		select {
@@ -77,9 +77,9 @@ func (m *Model) clearArtwork(tb *tab) {
 	tb.artworkGenerated = false
 }
 
-// reloadActiveVideoArtwork applies the global auto/off preference to every
-// currently loaded local video. It invalidates in-flight results before
-// restarting lookup; explicit sidecar or embedded art remains authoritative.
+// reloadActiveVideoArtwork applies global or stable-device auto/off
+// preferences to currently loaded local videos. It invalidates in-flight
+// results before restarting lookup; explicit covers remain authoritative.
 func (m *Model) reloadActiveVideoArtwork() tea.Cmd {
 	var cmds []tea.Cmd
 	for _, tb := range m.tabs {
@@ -87,7 +87,7 @@ func (m *Model) reloadActiveVideoArtwork() tea.Cmd {
 			continue
 		}
 		if tb.artworkCancel == nil && len(tb.artwork) > 0 &&
-			(m.currentVideoArtwork() == "auto" || !tb.artworkGenerated) {
+			(m.videoArtworkPreference(tb) == "auto" || !tb.artworkGenerated) {
 			continue
 		}
 		m.clearArtwork(tb)
@@ -108,7 +108,7 @@ func (m *Model) artworkTile(tb *tab, kind mediaKind, widthCells, heightCells int
 	if m.quitting {
 		return m.artworkDisplay.Hide() + m.coverTile(kind)
 	}
-	backend := termimage.Resolve(m.cfgAppearance.ImageBackend, m.graphicsCaps)
+	backend := termimage.Resolve(m.imageBackendPreference(tb), m.graphicsCaps)
 	var data []byte
 	if tb != nil && tb.mediaURL != "" {
 		data = tb.artwork
@@ -119,6 +119,30 @@ func (m *Model) artworkTile(tb *tab, kind mediaKind, widthCells, heightCells int
 		return output
 	}
 	return output + m.coverTile(kind)
+}
+
+func (m *Model) videoArtworkPreference(tb *tab) string {
+	if tb != nil {
+		physical := tb.dev.Physical()
+		if !physical.Provisional() {
+			if value := m.cfgDeviceAppearance[physical.ID].VideoArtwork; value != "" {
+				return config.NormalizeVideoArtwork(value)
+			}
+		}
+	}
+	return m.currentVideoArtwork()
+}
+
+func (m *Model) imageBackendPreference(tb *tab) string {
+	if tb != nil {
+		physical := tb.dev.Physical()
+		if !physical.Provisional() {
+			if value := m.cfgDeviceAppearance[physical.ID].ImageBackend; value != "" {
+				return config.NormalizeImageBackend(value)
+			}
+		}
+	}
+	return m.currentImageBackend()
 }
 
 // GraphicsCleanup is called after Bubble Tea has restored the terminal. It

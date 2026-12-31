@@ -552,3 +552,17 @@ PTY interaction remains NOT TESTED because the automation bridge could not
 focus the terminal input. Next planned increment: add explicit stable-device
 artwork/backend overrides that inherit current global settings by default,
 without recreating sessions or changing playback/queue.
+
+## Phase XLV — explicit stable-device artwork overrides
+
+Global artwork/backend settings remain the defaults. Settings can now override
+video-frame extraction and image backend for the current stable physical
+identity, with `global` returning a field to inheritance. Endpoint-derived
+identity does not enable overrides. Existing config migration stays additive;
+media/playback/queue state is untouched. The expanded Appearance group stays
+within the 40x18 responsive frame. Config and full `./...` fixture tests pass.
+
+Next: verify visible per-device artwork/backend behavior in compact and wide
+real PTY sessions with actual synthetic video frames; then continue F2
+capability-aware mouse/focus design. Physical Roku, LAN, and physical terminal
+image protocol testing remain NOT TESTED.

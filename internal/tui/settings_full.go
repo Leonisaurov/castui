@@ -10,7 +10,6 @@ import (
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/devicesvc"
-	"github.com/leonisauro/castui/internal/termimage"
 )
 
 // Full settings screen (key "C"). It edits the real v2 configuration fields
@@ -133,6 +132,77 @@ func (m *Model) currentRemoteLayout() string {
 	return config.NormalizeRemoteLayout(m.cfgAppearance.RemoteLayout)
 }
 
+func (m *Model) activeVisualDeviceID() string {
+	if tb := m.tab(); tb != nil {
+		physical := tb.dev.Physical()
+		if physical.Provisional() {
+			return ""
+		}
+		return physical.ID
+	}
+	return ""
+}
+
+func (m *Model) activeDeviceAppearance() config.DeviceAppearance {
+	id := m.activeVisualDeviceID()
+	if id == "" {
+		return config.DeviceAppearance{}
+	}
+	return m.cfgDeviceAppearance[id]
+}
+
+func (m *Model) currentDeviceVideoArtwork() string {
+	if value := m.activeDeviceAppearance().VideoArtwork; value != "" {
+		return config.NormalizeVideoArtwork(value)
+	}
+	return "global"
+}
+
+func (m *Model) currentDeviceImageBackend() string {
+	if value := m.activeDeviceAppearance().ImageBackend; value != "" {
+		return config.NormalizeImageBackend(value)
+	}
+	return "global"
+}
+
+func cycleSetting(cur string, values []string, delta int) string {
+	idx := 0
+	for i, value := range values {
+		if value == cur {
+			idx = i
+			break
+		}
+	}
+	idx = ((idx+delta)%len(values) + len(values)) % len(values)
+	return values[idx]
+}
+
+func (m *Model) setActiveDeviceAppearance(field, value string) bool {
+	id := m.activeVisualDeviceID()
+	if id == "" {
+		m.fullSettingsMsg = "sin identidad estable: se usa el ajuste global"
+		return false
+	}
+	if m.cfgDeviceAppearance == nil {
+		m.cfgDeviceAppearance = make(map[string]config.DeviceAppearance)
+	}
+	appearance := m.cfgDeviceAppearance[id]
+	switch field {
+	case "image_backend":
+		appearance.ImageBackend = value
+	case "video_artwork":
+		appearance.VideoArtwork = value
+	default:
+		return false
+	}
+	if appearance.ImageBackend == "" && appearance.VideoArtwork == "" {
+		delete(m.cfgDeviceAppearance, id)
+	} else {
+		m.cfgDeviceAppearance[id] = appearance
+	}
+	return true
+}
+
 func cycleImageBackend(cur string, delta int) string {
 	idx := 0
 	for i, v := range imageBackends {
@@ -194,7 +264,7 @@ func (m *Model) closeFullSettings() {
 func (m *Model) fullSettingsRowCount() int {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
-		return 3
+		return 5
 	case fullTabKeybindings:
 		return len(keybindingActions)
 	case fullTabDevices:
@@ -241,10 +311,29 @@ func (m *Model) fullSettingsAdjust(delta int) tea.Cmd {
 			m.cfgAppearance.VideoArtwork = next
 			m.fullSettingsMsg = "fotograma de vídeo automático: " + next
 			cmd = m.reloadActiveVideoArtwork()
-		} else {
+		} else if m.fullSettingsIdx == 2 {
 			next := cycleRemoteLayout(m.currentRemoteLayout(), delta)
 			m.cfgAppearance.RemoteLayout = next
 			m.fullSettingsMsg = "diseño remoto: " + next
+		} else if m.fullSettingsIdx == 3 {
+			next := cycleSetting(m.currentDeviceVideoArtwork(), []string{"global", "auto", "off"}, delta)
+			value := next
+			if next == "global" {
+				value = ""
+			}
+			if m.setActiveDeviceAppearance("video_artwork", value) {
+				m.fullSettingsMsg = "fotograma de este dispositivo: " + next
+				cmd = m.reloadActiveVideoArtwork()
+			}
+		} else {
+			next := cycleSetting(m.currentDeviceImageBackend(), []string{"global", "auto", "none", "unicode", "sixel", "kitty"}, delta)
+			value := next
+			if next == "global" {
+				value = ""
+			}
+			if m.setActiveDeviceAppearance("image_backend", value) {
+				m.fullSettingsMsg = "backend de este dispositivo: " + next
+			}
 		}
 		m.saveConfig()
 		if m.fullSettingsErr != "" {
@@ -471,8 +560,12 @@ func (m *Model) fullSettingsRows(inner int) []string {
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 0, "backend de imágenes", m.currentImageBackend(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 1, "fotograma de vídeo", m.currentVideoArtwork(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 2, "diseño remoto", m.currentRemoteLayout(), inner))
-		active := termimage.Resolve(m.currentImageBackend(), m.graphicsCaps)
-		rows = append(rows, mutedStyle.Render(m.truncate(fmt.Sprintf("modo %s (%s) · fotograma local sin red", active, m.graphicsCaps.Source), inner)))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 3, "fotograma del dispositivo", m.currentDeviceVideoArtwork(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 4, "backend del dispositivo", m.currentDeviceImageBackend(), inner))
+		// Keep the five preference rows as the complete compact content. The
+		// old renderer hint consumed the last line at 40x18 and pushed Settings
+		// outside the viewport; global inheritance is already explicit in both
+		// per-device row values.
 	case fullTabKeybindings:
 		for i, action := range keybindingActions {
 			val := m.effectiveKey(action)

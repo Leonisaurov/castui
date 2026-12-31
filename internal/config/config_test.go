@@ -192,6 +192,27 @@ func TestRemoteLayoutDefaultsPhysicalAndNormalizes(t *testing.T) {
 	}
 }
 
+func TestDeviceAppearanceOverridesAreOptionalAndSanitized(t *testing.T) {
+	state := Migrate(State{DeviceAppearance: map[string]DeviceAppearance{
+		"fixture-a": {ImageBackend: "kitty", VideoArtwork: "off"},
+		"":          {ImageBackend: "none"},
+		"http://x":  {ImageBackend: "none"},
+		"fixture-b": {ImageBackend: "bad"},
+	}})
+	if len(state.DeviceAppearance) != 2 {
+		t.Fatalf("unexpected per-device preferences: %#v", state.DeviceAppearance)
+	}
+	if got := state.DeviceAppearance["fixture-a"]; got.ImageBackend != "kitty" || got.VideoArtwork != "off" {
+		t.Fatalf("valid override changed during migration: %#v", got)
+	}
+	if got := state.DeviceAppearance["fixture-b"]; got.ImageBackend != "auto" {
+		t.Fatalf("invalid override was not normalized safely: %#v", got)
+	}
+	if legacy := Migrate(State{}); len(legacy.DeviceAppearance) != 0 || legacy.Appearance.VideoArtwork != "auto" {
+		t.Fatalf("legacy settings did not retain global defaults: %#v", legacy)
+	}
+}
+
 func TestSaveIsAtomic(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if err := Save(State{LastDevice: "first"}); err != nil {
