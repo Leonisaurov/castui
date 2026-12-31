@@ -467,8 +467,13 @@ Local qualification: `bash /tmp/check test ./... -count=1`,
 The independent artwork audit archive was SHA-256 checked as
 `255d9fbab4161bbd663efba2716540e960ce40709bc7f49be96c6ba65d21ee8d`; its
 replacement/privacy test passed, and its 0.4-second thumbnail test changed
-from no frame to 1411 PNG bytes. Exact commit and hosted workflow evidence are
-recorded after push in `docs/PROGRESS.md`.
+from no frame to 1411 PNG bytes. Corrected source SHA
+`24c2928b9e74c712c7d1ba0e9777ad834971e612` passed CI 6/6
+([53039730023](https://github.com/Leonisaurov/castui/actions/runs/53039730023)),
+Termux Runtime 4/4
+([53039730015](https://github.com/Leonisaurov/castui/actions/runs/53039730015)),
+and distribution 5/5
+([53039730067](https://github.com/Leonisaurov/castui/actions/runs/53039730067)).
 
 Next: review this checkpoint, then continue visual F2 remote refinement and
 artwork/backend options. Long-seek behavior remains approximate by receiver

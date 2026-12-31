@@ -1706,5 +1706,13 @@ found that four artwork tests assumed optional `ffmpeg` existed on the hosted
 Linux runner. Production ffmpeg remains optional. Settings invalidation and
 explicit-sidecar tests now use synthetic message/path fixtures and do not need
 ffmpeg; tests whose assertions require real encoded video call `t.Skip` when
-ffmpeg is absent. Local real-ffmpeg qualification still passes. The follow-up
-exact-SHA hosted runs are tracked after this correction is pushed.
+ffmpeg is absent. Local real-ffmpeg qualification still passes. Corrected
+source SHA `24c2928b9e74c712c7d1ba0e9777ad834971e612` passed the complete
+hosted qualification: CI 6/6
+([53039730023](https://github.com/Leonisaurov/castui/actions/runs/53039730023)),
+Termux Runtime 4/4
+([53039730015](https://github.com/Leonisaurov/castui/actions/runs/53039730015)),
+and distribution 5/5
+([53039730067](https://github.com/Leonisaurov/castui/actions/runs/53039730067)).
+This exact source SHA is the qualified checkpoint; `b450e9c` is superseded
+because of the optional-ffmpeg test assumption above.

@@ -551,4 +551,5 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Target vs actual progress | PASS | TUI reports target/pending, estimate, receiver-observed value and observation age separately. |
 | Real PTY F1 playback | PASS | Bubble Tea program with synthetic media and ECP fixture at 100x40 and 40x18; both reported one Fwd and one Play and real generated artwork. |
 | Physical Roku and terminal graphics | NOT TESTED | No physical receiver, LAN, owner terminal, Kitty/SIXEL, or physical input was used. |
-| Local Go validation | PASS | Full `go test ./...`, `go vet ./...` and `go build ./cmd/castui` under TCR; exact hosted CI qualification follows after push. |
+| Local Go validation | PASS | Full `go test ./...`, `go vet ./...` and `go build ./cmd/castui` under TCR. |
+| Exact-SHA hosted qualification | PASS | SHA `24c2928b9e74c712c7d1ba0e9777ad834971e612`: CI 6/6 (`53039730023`), Termux Runtime 4/4 (`53039730015`), distribution 5/5 (`53039730067`). |
