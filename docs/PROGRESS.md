@@ -1799,3 +1799,18 @@ Termux Runtime 4/4 ([53046792814](https://github.com/Leonisaurov/castui/actions/
 and distribution 5/5 ([53046792874](https://github.com/Leonisaurov/castui/actions/runs/53046792874)).
 The three push-triggered run records were read after completion; each job
 conclusion was `success` and each run head SHA matched the source SHA.
+
+## Phase XLIV — F2 accepts primary clicks only
+
+The independent audit bundle `castui-a13b-mouse-button-independent.zip` was
+verified at SHA-256
+`bfd995dafb91a1d5cbf12dffb8dac4bafef505375388ab8252869d78a4983c3e`.
+Before the change, right and middle clicks on Home each dispatched `[home]` at
+40x18 and 100x40. F2 remote buttons and its seek surface now accept only a
+left-button press; release, wheel, right and middle events are ignored. Opening
+a different remote target and resizing also invalidate the prior hit geometry
+before a new frame is rendered.
+
+`bash /tmp/check test ./internal/tui -run '^(TestIndependentF2OnlyPrimaryMouseActivates|TestRemoteMouseRejectsOldLayoutAfterResizeAndDeviceSwitch|TestRemoteVisibleClickAndKeyboardActivationMatchAtBothSizes|TestMainSeek.*|Test.*Seek.*Mouse.*)$' -count=1 -v` passed. At both sizes the independent test observed no command for right/middle/release/wheel and exactly `[home]` for left. The resize/device-switch fixture verifies old coordinates dispatch nowhere and fresh Beta geometry sends only `[up]` to Beta. `bash /tmp/check test ./internal/tui -count=1` passed in 44.132s.
+
+The wide 100x40 real desktop PTY flow passed with `[left down home]`. A fresh compact relaunch was blocked by the desktop automation bridge's inability to focus the terminal text field after duplicate terminal windows; no fresh 40x18 PTY result is claimed for this increment. Compact and wide model tests passed. No physical remote, LAN or receiver was used; these are synthetic sessions.

@@ -411,6 +411,10 @@ func (m *Model) openRemoteForDeviceProto(deviceID, protocol string) (tea.Model, 
 }
 
 func (m *Model) openRemoteForDeviceWithProto(deviceID, protocol string) (tea.Model, tea.Cmd) {
+	// Geometry belongs to the device whose controls were last rendered. A
+	// click queued by that old frame must not be reinterpreted for a newly
+	// selected device before its first render.
+	m.remoteLayout.Store(nil)
 	m.cancelRemoteWork()
 	m.resetPairing()
 	m.remoteTargetOpen = false
@@ -1120,7 +1124,7 @@ func (m *Model) handleRemoteMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
 	if m.remoteTargetOpen {
 		return m, nil
 	}
-	if !(msg.Action == tuiMousePress) {
+	if msg.Action != tuiMousePress || msg.Button != tuiMouseLeft {
 		return m, nil
 	}
 	tb := m.tab()

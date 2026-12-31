@@ -542,3 +542,13 @@ observed directly and no durable screenshot artifact is claimed.
 Next: review per-tab artwork/backend preferences against the already-fixed
 global Auto/off behavior. Physical Roku and physical terminal behavior remain
 NOT TESTED.
+
+## Phase XLIV — F2 primary mouse semantics
+
+Right/middle clicks no longer activate remote controls, and release/wheel remain
+non-activating. Resize and target changes clear stale hit geometry. Focal and
+full TUI package tests pass; 100x40 PTY is confirmed, while fresh 40x18 desktop
+PTY interaction remains NOT TESTED because the automation bridge could not
+focus the terminal input. Next planned increment: add explicit stable-device
+artwork/backend overrides that inherit current global settings by default,
+without recreating sessions or changing playback/queue.
