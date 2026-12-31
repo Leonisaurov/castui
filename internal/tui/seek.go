@@ -331,9 +331,9 @@ func (m *Model) progressLabel(tb *tab) string {
 	}
 	if tb.state.SeekRecoveryUncertain {
 		if tb.state.PositionUnknown {
-			return "Posición desconocida · recuperación incierta · " + age
+			return "Posición desconocida · recuperación incierta · r consultar TV · " + age
 		}
-		return "TV " + formatDuration(tb.state.Position) + " · recuperación incierta · " + age
+		return "TV " + formatDuration(tb.state.Position) + " · recuperación incierta · r consultar TV · " + age
 	}
 	if tb.state.PositionUnknown {
 		return "Posición desconocida · " + age

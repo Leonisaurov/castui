@@ -625,6 +625,8 @@ owned status is read.
 
 The TUI retains a known receiver position/state while exposing a separate
 recovery-uncertainty marker. A genuinely unknown sample stays labeled unknown.
+Both uncertain states offer `r consultar TV`, which requests fresh status only
+and sends no playback command.
 Independent loopback tests preserve both archived forward/reverse counterexamples,
 acknowledged overshoot, budget exhaustion, definite refusal and valid partial
 recovery. See Phase XLVIII in `docs/PROGRESS.md` for exact reproducer identity

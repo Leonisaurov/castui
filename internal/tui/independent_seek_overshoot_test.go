@@ -116,12 +116,12 @@ func TestProgressLabelDistinguishesKnownSeekRecoveryUncertainty(t *testing.T) {
 		UpdatedAt: time.Now(), SeekRecoveryUncertain: true}
 	tb.observed = tb.state
 	label := m.progressLabel(tb)
-	if !strings.Contains(label, "TV "+formatDuration(90*time.Second)) || !strings.Contains(label, "recuperación incierta") || strings.Contains(label, "Posición desconocida") {
+	if !strings.Contains(label, "TV "+formatDuration(90*time.Second)) || !strings.Contains(label, "recuperación incierta") || !strings.Contains(label, "r consultar TV") || strings.Contains(label, "Posición desconocida") {
 		t.Fatalf("known receiver sample was hidden or mislabeled: %q", label)
 	}
 	tb.state.PositionUnknown = true
 	label = m.progressLabel(tb)
-	if !strings.Contains(label, "Posición desconocida") || !strings.Contains(label, "recuperación incierta") {
+	if !strings.Contains(label, "Posición desconocida") || !strings.Contains(label, "recuperación incierta") || !strings.Contains(label, "r consultar TV") {
 		t.Fatalf("unknown sample and recovery uncertainty were conflated: %q", label)
 	}
 }

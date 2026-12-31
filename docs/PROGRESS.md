@@ -1959,7 +1959,8 @@ fresh status before any mode recovery.
 Fresh but implausible receiver position/state remains visible and is tagged
 `SeekRecoveryUncertain`; it is distinct from a genuinely unknown position.
 F1 progress text shows the TV sample plus `recuperación incierta`, or the
-unknown sample plus the same recovery marker. No ECP ownership identity is
+unknown sample plus the same recovery marker, and offers `r consultar TV` as a
+read-only status refresh. No ECP ownership identity is
 inferred from the position. Same-plugin/same-duration replacement remains
 unidentifiable. The added tests cover both archived overshoots, a normally
 acknowledged overshoot, budget exhaustion, 403 refusal, no-progress pause,
