@@ -606,6 +606,9 @@ the confirmed 10s with one Fwd/no Play, refreshed with `r`, then quit. The
 single Home belongs to explicit quit cleanup. PTY result and exact commands
 are in `docs/PROGRESS.md`; no physical receiver was involved.
 
+Local full-suite/race/vet/build and hosted qualification passed on code SHA
+`bc175f48a96d2b9551ace2d8e98b53e7110cf7bb`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53054967927), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53054967971), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53054967924). See `docs/PROGRESS.md` Phase XLVII for local commands and observed PTY sequence.
+
 Next evidence gate is an owner-supplied Roku/Media Assistant version and
 physical test only if an approved receiver is available. Same-plugin,
 same-duration external replacement remains unidentifiable in ECP and must

@@ -604,6 +604,8 @@ and physical Roku behavior remains NOT TESTED.
 | F1 failure and explicit status action | PASS | `Roku: búsqueda incierta; pulsa r`; `r` sends a status query only, never a playback command. Unit and loopback tests pass. |
 | Real controlling PTY | PASS | 80x24 production F1: Right produced Fwd=1, no movement kept confirmed 10s/PAUSED, no Play; `r` refreshed state. Home=1 only on user `q` shutdown. Synthetic ECP and video fixture; no PNG export. |
 | Physical Roku, LAN and hardware terminal | NOT TESTED | No receiver or network was contacted; same-app/same-duration external media remains unidentifiable with ECP. |
+| Local qualification | PASS | Full suite, race (`internal/roku`, `internal/tui`), vet and build passed; exact commands are in `docs/PROGRESS.md`. |
+| Hosted exact-SHA workflows | PASS | Code SHA `bc175f48a96d2b9551ace2d8e98b53e7110cf7bb`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53054967927), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53054967971), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53054967924). |
 
 Next evidence gate: owner-supplied physical receiver/app-version validation if
 available; do not infer ECP timing or same-item identity from fixtures.

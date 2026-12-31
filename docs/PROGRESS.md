@@ -1494,8 +1494,7 @@ claimed.
 -count=1 -v` passed. The PTY flow used
 `CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_SEEK_RECOVERY=1 CASTUI_PTY_EXPECT_SIZE=80x24
 ./castui_tui.test -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.v` with
-actual Right, `r`, and `q` input. Full local suite, race, vet/build and
-exact-SHA hosted workflow results are recorded below after qualification.
+actual Right, `r`, and `q` input. Local qualification passed on code checkpoint `bc175f48a96d2b9551ace2d8e98b53e7110cf7bb`: `GOMAXPROCS=1 GOMEMLIMIT=768MiB bash /tmp/check test ./... -count=1`, `... test -race ./internal/roku ./internal/tui -count=1`, `... vet ./...`, and `... build ./cmd/castui` (all exit 0). Hosted workflows on that exact code SHA passed: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53054967927), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53054967971), and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53054967924). The source SHA reported by all three runs was `bc175f48a96d2b9551ace2d8e98b53e7110cf7bb`.
 
 ECP cannot prove item identity when an external replacement uses the same
 Media Assistant plugin and duration. No recovery path can resolve that
