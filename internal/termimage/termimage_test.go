@@ -413,6 +413,25 @@ func TestLoadForMediaPrefersSidecarToEmbeddedMP4Artwork(t *testing.T) {
 	}
 }
 
+func TestFindArtworkPrefersMediaSpecificSidecarOverGenericCover(t *testing.T) {
+	dir := t.TempDir()
+	mediaPath := filepath.Join(dir, "selected.mp4")
+	if err := os.WriteFile(mediaPath, []byte("synthetic video"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	generic := filepath.Join(dir, "cover.png")
+	specific := filepath.Join(dir, "selected.jpg")
+	if err := os.WriteFile(generic, pngFixture(t, 3, 2), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(specific, pngFixture(t, 2, 3), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if got := FindArtwork(mediaPath); got != specific {
+		t.Fatalf("FindArtwork() = %q, want specific sidecar %q before generic %q", got, specific, generic)
+	}
+}
+
 func TestLoadForMediaRejectsTruncatedEmbeddedArtworkContainers(t *testing.T) {
 	cases := []struct {
 		name string

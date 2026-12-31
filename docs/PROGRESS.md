@@ -1483,3 +1483,55 @@ PASS, and Termux Runtime [52957531209](https://github.com/Leonisaurov/castui/act
 PASS (four architecture jobs). All three records report that exact code SHA.
 Termux emitted the existing Node 20 deprecation annotation; all architecture
 jobs completed successfully.
+
+## Phase XXXVIII — F1 artwork and playback PTY checkpoint (local)
+
+F1 now falls back to a real local ffmpeg frame for video that has no
+media-specific sidecar or embedded artwork. A media-specific sidecar has
+precedence over generic cover/folder images. The new Appearance setting
+`fotograma de vídeo` is `auto` by default, including migrated configs, and can
+be disabled (`off`). The existing ffmpeg helper is bounded and local-only;
+missing/unsupported extraction keeps the ordinary fallback tile. Playback
+replacement/stop cancels thumbnail work, and result identity still checks tab,
+generation and path.
+
+A new opt-in test runs the production Bubble Tea F1 against a loopback-only
+Roku ECP fixture and generated synthetic MP4 through a real PTY. The terminal
+was set to the exact requested dimensions, the synthetic thumbnail was visibly
+rendered, Right produced a 10s seek confirmed by the fixture status, and the
+released gesture remained finite. Observed output:
+
+```text
+real F1 PTY 100x40 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic ffmpeg frame
+--- PASS: TestPTYF1SyntheticRokuPlayback (16.30s)
+PASS
+
+real F1 PTY 40x18 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic ffmpeg frame
+--- PASS: TestPTYF1SyntheticRokuPlayback (13.15s)
+PASS
+```
+
+Commands (run from `/workspace/castui` in the Cloud terminal after compiling
+the test binary through the local TCR guard):
+
+```text
+stty cols 100 rows 40
+CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_EXPECT_SIZE=100x40 TERM=xterm-256color ./.castui-pty-playback.test -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.v -test.timeout=120s
+stty cols 40 rows 18
+CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_EXPECT_SIZE=40x18 TERM=xterm-256color ./.castui-pty-playback.test -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.v -test.timeout=120s
+```
+
+The actual desktop terminal screenshots showed the red synthetic thumbnail and
+updated 00:20 progress at 100x40 and 40x18. The PTY gesture check exercised a
+Right press; drag was not counted as PTY-verified here. Existing deterministic
+fixtures cover preview/release, coalescing, fine/coarse behavior, cancellation,
+late status and receiver-confirmed progress. No physical Roku, LAN, owner
+media, Kitty/SIXEL output or real-world artwork was tested. The selected skill
+catalog had no TUI/Bubble Tea/mousebot skill. Guidance checked against the
+official Bubble Tea v2 migration guide and official Roku remote references.
+
+Next increment: F2 remote visual/interaction redesign informed by the owner's
+remote screenshot and official Roku remote conventions: visible D-pad/OK,
+Back/Home/Options, replay/transport and volume groups, capability-specific
+controls only, configurable layout/shortcuts, then actual keyboard and mouse
+PTY coverage at compact and wide sizes.

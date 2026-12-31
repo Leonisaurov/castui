@@ -164,6 +164,22 @@ func TestImageBackendPreferenceNormalization(t *testing.T) {
 	}
 }
 
+func TestVideoArtworkPreferenceDefaultsOnAndCanBeDisabled(t *testing.T) {
+	for input, want := range map[string]string{"": "auto", "auto": "auto", "off": "off", "invalid": "auto", "AUTO": "auto"} {
+		if got := NormalizeVideoArtwork(input); got != want {
+			t.Errorf("NormalizeVideoArtwork(%q) = %q, want %q", input, got, want)
+		}
+	}
+	legacy := Migrate(State{})
+	if legacy.Appearance.VideoArtwork != "auto" {
+		t.Fatalf("legacy config default = %q, want auto", legacy.Appearance.VideoArtwork)
+	}
+	disabled := Migrate(State{Appearance: Appearance{VideoArtwork: "off"}})
+	if disabled.Appearance.VideoArtwork != "off" {
+		t.Fatalf("explicit opt-out lost during migration: %+v", disabled.Appearance)
+	}
+}
+
 func TestSaveIsAtomic(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	if err := Save(State{LastDevice: "first"}); err != nil {

@@ -36,7 +36,9 @@ func FindArtwork(mediaPath string) string {
 	base := filepath.Base(mediaPath)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	candidates := make([]string, 0, len(artworkExtensions)*5)
-	for _, name := range []string{"cover", "folder", stem + ".cover", stem, base} {
+	// Prefer media-specific art before shared directory covers so a generic
+	// folder image does not mask a title-specific sidecar.
+	for _, name := range []string{stem + ".cover", stem, base, "cover", "folder"} {
 		for _, ext := range artworkExtensions {
 			candidates = append(candidates, filepath.Join(dir, name+ext))
 		}

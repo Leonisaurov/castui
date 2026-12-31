@@ -326,3 +326,48 @@ Next increment: bounded Roku long-distance seek batches, with receiver
 re-observation after each batch, deadline/no-progress cancellation and an
 explicit approximate 10-second Fwd/Rev contract. Do not promise absolute
 position or mark physical Roku tested.
+
+## Phase XXXVIII — F1 local video artwork and PTY playback proof
+
+The F1 playback artwork lookup keeps media-specific and embedded artwork
+precedence, with a media-specific sidecar checked before generic `cover` or
+`folder` art. If no art is found, videos can use the existing bounded local
+ffmpeg thumbnail generator. The `Settings > Appearance > fotograma de vídeo`
+preference defaults to `auto` for old and new configs and can be set to `off`.
+Missing ffmpeg or an unsupported video keeps the normal fallback tile. No
+network access or video-file writes are involved. Artwork work is canceled and
+generation/path checked when media changes or playback is cleared.
+
+F1 was exercised in real Linux PTYs at 100x40 and 40x18 with a local loopback
+ECP fixture and a synthetic red-frame MP4. The actual frame appeared, the
+receiver-confirmed position advanced 10 seconds after a Right key press, and
+both bounded fixture runs passed:
+
+```text
+CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_EXPECT_SIZE=100x40 ... -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.v
+real F1 PTY 100x40 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic ffmpeg frame
+--- PASS: TestPTYF1SyntheticRokuPlayback (16.30s)
+PASS
+
+CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_EXPECT_SIZE=40x18 ... -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.v
+real F1 PTY 40x18 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic ffmpeg frame
+--- PASS: TestPTYF1SyntheticRokuPlayback (13.15s)
+PASS
+```
+
+The view visibly showed the 10-second receiver update in both terminal sizes.
+The artifact is synthetic and the HTTP ECP fixture is loopback-only. PTY mouse
+drag, physical Roku, real media artwork, Kitty/SIXEL and physical terminal
+behavior are NOT TESTED in this slice; seek coalescing, preview/release and
+fine/coarse limitations remain covered by existing deterministic TUI fixtures.
+The selected skills catalog had no Bubble Tea/TUI design or mousebot skill.
+This slice follows the official [Bubble Tea v2 migration guide](https://github.com/charmbracelet/bubbletea/blob/main/UPGRADE_GUIDE_V2.md)
+and the official [Roku Voice Remote Pro support page](https://support.roku.com/article/learn-about-voice-remote-pro)
+and [Roku remote app guide](https://support.roku.com/article/roku-remote-on-your-phone).
+
+Next increment: improve the F2 remote view itself with a clearly separated
+D-pad/OK, navigation, replay/transport and volume groups, while rendering only
+the controls supported by the selected device. Add configurable layout and
+shortcut defaults/settings without branded service shortcuts, then capture
+and test actual keyboard and mouse navigation at compact and wide terminal
+sizes. Physical Roku remains NOT TESTED.

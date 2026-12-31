@@ -312,6 +312,7 @@ type tab struct {
 	artworkPath       string
 	artwork           []byte
 	artworkGen        uint64
+	artworkCancel     context.CancelFunc
 
 	q *queue.Queue
 
@@ -655,6 +656,7 @@ func New(parent context.Context, opts Options) *Model {
 	m.cfgKeybindings = st.Keybindings
 	m.cfgAppearance = st.Appearance
 	m.cfgAppearance.ImageBackend = config.NormalizeImageBackend(m.cfgAppearance.ImageBackend)
+	m.cfgAppearance.VideoArtwork = config.NormalizeVideoArtwork(m.cfgAppearance.VideoArtwork)
 	m.cfgRemoteLayouts = st.RemoteLayouts
 	m.cfgAdapterSettings = st.AdapterSettings
 	m.autoAdvance = st.AutoAdvance == nil || *st.AutoAdvance
@@ -1105,6 +1107,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tb := m.tabByID(msg.tabID)
 		if tb == nil || msg.gen != tb.artworkGen || msg.mediaPath != tb.filePath {
 			return m, nil
+		}
+		if tb.artworkCancel != nil {
+			tb.artworkCancel()
+			tb.artworkCancel = nil
 		}
 		if msg.err != nil {
 			return m, nil

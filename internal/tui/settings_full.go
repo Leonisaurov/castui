@@ -122,6 +122,10 @@ func (m *Model) currentImageBackend() string {
 	return config.NormalizeImageBackend(m.cfgAppearance.ImageBackend)
 }
 
+func (m *Model) currentVideoArtwork() string {
+	return config.NormalizeVideoArtwork(m.cfgAppearance.VideoArtwork)
+}
+
 func cycleImageBackend(cur string, delta int) string {
 	idx := 0
 	for i, v := range imageBackends {
@@ -132,6 +136,19 @@ func cycleImageBackend(cur string, delta int) string {
 	}
 	idx = ((idx+delta)%len(imageBackends) + len(imageBackends)) % len(imageBackends)
 	return imageBackends[idx]
+}
+
+func cycleVideoArtwork(cur string, delta int) string {
+	values := []string{"auto", "off"}
+	idx := 0
+	for i, value := range values {
+		if value == config.NormalizeVideoArtwork(cur) {
+			idx = i
+			break
+		}
+	}
+	idx = ((idx+delta)%len(values) + len(values)) % len(values)
+	return values[idx]
 }
 
 func (m *Model) openFullSettings() {
@@ -157,7 +174,7 @@ func (m *Model) closeFullSettings() {
 func (m *Model) fullSettingsRowCount() int {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
-		return 1
+		return 2
 	case fullTabKeybindings:
 		return len(keybindingActions)
 	case fullTabDevices:
@@ -194,9 +211,15 @@ func (m *Model) switchFullSettingsTab(delta int) {
 func (m *Model) fullSettingsAdjust(delta int) {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
-		next := cycleImageBackend(m.currentImageBackend(), delta)
-		m.cfgAppearance.ImageBackend = next
-		m.fullSettingsMsg = "backend de imágenes: " + next
+		if m.fullSettingsIdx == 0 {
+			next := cycleImageBackend(m.currentImageBackend(), delta)
+			m.cfgAppearance.ImageBackend = next
+			m.fullSettingsMsg = "backend de imágenes: " + next
+		} else {
+			next := cycleVideoArtwork(m.currentVideoArtwork(), delta)
+			m.cfgAppearance.VideoArtwork = next
+			m.fullSettingsMsg = "fotograma de vídeo automático: " + next
+		}
 		m.saveConfig()
 		if m.fullSettingsErr != "" {
 			m.fullSettingsMsg = ""
@@ -420,10 +443,11 @@ func (m *Model) fullSettingsRows(inner int) []string {
 	var rows []string
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
-		rows = append(rows, m.fullSettingsRow(true, "backend de imágenes", m.currentImageBackend(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 0, "backend de imágenes", m.currentImageBackend(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 1, "fotograma de vídeo", m.currentVideoArtwork(), inner))
 		active := termimage.Resolve(m.currentImageBackend(), m.graphicsCaps)
 		rows = append(rows, mutedStyle.Render(m.truncate(fmt.Sprintf("modo efectivo: %s (%s)", active, m.graphicsCaps.Source), inner)))
-		rows = append(rows, mutedStyle.Render(m.truncate("carátula local o sidecar; sin consultas al terminal ni a la red", inner)))
+		rows = append(rows, mutedStyle.Render(m.truncate("portada específica o incrustada; fotograma local sin red", inner)))
 	case fullTabKeybindings:
 		for i, action := range keybindingActions {
 			val := m.effectiveKey(action)

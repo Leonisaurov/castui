@@ -106,6 +106,28 @@ func TestFullSettingsAppearancePersists(t *testing.T) {
 	}
 }
 
+func TestFullSettingsVideoArtworkTogglePersistsAndRestores(t *testing.T) {
+	m, _ := newTestModel(t)
+	update(t, m, key("C"))
+	if got := m.currentVideoArtwork(); got != "auto" {
+		t.Fatalf("legacy video artwork preference = %q, want auto", got)
+	}
+	update(t, m, key("down"))
+	update(t, m, key("right"))
+	if got := m.currentVideoArtwork(); got != "off" {
+		t.Fatalf("video artwork setting = %q, want off", got)
+	}
+	st, err := config.Load()
+	if err != nil || st.Appearance.VideoArtwork != "off" {
+		t.Fatalf("persisted setting = %+v, err=%v", st.Appearance, err)
+	}
+	restored := New(context.Background(), Options{State: &st})
+	defer restored.Shutdown()
+	if got := restored.currentVideoArtwork(); got != "off" {
+		t.Fatalf("restored video artwork preference = %q, want off", got)
+	}
+}
+
 func TestFullSettingsKeybindingCaptureConflictAndReset(t *testing.T) {
 	m, _ := newTestModel(t)
 	update(t, m, key("C"))

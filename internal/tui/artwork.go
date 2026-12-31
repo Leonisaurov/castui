@@ -1,8 +1,11 @@
 package tui
 
 import (
+	"context"
+
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/termimage"
 )
 
@@ -15,11 +18,24 @@ func (m *Model) artworkCmd(tb *tab, mediaPath string, gen uint64) tea.Cmd {
 	if ctx == nil {
 		ctx = m.ctx
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	if tb.artworkCancel != nil {
+		tb.artworkCancel()
+	}
+	tb.artworkCancel = cancel
+	autoVideoFrame := config.NormalizeVideoArtwork(m.cfgAppearance.VideoArtwork) == "auto" && classifyPath(mediaPath) == kindVideo
 	return func() tea.Msg {
+		defer cancel()
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
 		data, artworkPath, err := termimage.LoadForMedia(mediaPath)
+		if err == nil && len(data) == 0 && autoVideoFrame {
+			data, err = termimage.GenerateVideoThumbnail(ctx, mediaPath)
+			if err == nil && len(data) > 0 {
+				artworkPath = mediaPath
+			}
+		}
 		if ctx.Err() != nil {
 			return nil
 		}
@@ -37,6 +53,10 @@ func (m *Model) artworkCmd(tb *tab, mediaPath string, gen uint64) tea.Cmd {
 func (m *Model) clearArtwork(tb *tab) {
 	if tb == nil {
 		return
+	}
+	if tb.artworkCancel != nil {
+		tb.artworkCancel()
+		tb.artworkCancel = nil
 	}
 	tb.artworkGen++
 	tb.artworkPath = ""

@@ -2,10 +2,12 @@ package tui
 
 import (
 	"bytes"
+	"context"
 	"image"
 	"image/color"
 	"image/png"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -14,6 +16,78 @@ import (
 
 	"github.com/leonisauro/castui/internal/termimage"
 )
+
+func TestArtworkCommandExtractsVideoFrameAfterSidecarLookup(t *testing.T) {
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Skip("optional local ffmpeg is unavailable")
+	}
+	mediaPath := filepath.Join(t.TempDir(), "fixture.mp4")
+	cmd := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c=red:s=64x48:d=2", "-t", "2", "-pix_fmt", "yuv420p", mediaPath)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("create synthetic local video: %v: %s", err, output)
+	}
+
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.filePath = mediaPath
+	tb.artworkGen = 1
+	msg, ok := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
+	if !ok || msg.err != nil || msg.mediaPath != mediaPath || msg.artworkPath != mediaPath || len(msg.data) == 0 {
+		t.Fatalf("video artwork = (%t, %q, %d bytes, %v)", ok, msg.artworkPath, len(msg.data), msg.err)
+	}
+	if _, _, err := image.Decode(bytes.NewReader(msg.data)); err != nil {
+		t.Fatalf("ffmpeg frame is not a real supported image: %v", err)
+	}
+	if _, err := os.Stat(mediaPath); err != nil {
+		t.Fatalf("synthetic source video was modified or removed: %v", err)
+	}
+}
+
+func TestArtworkClearCancelsCurrentExtractionAndDropsStaleResult(t *testing.T) {
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	parent, cancelParent := context.WithCancel(context.Background())
+	defer cancelParent()
+	tb.subCtx = parent
+	tb.filePath = filepath.Join(t.TempDir(), "missing.mp4")
+	tb.artworkGen = 1
+	oldGen := tb.artworkGen
+	cmd := m.artworkCmd(tb, tb.filePath, oldGen)
+	if tb.artworkCancel == nil {
+		t.Fatal("artwork command did not retain a cancellation function")
+	}
+	m.clearArtwork(tb)
+	if err := tb.subCtx.Err(); err != nil {
+		t.Fatal("clearing artwork cancelled the entire tab context")
+	}
+	if tb.artworkCancel != nil || tb.artworkGen == oldGen {
+		t.Fatal("clear did not cancel and invalidate the active artwork generation")
+	}
+	if got := cmd(); got != nil {
+		t.Fatalf("cancelled pre-dispatch artwork command returned stale result: %T", got)
+	}
+}
+
+func TestVideoArtworkOffSkipsFFmpegAndKeepsTileFallback(t *testing.T) {
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	mediaPath := filepath.Join(t.TempDir(), "fixture.mp4")
+	if err := os.WriteFile(mediaPath, []byte("synthetic video container"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tb.filePath = mediaPath
+	tb.artworkGen = 1
+	m.cfgAppearance.VideoArtwork = "off"
+	msg, ok := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
+	if !ok || msg.err != nil || len(msg.data) != 0 {
+		t.Fatalf("disabled thumbnail result = (%t, %d bytes, %v)", ok, len(msg.data), msg.err)
+	}
+	tb.mediaURL = "http://fixture.invalid/owned.mp4"
+	if got := m.artworkTile(tb, kindVideo, 8, 4); got == "" || strings.Contains(got, "\x1b_G") || strings.Contains(got, "\x1bPq") {
+		t.Fatalf("missing video art did not fall back to the text tile: %q", got)
+	}
+}
 
 func TestArtworkLoadDropsStaleTabResults(t *testing.T) {
 	m, _ := newTestModel(t)

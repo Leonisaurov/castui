@@ -1,0 +1,122 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/leonisauro/castui/internal/cast"
+	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/roku"
+	"github.com/leonisauro/castui/internal/termimage"
+)
+
+// TestPTYF1SyntheticRokuPlayback is an opt-in real-terminal interaction test.
+// It runs the production F1 Bubble Tea view and ECP session over loopback only;
+// use it from an isolated PTY, then press Right/Shift+Right, seek-bar drag,
+// wait briefly, and q. The media file and decoded frame are synthetic.
+func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
+	if os.Getenv("CASTUI_PTY_PLAYBACK") != "1" {
+		t.Skip("requires an explicitly allocated PTY and synthetic input")
+	}
+	ffmpeg, err := exec.LookPath("ffmpeg")
+	if err != nil {
+		t.Fatal("real F1 artwork proof requires ffmpeg for its synthetic local video")
+	}
+	mediaPath := filepath.Join(t.TempDir(), "synthetic-frame.mp4")
+	create := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c=red:s=96x54:d=3", "-t", "3", "-pix_fmt", "yuv420p", mediaPath)
+	if output, err := create.CombinedOutput(); err != nil {
+		t.Fatalf("create synthetic local video: %v: %s", err, output)
+	}
+
+	receiver := &seekECPFixture{state: "play", position: 10 * time.Second, duration: 100 * time.Second}
+	server := httptest.NewServer(receiver)
+	t.Cleanup(server.Close)
+	client := roku.NewClient("127.0.0.1", roku.ECPPort)
+	client.BaseURL = server.URL
+	session, err := roku.NewSessionClient(context.Background(), client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.Close() })
+	const loadGeneration = 56
+	if err := session.Load(context.Background(), cast.Media{URL: "http://fixture.invalid/synthetic.mp4", MIME: "video/mp4", Title: "PTy Synthetic", LoadGeneration: loadGeneration}); err != nil {
+		t.Fatal(err)
+	}
+	session.SetDuration(100 * time.Second)
+	var observed cast.State
+	deadline := time.After(2 * time.Second)
+	for observed.PlayerState != "PLAYING" || observed.LoadGeneration != loadGeneration {
+		select {
+		case ev := <-session.Events():
+			if ev.Type == cast.EventStatus && ev.State.PlayerState == "PLAYING" && ev.State.LoadGeneration == loadGeneration {
+				observed = ev.State
+			}
+		case <-deadline:
+			t.Fatalf("loopback Roku did not confirm F1 fixture playback: %+v", observed)
+		}
+	}
+
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.dev.Kind = device.KindRoku
+	tb.session = session
+	tb.events = session.Events()
+	tb.mediaURL = "http://fixture.invalid/synthetic.mp4"
+	tb.filePath = mediaPath
+	tb.mediaTitle = "Synthetic red frame"
+	tb.loadGeneration = loadGeneration
+	tb.connected = true
+	tb.acceptSample(observed)
+	m.bindSessionCapabilities(tb)
+	m.cfgAppearance = config.Appearance{ImageBackend: "unicode", VideoArtwork: "auto"}
+	m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic PTY fixture"}
+	tb.artworkGen = 1
+	artMsg, ok := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
+	if !ok || artMsg.err != nil || len(artMsg.data) == 0 || artMsg.artworkPath != mediaPath {
+		t.Fatalf("could not prepare actual synthetic video artwork for F1: valid=%v path=%q bytes=%d err=%v", ok, artMsg.artworkPath, len(artMsg.data), artMsg.err)
+	}
+	m.Update(artMsg)
+	if len(tb.artwork) == 0 {
+		t.Fatal("F1 did not accept the generated local frame")
+	}
+
+	p := tea.NewProgram(m)
+	if _, err := p.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
+		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
+	}
+	time.Sleep(1200 * time.Millisecond)
+	keys := receiver.keys()
+	fwd, rev, play := 0, 0, 0
+	for _, key := range keys {
+		switch strings.ToLower(key) {
+		case "fwd":
+			fwd++
+		case "rev":
+			rev++
+		case "play":
+			play++
+		}
+	}
+	if fwd+rev == 0 {
+		t.Fatalf("PTY F1 seek gesture sent no receiver seek: %v", keys)
+	}
+	if fwd+rev > 24 {
+		t.Fatalf("released F1 input produced unbounded ECP seeking: Fwd=%d Rev=%d all=%v", fwd, rev, keys)
+	}
+	if play > 8 {
+		t.Fatalf("F1 recovery sent repeated blind Play commands: %d all=%v", play, keys)
+	}
+	t.Logf("real F1 PTY %dx%d loopback observed finite ECP commands: Fwd=%d Rev=%d Play=%d; artwork=real synthetic ffmpeg frame", m.width, m.height, fwd, rev, play)
+}

@@ -212,6 +212,9 @@ func DefaultKeybindings() map[string]string {
 type Appearance struct {
 	// ImageBackend: "auto" (default), "none", "unicode", "sixel", "kitty".
 	ImageBackend string `json:"image_backend,omitempty"`
+	// VideoArtwork controls extraction of a local frame when a video has no
+	// sidecar or embedded artwork. Empty and "auto" enable extraction.
+	VideoArtwork string `json:"video_artwork,omitempty"`
 	// Theme names a future palette; empty is the built-in theme.
 	Theme string `json:"theme,omitempty"`
 }
@@ -225,6 +228,20 @@ func NormalizeImageBackend(backend string) string {
 			return "auto"
 		}
 		return backend
+	default:
+		return "auto"
+	}
+}
+
+// NormalizeVideoArtwork preserves the legacy default while allowing users to
+// turn automatic local frame extraction off without disabling other artwork.
+func NormalizeVideoArtwork(value string) string {
+	switch value {
+	case "", "auto", "off":
+		if value == "" {
+			return "auto"
+		}
+		return value
 	default:
 		return "auto"
 	}
@@ -297,6 +314,7 @@ func Migrate(st State) State {
 		st.Keybindings = DefaultKeybindings()
 	}
 	st.Appearance.ImageBackend = NormalizeImageBackend(st.Appearance.ImageBackend)
+	st.Appearance.VideoArtwork = NormalizeVideoArtwork(st.Appearance.VideoArtwork)
 	st.Alignment = NormalizeAlignment(st.Alignment)
 	if len(st.PerScreenAlignment) > 0 {
 		clean := make(map[string]Alignment, len(st.PerScreenAlignment))
