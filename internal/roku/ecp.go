@@ -6,6 +6,7 @@ package roku
 import (
 	"context"
 	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -182,41 +183,93 @@ func querySuffix(q url.Values) string {
 	return "?" + q.Encode()
 }
 
+// ECP request paths can carry media bearer URLs, private titles, and literal
+// text typed on the television. Log only known route and control names.
+func debugECPPath(path string) string {
+	path, _, _ = strings.Cut(path, "?")
+	switch path {
+	case "/query/device-info", "/query/apps", "/query/active-app", "/query/media-player",
+		"/keypress/Home", "/keypress/Back", "/keypress/Play", "/keypress/Fwd", "/keypress/Rev",
+		"/keypress/Up", "/keypress/Down", "/keypress/Left", "/keypress/Right", "/keypress/Select",
+		"/keypress/VolumeUp", "/keypress/VolumeDown", "/keypress/VolumeMute",
+		"/keypress/Power", "/keypress/PowerOn", "/keypress/PowerOff", "/keypress/Info":
+		return path
+	}
+	switch {
+	case strings.HasPrefix(path, "/keypress/Lit_"):
+		return "/keypress/<literal>"
+	case strings.HasPrefix(path, "/keypress/"):
+		return "/keypress/<other>"
+	case strings.HasPrefix(path, "/input/"):
+		return "/input/<app>"
+	case strings.HasPrefix(path, "/launch/"):
+		return "/launch/<app>"
+	default:
+		return "/<other>"
+	}
+}
+
+// Keep errors.Is/As available to the caller while avoiding the raw net/url
+// error's embedded request URL (and redirect errors that may contain URLs).
+type safeECPError struct{ cause error }
+
+func (e safeECPError) Unwrap() error { return e.cause }
+func (e safeECPError) Error() string {
+	if errors.Is(e.cause, context.Canceled) {
+		return context.Canceled.Error()
+	}
+	if errors.Is(e.cause, context.DeadlineExceeded) {
+		return context.DeadlineExceeded.Error()
+	}
+	var netErr net.Error
+	if errors.As(e.cause, &netErr) && netErr.Timeout() {
+		return "tiempo de espera agotado"
+	}
+	return "fallo de transporte HTTP"
+}
+
 func (c *Client) get(ctx context.Context, path string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+path, nil)
 	if err != nil {
-		return nil, err
+		return nil, safeECPError{err}
 	}
-	logf("ECP GET %s", path)
+	logf("ECP GET %s", debugECPPath(path))
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("Roku no responde en %s: %w", c.Addr(), err)
+		return nil, fmt.Errorf("Roku no responde en %s: %w", c.Addr(), safeECPError{err})
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("ECP GET %s: HTTP %d", path, resp.StatusCode)
+		return nil, fmt.Errorf("ECP GET %s: HTTP %d", debugECPPath(path), resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxBody))
 	if err != nil {
-		return nil, fmt.Errorf("ECP GET %s: %w", path, err)
+		return nil, fmt.Errorf("ECP GET %s: %w", debugECPPath(path), safeECPError{err})
 	}
-	logf("ECP GET %s -> %d bytes", path, len(body))
+	logf("ECP GET %s -> %d bytes", debugECPPath(path), len(body))
 	return body, nil
 }
+
+type ecpPostStatus struct {
+	path   string
+	status int
+}
+
+func (e ecpPostStatus) Error() string { return fmt.Sprintf("ECP POST %s: HTTP %d", e.path, e.status) }
 
 func (c *Client) post(ctx context.Context, path string) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL()+path, nil)
 	if err != nil {
-		return err
+		return safeECPError{err}
 	}
-	logf("ECP POST %s", path)
+	logf("ECP POST %s", debugECPPath(path))
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("Roku no responde en %s: %w", c.Addr(), err)
+		return fmt.Errorf("Roku no responde en %s: %w", c.Addr(), safeECPError{err})
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return fmt.Errorf("ECP POST %s: HTTP %d", path, resp.StatusCode)
+		return ecpPostStatus{debugECPPath(path), resp.StatusCode}
 	}
 	return nil
 }

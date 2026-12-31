@@ -439,12 +439,12 @@ func (s *Session) Load(ctx context.Context, m Media) error {
 			if code == 0 {
 				code = resp.DetailedErrorCode
 			}
-			return fmt.Errorf("receiver rejected the media: %s (code %d)", loadErrorText(code), code)
+			return fmt.Errorf("%w: receiver rejected the media: %s (code %d)", streaming.ErrLoadRejected, loadErrorText(code), code)
 		}
 	case "LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST":
 		code := resp.DetailedErrorCode
 		logf("LOAD failed: type=%s detailedErrorCode=%d", resp.Type, code)
-		return fmt.Errorf("receiver rejected the media: %s (code %d)", loadErrorText(code), code)
+		return fmt.Errorf("%w: receiver rejected the media: %s (code %d)", streaming.ErrLoadRejected, loadErrorText(code), code)
 	default:
 		return fmt.Errorf("unexpected LOAD reply %q", resp.Type)
 	}

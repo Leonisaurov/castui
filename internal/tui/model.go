@@ -74,6 +74,12 @@ type OwnershipReporter interface {
 	OwnsPlayback() bool
 }
 
+// TerminalGenerationReporter lets a backend reject a queued terminal event
+// whose identity has already been contradicted by a later receiver poll.
+type TerminalGenerationReporter interface {
+	ConfirmsFinish(generation uint64) bool
+}
+
 // OwnedPlaybackStopper revalidates ownership at the receiver before the TUI
 // teardown path sends Stop; ordinary user-triggered Stop remains separate.
 type OwnedPlaybackStopper interface {
@@ -225,10 +231,11 @@ type (
 		err   error
 	}
 	commandMsg struct {
-		tabID  int
-		gen    uint64
-		action string
-		err    error
+		playbackGeneration uint64
+		tabID              int
+		gen                uint64
+		action             string
+		err                error
 	}
 	// remoteMsg kept for compatibility with older tests; the remote now
 	// reports via remoteResultMsg in remote.go.
@@ -285,7 +292,11 @@ type tab struct {
 	state              cast.State // screen state; may include bounded progress projection
 	observed           cast.State // last receiver sample, never extrapolated
 	loadGeneration     uint64     // current successful CastUI-owned Load identity
-	nextLoadGeneration uint64
+	nextLoadGeneration uint64     // latest playback intent (load or stop)
+	playbackCancel     context.CancelFunc
+	playbackGate       chan struct{}
+	loadPending        bool
+	pendingLoadEvent   *cast.Event // newest observation of the in-flight owned load
 	seek               *seekPlan
 	seekFlight         *seekPlan
 	seekCancel         context.CancelFunc
@@ -754,12 +765,27 @@ func (m *Model) noteExternal(tb *tab) {
 // syncOwnership drops castui's claim on the media when the backend reports the
 // TV is now playing something else. This is what keeps s/ctrl+w/q from sending
 // Home for external playback.
+// A completed load no longer grants transport control, but its identified
+// terminal snapshot must survive until the separately queued FINISHED event.
+func (m *Model) awaitingOwnedFinish(tb *tab) bool {
+	if tb == nil || tb.session == nil || tb.loadGeneration == 0 || tb.advanceBlocked ||
+		tb.loadGeneration == tb.lastFinishedGeneration {
+		return false
+	}
+	if reporter, ok := tb.session.(TerminalGenerationReporter); ok {
+		return reporter.ConfirmsFinish(tb.loadGeneration)
+	}
+	st := tb.session.Snapshot(m.clockNow())
+	return st.PlayerState == "IDLE" && st.IdleReason == "FINISHED" &&
+		st.LoadGeneration == tb.loadGeneration
+}
+
 func (m *Model) syncOwnership(tb *tab) {
 	if tb == nil || tb.mediaURL == "" {
 		return
 	}
 	or, ok := tb.session.(OwnershipReporter)
-	if !ok || or.OwnsPlayback() {
+	if !ok || or.OwnsPlayback() || m.awaitingOwnedFinish(tb) {
 		return
 	}
 	m.debugf("OWNERSHIP tab=%d lost; the TV plays external media", tb.id)
@@ -1002,13 +1028,18 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if tb == nil {
 			return m, nil
 		}
-		if msg.gen != 0 && msg.gen < tb.opGen {
+		if (msg.loadGeneration != 0 && msg.loadGeneration != tb.nextLoadGeneration) ||
+			(msg.loadGeneration == 0 && msg.gen != 0 && msg.gen < tb.opGen) {
 			// Superseded load: do not touch this tab's queues/state, and
 			// do not clear `advancing` for a load that is still running.
-			m.debugf("LOAD stale tab=%d gen=%d cur=%d item=%q dropped", tb.id, msg.gen, tb.opGen, msg.item.Title)
+			m.debugf("LOAD stale tab=%d gen=%d cur=%d dropped", tb.id, msg.gen, tb.opGen)
 			return m, nil
 		}
+		early := tb.pendingLoadEvent
+		tb.pendingLoadEvent = nil
 		tb.advancing = false
+		tb.loadPending = false
+		tb.playbackCancel = nil
 		if h, ok := tb.session.(Hinter); ok {
 			tb.hintBanner = h.Hint()
 		}
@@ -1017,7 +1048,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if m.tabIsActive(tb) {
 				m.errLine = "carga: " + msg.err.Error()
 			}
-			m.debugf("LOAD failed tab=%d item=%q err=%v", tb.id, msg.item.Title, msg.err)
+			m.debugf("LOAD failed tab=%d generation=%d errorType=%T", tb.id, msg.loadGeneration, msg.err)
 			return m, nil
 		}
 		tb.advanceBlocked = false
@@ -1039,17 +1070,35 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		tb.observed = cast.State{}
 		tb.state = cast.State{PlayerState: "BUFFERING", LoadGeneration: msg.loadGeneration}
 		m.clearArtwork(tb)
+		if early != nil {
+			if early.State.LoadGeneration == msg.loadGeneration {
+				if cmd := m.handleCastEvent(tb, *early); cmd != nil {
+					return m, cmd
+				}
+			} else {
+				// A later external observation invalidated this early terminal event.
+				m.syncOwnership(tb)
+				if tb.loadGeneration == 0 {
+					m.handleCastEvent(tb, *early)
+				}
+			}
+			// The receiver has already finished, failed, or lost ownership.
+			// Do not install stale local paths, probes or artwork.
+			if tb.mediaURL == "" {
+				return m, nil
+			}
+		}
 		if msg.item.Source.Path != "" {
 			tb.filePath = msg.item.Source.Path
 			tb.probePath = msg.item.Source.Path
 			tb.probeInfo = probe.Info{}
-			m.debugf("LOADED tab=%d title=%q mime=%s url=%s", tb.id, msg.item.Title, msg.mime, msg.url)
+			m.debugf("LOADED tab=%d generation=%d local=%v", tb.id, msg.loadGeneration, msg.item.Source.Path != "")
 			return m, tea.Batch(m.probeCmd(tb, msg.item.Source.Path), m.artworkCmd(tb, msg.item.Source.Path, tb.artworkGen))
 		}
 		tb.filePath = ""
 		tb.probeInfo = probe.Info{}
 		tb.probePath = ""
-		m.debugf("LOADED tab=%d title=%q mime=%s url=%s", tb.id, msg.item.Title, msg.mime, msg.url)
+		m.debugf("LOADED tab=%d generation=%d local=%v", tb.id, msg.loadGeneration, msg.item.Source.Path != "")
 		return m, nil
 
 	case artworkResultMsg:
@@ -1074,7 +1123,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.err != nil {
-			m.debugf("PROBE tab=%d %s: %v", tb.id, msg.path, msg.err)
+			m.debugf("PROBE tab=%d failed errorType=%T", tb.id, msg.err)
 			return m, nil
 		}
 		tb.probeInfo = msg.info
@@ -1083,7 +1132,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				ds.SetDuration(msg.info.Duration)
 			}
 		}
-		m.debugf("PROBE tab=%d %s: %s warning=%q", tb.id, msg.path, msg.info.Summary(), msg.info.Warning())
+		m.debugf("PROBE tab=%d duration=%s", tb.id, msg.info.Duration)
 		return m, nil
 
 	case resolveResultMsg:
@@ -1094,7 +1143,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.urlBusy = false
 		if msg.err != nil {
 			m.urlErr = msg.err.Error()
-			m.debugf("RESOLVE tab=%d %q failed: %v", tb.id, msg.raw, msg.err)
+			m.debugf("RESOLVE tab=%d failed errorType=%T", tb.id, msg.err)
 			return m, nil
 		}
 		title := msg.item.Title
@@ -1111,12 +1160,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.urlErr = ""
 		tb.advanceBlocked = false
 		tb.advancing = true
-		m.debugf("RESOLVE tab=%d %q -> title=%q url=%s mime=%s", tb.id, msg.raw, title, msg.item.URL, msg.item.MIME)
+		m.debugf("RESOLVE tab=%d succeeded", tb.id)
 		return m, m.playItemCmd(tb, it)
 
 	case commandMsg:
 		tb := m.tabByID(msg.tabID)
-		if tb == nil || (msg.gen != 0 && msg.gen < tb.opGen) {
+		if tb == nil || (msg.playbackGeneration != 0 && msg.playbackGeneration != tb.nextLoadGeneration) || (msg.gen != 0 && msg.gen < tb.opGen) {
 			return m, nil
 		}
 		if msg.err != nil {
@@ -1432,7 +1481,51 @@ func (m *Model) bindSessionCapabilities(tb *tab) {
 		tb.id, tb.volumeCtl != nil, tb.relVol != nil, tb.hintBanner)
 }
 
+// Early events and Load results arrive through separate asynchronous commands.
+// Preserve only the current intent's newest relevant observation until the
+// successful Load result commits ownership; never advance an unaccepted load.
+func (m *Model) rememberLoadEvent(tb *tab, ev cast.Event) bool {
+	if !tb.loadPending {
+		return false
+	}
+	old := tb.pendingLoadEvent
+	if ev.State.LoadGeneration != 0 && ev.State.LoadGeneration == tb.nextLoadGeneration {
+		if old != nil {
+			// Once an external active observation or disconnect invalidated
+			// this pending load, a delayed event cannot restore its claim.
+			if old.Type == cast.EventDisconnected || old.State.LoadGeneration != tb.nextLoadGeneration {
+				return true
+			}
+			if !ev.State.UpdatedAt.IsZero() && !old.State.UpdatedAt.IsZero() &&
+				ev.State.UpdatedAt.Before(old.State.UpdatedAt) {
+				return true
+			}
+			// A generic idle status is not stronger than the terminal notification.
+			if old.Type != cast.EventStatus && ev.Type == cast.EventStatus &&
+				(!isActiveState(ev.State.PlayerState) || !ev.State.UpdatedAt.After(old.State.UpdatedAt)) {
+				return true
+			}
+		}
+		copyEvent := ev
+		tb.pendingLoadEvent = &copyEvent
+		return true
+	}
+	// After a matching event, an observed unowned active media or disconnect
+	// prevents delayed FINISHED replay. Do not treat a normal ownership-free
+	// idle echo after natural completion as an external takeover.
+	if old != nil && ((ev.State.LoadGeneration == 0 && isActiveState(ev.State.PlayerState)) || ev.Type == cast.EventDisconnected) {
+		if ev.State.UpdatedAt.IsZero() || old.State.UpdatedAt.IsZero() || !ev.State.UpdatedAt.Before(old.State.UpdatedAt) {
+			copyEvent := ev
+			tb.pendingLoadEvent = &copyEvent
+		}
+	}
+	return false
+}
+
 func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
+	if m.rememberLoadEvent(tb, ev) {
+		return nil
+	}
 	m.debugf("EVENT tab=%d type=%s playerState=%s idleReason=%s errorCode=%d err=%v",
 		tb.id, ev.Type, ev.State.PlayerState, ev.State.IdleReason, ev.State.ErrorCode, ev.Err)
 	switch ev.Type {
@@ -1455,7 +1548,7 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 			if reporter, ok := tb.session.(OwnershipReporter); ok {
 				stillOwned = reporter.OwnsPlayback()
 			}
-			if !stillOwned {
+			if !stillOwned && !m.awaitingOwnedFinish(tb) {
 				tb.mediaURL = ""
 				tb.loadGeneration = 0
 				tb.observed = cast.State{}
@@ -1857,7 +1950,7 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		}
 	case "s":
 		owns := tb.ownsActiveMedia()
-		if !owns && isActiveState(tb.state.PlayerState) {
+		if !owns && isActiveState(tb.state.PlayerState) && !tb.loadPending {
 			// Not ours: never send Stop/Home. Block auto-advance too, so a
 			// FINISHED event already in flight cannot start our next item.
 			tb.advanceBlocked = true
@@ -2030,17 +2123,28 @@ func (tb *tab) ownsActiveMedia() bool {
 // stopOwned is the single stop rule: send Stop only when the tab owns the
 // media and a session exists.
 func stopOwned(sess Session, owns bool, ctx context.Context) error {
+	_, err := stopOwnedResult(sess, owns, ctx)
+	return err
+}
+func stopOwnedResult(sess Session, owns bool, ctx context.Context) (bool, error) {
 	if sess == nil || !owns {
-		return nil
+		return false, nil
 	}
 	if reporter, ok := sess.(CapabilityReporter); ok && !reporter.Capabilities().Stop {
-		return nil
+		return false, nil
 	}
 	if ownedStopper, ok := sess.(OwnedPlaybackStopper); ok {
-		_, err := ownedStopper.StopIfOwned(ctx)
-		return err
+		return ownedStopper.StopIfOwned(ctx)
 	}
-	return sess.Stop(ctx)
+	err := sess.Stop(ctx)
+	return err == nil, err
+}
+func clearAcknowledgedMedia(msrv MediaServer, stopped bool, err error) {
+	if stopped && err == nil {
+		if lifecycle, ok := msrv.(interface{ ClearFiles() }); ok {
+			lifecycle.ClearFiles()
+		}
+	}
 }
 
 // stopIfOwnMedia is the single stop helper used by s, queue removal, tab close
@@ -2049,19 +2153,56 @@ func (m *Model) stopIfOwnMedia(tb *tab, ctx context.Context) error {
 	if tb == nil {
 		return nil
 	}
-	return stopOwned(tb.session, tb.ownsActiveMedia(), ctx)
+	owns, pending := tb.ownsActiveMedia(), tb.loadPending
+	tb.cancelPlaybackIntent()
+	if !owns && !pending {
+		return nil
+	}
+	gate := tb.ensurePlaybackGate()
+	if err := acquirePlayback(ctx, gate); err != nil {
+		return err
+	}
+	defer func() { <-gate }()
+	stopped, err := stopOwnedResult(tb.session, playbackOwnedNow(tb.session, owns), ctx)
+	clearAcknowledgedMedia(tb.media, stopped, err)
+	return err
+}
+
+// Pending operations may have established ownership while waiting for the
+// gate. Never infer it solely from a queued load or a stale screen.
+func playbackOwnedNow(sess Session, previous bool) bool {
+	if reporter, ok := sess.(OwnershipReporter); ok {
+		return reporter.OwnsPlayback()
+	}
+	return previous
 }
 
 func (m *Model) stopOwnMediaCmd(tb *tab) tea.Cmd {
-	if tb == nil || tb.session == nil || !tb.ownsActiveMedia() {
+	if tb == nil {
 		return nil
 	}
+	owns, pending := tb.ownsActiveMedia(), tb.loadPending
 	tb.cancelSeek()
-	sess, id := tb.session, tb.id
+	tb.cancelPlaybackIntent()
+	if tb.session == nil || (!owns && !pending) {
+		return nil
+	}
+	sess, msrv, id := tb.session, tb.media, tb.id
+	intent, cancelIntent, generation, gate := m.beginPlaybackIntent(tb)
 	return func() tea.Msg {
-		ctx, cancel := m.timeoutCtx(tb, 5*time.Second)
+		defer cancelIntent()
+		ctx, cancel := context.WithTimeout(intent, 5*time.Second)
 		defer cancel()
-		return commandMsg{tabID: id, action: "stop", err: stopOwned(sess, true, ctx)}
+		msg := commandMsg{tabID: id, action: "stop", playbackGeneration: generation}
+		if err := acquirePlayback(ctx, gate); err != nil {
+			msg.err = err
+			return msg
+		}
+		defer func() { <-gate }()
+		stopped, err := stopOwnedResult(sess, playbackOwnedNow(sess, owns), ctx)
+		clearAcknowledgedMedia(msrv, stopped, err)
+		msg.err = err
+		return msg
 	}
 }
 

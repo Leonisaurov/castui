@@ -521,3 +521,59 @@ func TestDebugLogRequestLine(t *testing.T) {
 		t.Fatalf("debug log exposed the URL capability token: %s", joined)
 	}
 }
+
+func TestPreparedCapabilitiesRemainIsolatedAndBounded(t *testing.T) {
+	s, path := newTestServer(t)
+	old, _, err := s.SetFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mk := func(name, contents string) string {
+		p := filepath.Join(t.TempDir(), name+".mp4")
+		if err := os.WriteFile(p, []byte(contents), 0600); err != nil {
+			t.Fatal(err)
+		}
+		u, _, err := s.PrepareFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	a := mk("a", "first uncertain")
+	s.FinishFile(a, false, true)
+	b := mk("b", "next pending")
+	check := func(u string, status int, body string) {
+		t.Helper()
+		p, err := url.Parse(u)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := serve(t, s, http.MethodGet, p.RequestURI(), nil)
+		if rec.Code != status || (body != "" && rec.Body.String() != body) {
+			t.Fatalf("status=%d want=%d body_match=%v", rec.Code, status, rec.Body.String() == body)
+		}
+	}
+	check(old, 200, string(testData()))
+	check(a, 200, "first uncertain")
+	check(b, 200, "next pending")
+	// A late result for a previous capability cannot resolve the current one.
+	s.FinishFile(a, true, false)
+	check(b, 200, "next pending")
+	check(old, 200, string(testData()))
+	s.FinishFile(b, false, false)
+	check(b, 404, "")
+	check(a, 200, "first uncertain")
+	check(old, 200, string(testData()))
+	c := mk("c", "second uncertain")
+	s.FinishFile(c, false, true)
+	check(a, 404, "")
+	check(c, 200, "second uncertain")
+	check(old, 200, string(testData()))
+	d := mk("d", "accepted")
+	s.FinishFile(d, true, false)
+	check(d, 200, "accepted")
+	check(c, 404, "")
+	check(old, 404, "")
+	s.ClearFiles()
+	check(d, 404, "")
+}

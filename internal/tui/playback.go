@@ -36,6 +36,54 @@ func (r repeatMode) String() string {
 	}
 }
 
+// Playback intents are independent from status/volume/probe generations.
+// Only the owning Update goroutine creates or cancels intents; commands use
+// the captured context and per-tab gate, never mutable tab state.
+func (tb *tab) cancelPlaybackIntent() {
+	if tb.playbackCancel != nil {
+		tb.playbackCancel()
+		tb.playbackCancel = nil
+	}
+	tb.nextLoadGeneration++
+	tb.loadPending = false
+	tb.pendingLoadEvent = nil
+	tb.advancing = false
+}
+
+func (tb *tab) ensurePlaybackGate() chan struct{} {
+	if tb.playbackGate == nil {
+		tb.playbackGate = make(chan struct{}, 1)
+	}
+	return tb.playbackGate
+}
+
+func (m *Model) beginPlaybackIntent(tb *tab) (context.Context, context.CancelFunc, uint64, chan struct{}) {
+	tb.cancelPlaybackIntent()
+	base := tb.subCtx
+	if base == nil {
+		base = m.ctx
+	}
+	ctx, cancel := context.WithCancel(base)
+	tb.playbackCancel = cancel
+	return ctx, cancel, tb.nextLoadGeneration, tb.ensurePlaybackGate()
+}
+
+func acquirePlayback(ctx context.Context, gate chan struct{}) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	select {
+	case gate <- struct{}{}:
+		if err := ctx.Err(); err != nil {
+			<-gate
+			return err
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // playItemCmd loads one queue item on tb: local files go through tb's media
 // server (fresh URL token), URLs are handed to the receiver directly.
 func (m *Model) playItemCmd(tb *tab, it queue.Item) tea.Cmd {
@@ -56,8 +104,9 @@ func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.
 		tb.connecting = true
 		return m.connectCmd(tb)
 	}
-	tb.nextLoadGeneration++
-	loadGeneration := tb.nextLoadGeneration
+	intent, cancelIntent, loadGeneration, gate := m.beginPlaybackIntent(tb)
+	tb.loadPending = true
+	tb.advancing = true
 	id := tb.id
 	sess, msrv := tb.session, tb.media
 	var info probe.Info
@@ -70,21 +119,45 @@ func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.
 		if sess == nil {
 			return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: errors.New("sin dispositivo conectado")}
 		}
-		ctx, cancel := m.timeoutCtx(tb, 20*time.Second)
+		defer cancelIntent()
+		ctx, cancel := context.WithTimeout(intent, 20*time.Second)
 		defer cancel()
+		if err := acquirePlayback(ctx, gate); err != nil {
+			return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: err}
+		}
+		defer func() { <-gate }()
 		if bookmark != nil {
 			idle, ok := sess.(interface{ IdleForHistory(context.Context) bool })
 			if !ok || !idle.IdleForHistory(ctx) {
 				return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: errors.New("no se confirmó un receptor libre")}
 			}
 		}
+		if err := ctx.Err(); err != nil {
+			return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: err}
+		}
 		url, mime := it.Source.URL, it.Source.MIME
+		staged, canStage := msrv.(interface {
+			PrepareFile(string) (string, string, error)
+			FinishFile(string, bool, bool)
+			ClearFiles()
+		})
+		prepared, submitted, accepted := false, false, false
+		defer func() {
+			if prepared {
+				staged.FinishFile(url, accepted, submitted && !accepted)
+			}
+		}()
 		if it.Source.Path != "" {
 			if msrv == nil {
 				return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: errors.New("media server no iniciado")}
 			}
 			var err error
-			url, mime, err = msrv.SetFile(it.Source.Path)
+			if canStage {
+				url, mime, err = staged.PrepareFile(it.Source.Path)
+				prepared = err == nil
+			} else {
+				url, mime, err = msrv.SetFile(it.Source.Path)
+			}
 			if err != nil {
 				return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: err}
 			}
@@ -103,9 +176,20 @@ func (m *Model) loadItem(tb *tab, it queue.Item, bookmark *config.Bookmark) tea.
 				request.Bitrate = int64(float64(request.Size) / request.Duration.Seconds())
 			}
 		}
+		if err := ctx.Err(); err != nil {
+			return playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, err: err}
+		}
+		submitted = true
 		err := sess.Load(ctx, request)
+		accepted = err == nil
+		if errors.Is(err, streaming.ErrLoadRejected) {
+			submitted = false
+		}
+		if canStage && !prepared && accepted {
+			staged.ClearFiles()
+		}
 		result := playResultMsg{tabID: id, gen: gen, loadGeneration: loadGeneration, item: it, url: url, mime: mime, err: err, fromHistory: bookmark != nil}
-		if err == nil && bookmark != nil && bookmark.Resumable() {
+		if err == nil && ctx.Err() == nil && bookmark != nil && bookmark.Resumable() {
 			result.resumeFailed = !resumeOwned(ctx, sess, url, bookmark.Position)
 		}
 		return result
@@ -184,6 +268,9 @@ func (m *Model) maybeAutoAdvance(tb *tab, ev cast.Event) tea.Cmd {
 	if tb.advancing || tb.advanceBlocked {
 		return nil
 	}
+	if reporter, ok := tb.session.(TerminalGenerationReporter); ok && !reporter.ConfirmsFinish(ev.State.LoadGeneration) {
+		return nil // a newer receiver observation invalidated the queued finish
+	}
 	if tb.mediaURL == "" {
 		// External playback (e.g. a Roku mirroring another sender): the queue
 		// is not ours to advance.
@@ -217,7 +304,7 @@ func (m *Model) maybeAutoAdvance(tb *tab, ev cast.Event) tea.Cmd {
 		return nil
 	}
 	tb.advancing = true
-	m.debugf("QUEUE tab=%d auto-advance to %q (index %d/%d)", tb.id, next.Title, tb.q.Index()+1, tb.q.Len())
+	m.debugf("QUEUE tab=%d auto-advance (index %d/%d)", tb.id, tb.q.Index()+1, tb.q.Len())
 	return m.playItemCmd(tb, next)
 }
 
@@ -309,9 +396,12 @@ func (m *Model) queueKey(key string) (tea.Model, tea.Cmd) {
 			m.setNotice(fmt.Sprintf("%d pistas pendientes quitadas; la reproducción continúa", removed), noticeInfo)
 		} else {
 			removed := tb.q.Len()
+			stop := m.stopOwnMediaCmd(tb)
 			tb.q.Clear()
 			m.queueIdx = 0
+			tb.advanceBlocked = true
 			m.setNotice(fmt.Sprintf("%d pistas quitadas de la cola", removed), noticeInfo)
+			return m, stop
 		}
 	case "up", "k":
 		if m.queueIdx > 0 {

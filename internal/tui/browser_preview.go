@@ -151,7 +151,7 @@ func (m *Model) updateBrowserPreview(msg browserPreviewResultMsg) {
 	if msg.err != nil || len(msg.data) == 0 {
 		m.browserPreviewErr = true
 		m.browserPreviewData = nil
-		m.debugf("BROWSER preview tab=%d path=%s failed: %v", msg.tabID, msg.path, msg.err)
+		m.debugf("BROWSER preview tab=%d failed errorType=%T", msg.tabID, msg.err)
 		return
 	}
 	m.browserPreviewErr = false

@@ -1,4 +1,4 @@
-// Package media serves one local media file over HTTP for playback receivers.
+// Package media serves capability-scoped local media over HTTP for playback receivers.
 // Direct play uses http.ServeContent for native byte-range seeking.
 package media
 
@@ -48,7 +48,7 @@ var mimeByExt = map[string]string{
 	".m3u8": "application/vnd.apple.mpegurl",
 }
 
-// Server is a one-file HTTP media server bound to the LAN interface that can
+// Server is a bounded HTTP media server bound to the LAN interface that can
 // reach the selected playback endpoint.
 type Server struct {
 	ln   net.Listener
@@ -56,13 +56,12 @@ type Server struct {
 	ip   string
 	port int
 
-	mu     sync.Mutex
-	file   *selectedFile
-	mime   string
-	ext    string
-	token  string
-	dlna   bool
-	closed bool
+	mu        sync.Mutex
+	file      *selectedFile // last positively accepted load
+	prepared  *selectedFile // in-flight candidate
+	uncertain *selectedFile // most recent ambiguous load
+	dlna      bool
+	closed    bool
 
 	debugMu sync.RWMutex
 	debugf  func(format string, args ...any)
@@ -81,12 +80,13 @@ type Server struct {
 // independent SectionReader over this descriptor, so concurrent ranges never
 // share a seek offset and a later path replacement cannot change the bytes.
 type selectedFile struct {
-	f       *os.File
-	path    string
-	size    int64
-	modTime time.Time
-	refs    int
-	retired bool
+	f                *os.File
+	path             string
+	size             int64
+	modTime          time.Time
+	mime, ext, token string
+	refs             int
+	retired          bool
 }
 
 // New binds a TCP port on the LAN interface that can reach deviceHost.
@@ -138,6 +138,16 @@ func (s *Server) URL() string {
 // URL handed to the receiver plus its MIME type. The opaque token grants
 // access to the single currently configured media file and rotates on reload.
 func (s *Server) SetFile(path string) (url string, mime string, err error) {
+	return s.selectFile(path, false)
+}
+
+// PrepareFile exposes the candidate under its own capability before the
+// receiver acknowledges LOAD. Existing accepted and ambiguous capabilities
+// remain readable; a GET before acknowledgment is normal receiver behavior.
+func (s *Server) PrepareFile(path string) (url string, mime string, err error) {
+	return s.selectFile(path, true)
+}
+func (s *Server) selectFile(path string, prepare bool) (url string, mime string, err error) {
 	// Reject special files before opening; opening an unconnected FIFO with a
 	// plain os.Open can block forever. The descriptor checks below remain the
 	// authority because the path can change after this preliminary stat.
@@ -191,20 +201,66 @@ func (s *Server) SetFile(path string) (url string, mime string, err error) {
 		_ = f.Close()
 		return "", "", fmt.Errorf("media server is closed")
 	}
-	old := s.file
-	s.file = &selectedFile{f: f, path: path, size: fi.Size(), modTime: fi.ModTime()}
-	s.mime, s.ext = mime, ext
-	s.token = token
-	if old != nil {
-		old.retired = true
-		s.closeSelectedIfUnusedLocked(old)
+	selected := &selectedFile{f: f, path: path, size: fi.Size(), modTime: fi.ModTime(), mime: mime, ext: ext, token: token}
+	if prepare {
+		s.retireLocked(s.prepared)
+		s.prepared = selected
+	} else {
+		s.clearLocked()
+		s.file = selected
 	}
 	s.mu.Unlock()
-
-	url = fmt.Sprintf("%s/media%s?t=%s", s.URL(), ext, token)
+	url = s.fileURL(selected)
 	s.logf("MEDIA file configured mime=%s size=%d", mime, fi.Size())
 	return url, mime, nil
 }
+
+func (s *Server) fileURL(f *selectedFile) string {
+	return fmt.Sprintf("%s/media%s?t=%s", s.URL(), f.ext, f.token)
+}
+func (s *Server) retireLocked(f *selectedFile) {
+	if f != nil {
+		f.retired = true
+		s.closeSelectedIfUnusedLocked(f)
+	}
+}
+func (s *Server) clearLocked() {
+	s.retireLocked(s.file)
+	s.retireLocked(s.prepared)
+	s.retireLocked(s.uncertain)
+	s.file, s.prepared, s.uncertain = nil, nil, nil
+}
+
+// FinishFile resolves only the precise prepared capability, once. A positive
+// acknowledgment retires older tokens; a definite rejection revokes only the
+// candidate. Ambiguity keeps both old and possibly accepted media, bounded to
+// the last confirmed and most recent uncertain selection. An explicit newer
+// attempt may supersede an older uncertain one; never retain an unbounded set.
+func (s *Server) FinishFile(url string, accepted, uncertain bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	f := s.prepared
+	if f == nil || s.fileURL(f) != url {
+		return
+	}
+	s.prepared = nil
+	switch {
+	case accepted:
+		s.retireLocked(s.file)
+		s.retireLocked(s.uncertain)
+		s.file, s.uncertain = f, nil
+	case uncertain:
+		s.retireLocked(s.uncertain)
+		s.uncertain = f
+	default:
+		s.retireLocked(f)
+	}
+}
+
+// ClearFiles revokes all media capabilities when a non-local load or owned
+// Stop has been acknowledged. Readers already holding a descriptor lease
+// are allowed to finish safely.
+func (s *Server) ClearFiles() { s.mu.Lock(); defer s.mu.Unlock(); s.clearLocked() }
 
 // SetDLNAContentFeatures enables the response headers used by UPnP AV
 // renderers. Range serving remains delegated to http.ServeContent.
@@ -266,12 +322,7 @@ func (s *Server) Close() error {
 		return nil
 	}
 	s.closed = true
-	old := s.file
-	s.file = nil
-	if old != nil {
-		old.retired = true
-		s.closeSelectedIfUnusedLocked(old)
-	}
+	s.clearLocked()
 	s.mu.Unlock()
 	s.logf("MEDIA server closing")
 	return s.srv.Close()
@@ -311,15 +362,24 @@ func (s *Server) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.mu.Lock()
-	selected, mime, ext, token, dlna := s.file, s.mime, s.ext, s.token, s.dlna
-
-	// Only the one configured path is served. The request path is compared,
-	// never opened: path traversal is impossible by design.
-	if s.closed || selected == nil || r.URL.Path != "/media"+ext || token == "" || r.URL.Query().Get("t") != token {
+	var selected *selectedFile
+	dlna := s.dlna
+	// Every capability matches its own path and immutable descriptor.
+	token := r.URL.Query().Get("t")
+	if !s.closed && token != "" {
+		for _, candidate := range []*selectedFile{s.file, s.prepared, s.uncertain} {
+			if candidate != nil && candidate.token == token && r.URL.Path == "/media"+candidate.ext {
+				selected = candidate
+				break
+			}
+		}
+	}
+	if selected == nil {
 		s.mu.Unlock()
 		http.NotFound(w, r)
 		return
 	}
+	mime := selected.mime
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		s.mu.Unlock()
 		w.Header().Set("Allow", "GET, HEAD, OPTIONS")

@@ -195,7 +195,7 @@ func run() error {
 	if logger != nil {
 		cast.SetDebug(logger.Printf)
 		roku.SetDebug(logger.Printf)
-		logger.Printf("=== castui start args=%q ===", os.Args[1:])
+		logger.Print("=== castui start ===")
 	}
 
 	if *listDevices {
@@ -728,11 +728,16 @@ func openDebugLog(on bool) (*log.Logger, func(), error) {
 		}
 		path = filepath.Join(home, ".cache", "castui", "castui.log")
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
+		return nil, nil, err
+	}
+	// Existing logs may have been created by older releases with mode 0644.
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
 		return nil, nil, err
 	}
 	lg := log.New(f, "", log.LstdFlags|log.Lmicroseconds)

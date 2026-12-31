@@ -181,6 +181,17 @@ func (s *Session) OwnsPlayback() bool {
 	return s.ownLoaded
 }
 
+// ConfirmsFinish revalidates the terminal identity without claiming live
+// transport ownership. A later external observation or disconnect invalidates
+// a queued finish even if the TUI has not processed its status event yet.
+func (s *Session) ConfirmsFinish(generation uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return generation != 0 && !s.closed && !s.disconnected && !s.loading &&
+		!s.stopping && s.state.PlayerState == "IDLE" && s.state.IdleReason == "FINISHED" &&
+		s.state.LoadGeneration == generation
+}
+
 // Events is the push stream (never closed; consumers select on their ctx).
 func (s *Session) Events() <-chan cast.Event { return s.events }
 
@@ -567,6 +578,15 @@ func (s *Session) pollOnce() {
 
 	if mp.State == "close" || mp.State == "stop" {
 		if !prevActive {
+			// Repeated close after an identified natural close is an echo,
+			// not a new finish. A stop or contradictory identity is not.
+			if mp.State == "close" && s.state.PlayerState == "IDLE" &&
+				s.state.IdleReason == "FINISHED" && s.state.LoadGeneration != 0 &&
+				(mp.PluginID == MediaAssistantAppID) &&
+				(mp.Duration == 0 || absDuration(mp.Duration-s.state.Duration) <= 2*time.Second) {
+				s.mu.Unlock()
+				return
+			}
 			reason := ""
 			if mp.State == "stop" {
 				reason = "CANCELLED"
@@ -683,9 +703,12 @@ func (s *Session) pollOnce() {
 			backward := mp.PositionKnown && endDur > 0 && mp.Position+margin < endDur
 			if !backward {
 				s.active = false
-				generation := uint64(0)
-				if owned, _ := s.ownedObservationLocked(mp); owned {
-					generation = s.loadGeneration
+				// Retain the already-proven terminal generation while subsequent
+				// polls do not contradict it. Live ownership remains false.
+				generation := s.state.LoadGeneration
+				if mp.PluginID != "" && mp.PluginID != MediaAssistantAppID ||
+					mp.Duration > 0 && absDuration(mp.Duration-endDur) > 2*time.Second {
+					generation = 0
 				}
 				s.state = cast.State{PlayerState: "IDLE", IdleReason: "FINISHED", Position: endDur, Duration: endDur, LoadGeneration: generation}
 				s.mu.Unlock()
@@ -862,6 +885,19 @@ func (s *Session) Status(context.Context) (cast.State, error) {
 // Load starts media on Media Assistant (or the legacy PlayOnRoku input when
 // available). Without either it returns an instructional error and sends
 // nothing.
+// A receiver's explicit client-error refusal is distinct from a timeout or
+// transport error after submitting the playback URL. The latter stays ambiguous.
+func rokuLoadPostError(err error) error {
+	var status ecpPostStatus
+	if errors.As(err, &status) {
+		switch status.status {
+		case 400, 401, 403, 404, 405, 415, 422:
+			return fmt.Errorf("%w: %w", streaming.ErrLoadRejected, err)
+		}
+	}
+	return err
+}
+
 func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	s.loadMu.Lock()
 	defer s.loadMu.Unlock()
@@ -891,7 +927,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 	}()
 	apps, err := s.client.Apps(loadCtx)
 	if err != nil {
-		return fmt.Errorf("Roku apps: %w", err)
+		return fmt.Errorf("%w: Roku apps: %w", streaming.ErrLoadRejected, err)
 	}
 	s.mu.Lock()
 	s.hint = HintForApps(apps)
@@ -932,11 +968,11 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 		active, activeErr := s.client.ActiveApp(loadCtx)
 		if activeErr == nil && active.ID == MediaAssistantAppID {
 			if err := s.client.Input(loadCtx, MediaAssistantAppID, q); err != nil {
-				return fmt.Errorf("Media Assistant input: %w", err)
+				return fmt.Errorf("Media Assistant input: %w", rokuLoadPostError(err))
 			}
 		} else {
 			if err := s.client.Launch(loadCtx, MediaAssistantAppID, q); err != nil {
-				return fmt.Errorf("Media Assistant launch: %w", err)
+				return fmt.Errorf("Media Assistant launch: %w", rokuLoadPostError(err))
 			}
 		}
 	case s.hasPlayOnRoku:
@@ -951,7 +987,7 @@ func (s *Session) Load(ctx context.Context, m cast.Media) error {
 			legacy.Set("videoFormat", videoFormatFor(m))
 		}
 		if err := s.client.Input(loadCtx, LegacyPlayOnRokuID, legacy); err != nil {
-			return fmt.Errorf("PlayOnRoku input: %w", err)
+			return fmt.Errorf("PlayOnRoku input: %w", rokuLoadPostError(err))
 		}
 	default:
 		return fmt.Errorf(`no hay reproductor Roku: instala Media Assistant (canal 782875) y activa "Control by mobile apps → Network access"`)

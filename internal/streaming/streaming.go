@@ -15,6 +15,10 @@ import (
 
 const CapabilityMediaPlayback = "media_playback"
 
+// ErrLoadRejected marks a definitive negative receiver response or an attempt
+// known not to have reached the receiver. Transport errors are not rejection.
+var ErrLoadRejected = errors.New("load rejected")
+
 // Media is a source and the metadata needed to describe it to a renderer.
 // Bitrate is bytes per second, as expected by UPnP DIDL-Lite.
 type Media struct {

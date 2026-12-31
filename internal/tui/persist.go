@@ -98,7 +98,6 @@ func (m *Model) saveConfig() bool {
 	if m.fullSettingsOpen {
 		m.fullSettingsErr = ""
 	}
-	m.debugf("CONFIG saved device=%q host=%q dir=%q align=%q perScreen=%d",
-		st.LastDevice, st.LastHost, st.LastDir, st.Alignment, len(st.PerScreenAlignment))
+	m.debugf("CONFIG saved align=%q perScreen=%d", st.Alignment, len(st.PerScreenAlignment))
 	return true
 }

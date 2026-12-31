@@ -98,14 +98,25 @@ pestaña cargó, según el estado/ownership que informe el transporte, y despué
 cierra sus recursos. Por ello un medio servido por el HTTP local no se promete
 que continúe al salir del proceso.
 
+Al sustituir un archivo local, CastUI prepara una URL independiente para el
+nuevo medio sin invalidar el anterior hasta que el receptor acepte la carga.
+Un rechazo explícito retira la URL nueva y conserva la anterior; una respuesta
+perdida no prueba rechazo, por lo que mantiene el último medio confirmado y el
+último intento incierto (más el candidato mientras haya una carga en curso).
+Una carga posterior aceptada, un Stop propio reconocido o el cierre del servidor
+revocan las capacidades anteriores. Ante nuevos intentos inciertos se conserva
+solo el más reciente; no se acumulan archivos ni se afirma conocer cuál
+reproduce un receptor que no confirmó. Cada URL da acceso únicamente a su
+descriptor seleccionado, incluidas peticiones de rango simultáneas.
+
 Extensiones servidas: `.mp4 .m4v .webm .mkv .mov .ts .mp3 .m4a .aac .flac .wav
 .ogg .jpg .jpeg .png .gif .m3u8`.
 
 `--debug` (o `CASTUI_DEBUG=1`) escribe en `~/.cache/castui/castui.log` los
-frames Cast enviados/recibidos, `idleReason`, códigos de error, cada petición
+tipos de frames Cast enviados/recibidos (sin JSON bruto), `idleReason`, códigos de error, cada petición
 HTTP (método, ruta, estado, bytes, `Range`/`Accept-Ranges`/`Content-Range`) y
 las operaciones de cola, probe, resolve y config. La ruta se cambia con
-`CASTUI_LOG`.
+`CASTUI_LOG`. La traza omite URLs de reproducción, títulos y texto literal de ECP en las operaciones revisadas; el archivo se crea y ajusta a modo 0600 en POSIX. Puede conservar información de red/dispositivo y mensajes de diagnóstico: revisa y sanea antes de compartir. Los logs antiguos no se reescriben.
 
 ## Teclas
 

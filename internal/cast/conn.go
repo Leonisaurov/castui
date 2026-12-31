@@ -83,7 +83,7 @@ func (c *conn) send(dest, namespace string, payload any) error {
 	if err != nil {
 		return err
 	}
-	logf("SEND dest=%s ns=%s payload=%s", dest, namespace, truncateForLog(b))
+	logf("SEND ns=%s %s", debugNamespace(namespace), debugPayload(b))
 	m := &message{
 		protocolVersion: castV2_1_0,
 		sourceID:        senderID,
@@ -151,7 +151,7 @@ func (c *conn) readLoop() {
 			logf("CONN read loop ended: %v", err)
 			return
 		}
-		logf("RECV src=%s ns=%s payload=%s", m.sourceID, m.namespace, truncateForLog([]byte(m.payloadUTF8)))
+		logf("RECV ns=%s %s", debugNamespace(m.namespace), debugPayload([]byte(m.payloadUTF8)))
 
 		if m.namespace == nsHeartbeat {
 			var hb struct {
@@ -235,12 +235,32 @@ func (c *conn) err() error {
 	return c.closeErr
 }
 
-// truncateForLog caps bulky payloads (LOAD replies can embed metadata) so the
-// debug log stays readable.
-func truncateForLog(b []byte) string {
-	const max = 600
-	if len(b) <= max {
-		return string(b)
+// Debug records bounded protocol metadata, never arbitrary JSON. LOAD and
+// MEDIA_STATUS can contain bearer URLs and receiver-provided private metadata.
+func debugNamespace(namespace string) string {
+	switch namespace {
+	case nsConnection, nsHeartbeat, nsReceiver, nsMedia:
+		return namespace
+	default:
+		return "other"
 	}
-	return string(b[:max]) + fmt.Sprintf("…(%d bytes)", len(b))
+}
+
+func debugPayload(b []byte) string {
+	var header struct {
+		Type      string `json:"type"`
+		RequestID int    `json:"requestId"`
+	}
+	if json.Unmarshal(b, &header) != nil {
+		return fmt.Sprintf("type=invalid bytes=%d", len(b))
+	}
+	switch header.Type {
+	case "CONNECT", "CLOSE", "PING", "PONG", "GET_STATUS", "RECEIVER_STATUS",
+		"LAUNCH", "STOP", "LOAD", "MEDIA_STATUS", "PLAY", "PAUSE", "SEEK",
+		"SET_VOLUME", "LOAD_FAILED", "LOAD_CANCELLED", "INVALID_REQUEST",
+		"INVALID_PLAYER_STATE", "ERROR", "LAUNCH_ERROR":
+	default:
+		header.Type = "other"
+	}
+	return fmt.Sprintf("type=%s requestId=%d bytes=%d", header.Type, header.RequestID, len(b))
 }
