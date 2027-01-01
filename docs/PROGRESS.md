@@ -2091,8 +2091,14 @@ suppression, opt-out invalidation, early stop, malformed position/duration,
 error, external replacement, explicit Stop, delayed PLAYING after Pause, and
 replacement Load.
 Settings persistence and propagation to current and newly opened sessions are
-tested at 40 and 100 columns. Full Go suite, `go vet`, and focused race tests
-passed locally. Hosted exact-SHA qualification is pending for this phase;
+tested at 40 and 100 columns. Full Go suite, selected race packages, and
+`go vet` passed locally. Corrected code SHA
+`0b27df12b9b15eb5e6a476697100ee89c9c8b603` passed hosted CI 6/6
+([53069473562](https://github.com/Leonisaurov/castui/actions/runs/53069473562)),
+distribution 5/5
+([53069473506](https://github.com/Leonisaurov/castui/actions/runs/53069473506)),
+and Termux Runtime 4/4
+([53069473481](https://github.com/Leonisaurov/castui/actions/runs/53069473481)).
 DLNA physical renderers remain NOT TESTED. The opt-in cannot distinguish an
 external/manual STOPPED at the exact same URI near the end, which is why the
 setting names and confirms the accepted ambiguity.

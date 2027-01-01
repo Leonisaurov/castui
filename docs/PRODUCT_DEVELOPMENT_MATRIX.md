@@ -588,7 +588,8 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Settings persistence and propagation | PASS | `C` → `5 Avance`, default off; writes config and updates active and future DLNA sessions; 40/100-column Settings tests pass. |
 | Full native Go suite / vet | PASS | Go 1.27.5, single worker, 1 GiB memory limit; full suite and `go vet -p=1 ./...`. |
 | Focused race tests | PASS | DLNA policy, delayed PLAYING after Pause, and Settings persistence cases pass under `go test -race -p=1`. |
-| Hosted exact-SHA workflows | PENDING | Initial race run found delayed PLAYING after Pause; correction is in progress. |
+| Initial hosted race attempt | FAIL — corrected | SHA `fc81dcc1dcd665b3223f3917c57113a6e80946d8` exposed delayed PLAYING after Pause; the generation eligibility guard and regression are in the next checkpoint. |
+| Hosted exact-SHA workflows | PASS | Corrected SHA `0b27df12b9b15eb5e6a476697100ee89c9c8b603`: CI 6/6 ([53069473562](https://github.com/Leonisaurov/castui/actions/runs/53069473562)), distribution 5/5 ([53069473506](https://github.com/Leonisaurov/castui/actions/runs/53069473506)), Termux Runtime 4/4 ([53069473481](https://github.com/Leonisaurov/castui/actions/runs/53069473481)). |
 | Physical DLNA renderer | NOT TESTED | Loopback UPnP only; an external STOPPED at same URI near end remains indistinguishable when opt-in is enabled. |
 
 ## Phase XLIII — focused F2 remote activation
