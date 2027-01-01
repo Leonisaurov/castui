@@ -15,6 +15,8 @@ import (
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/queue"
+	"github.com/leonisauro/castui/internal/remote"
 	"github.com/leonisauro/castui/internal/roku"
 	"github.com/leonisauro/castui/internal/termimage"
 )
@@ -32,7 +34,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Fatal("real F1 artwork proof requires ffmpeg for its synthetic local video")
 	}
 	mediaPath := filepath.Join(t.TempDir(), "synthetic-frame.mp4")
-	create := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c=red:s=96x54:d=3", "-t", "3", "-pix_fmt", "yuv420p", mediaPath)
+	create := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c=red:s=96x54:r=1:d=100", "-t", "100", "-pix_fmt", "yuv420p", mediaPath)
 	if output, err := create.CombinedOutput(); err != nil {
 		t.Fatalf("create synthetic local video: %v: %s", err, output)
 	}
@@ -81,6 +83,10 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	m.cfgAppearance = config.Appearance{ImageBackend: "unicode", VideoArtwork: "auto"}
 	m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic PTY fixture"}
 	tb.artworkGen = 1
+	tb.q.Replace(
+		queue.Item{ID: "synthetic-current", Title: "Synthetic red frame", Source: queue.Source{Path: mediaPath, MIME: "video/mp4"}},
+		queue.Item{ID: "synthetic-next", Title: "Next synthetic clip", Source: queue.Source{Path: mediaPath, MIME: "video/mp4"}},
+	)
 	artMsg, ok := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
 	if !ok || artMsg.err != nil || len(artMsg.data) == 0 || artMsg.artworkPath != mediaPath {
 		t.Fatalf("could not prepare actual synthetic video artwork for F1: valid=%v path=%q bytes=%d err=%v", ok, artMsg.artworkPath, len(artMsg.data), artMsg.err)
@@ -97,6 +103,9 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	}
 	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
+	}
+	if tb.q.Len() != 2 || tb.q.Index() != 0 || !m.autoAdvance {
+		t.Fatalf("F1 queue fixture is not current/next with auto-advance enabled: len=%d current=%d auto=%v", tb.q.Len(), tb.q.Index(), m.autoAdvance)
 	}
 	if !recoveryFlow {
 		time.Sleep(1200 * time.Millisecond)
@@ -135,7 +144,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	if play > 8 {
 		t.Fatalf("F1 recovery sent repeated blind Play commands: %d all=%v", play, keys)
 	}
-	t.Logf("real F1 PTY %dx%d loopback observed finite ECP commands: Fwd=%d Rev=%d Play=%d; artwork=real synthetic ffmpeg frame", m.width, m.height, fwd, rev, play)
+	t.Logf("real F1 PTY %dx%d loopback observed finite ECP commands: Fwd=%d Rev=%d Play=%d; artwork=real synthetic ffmpeg frame; queue=current %q, next %q; auto-advance=%v", m.width, m.height, fwd, rev, play, "Synthetic red frame", "Next synthetic clip", m.autoAdvance)
 }
 
 // TestPTYF2RemoteDesign displays the real dedicated remote view in an isolated
@@ -145,10 +154,21 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	if os.Getenv("CASTUI_PTY_REMOTE") != "1" {
 		t.Skip("requires an explicitly allocated PTY and synthetic remote session")
 	}
-	m, session := newRokuModel(t)
+	m, session := newTextRokuModel(t)
 	m.remoteOpen = true
 	m.remoteFocus = "up"
 	m.tab().workspace.mode = workspaceRemote
+	appsFixture := os.Getenv("CASTUI_PTY_REMOTE_APPS") == "1"
+	if appsFixture {
+		m.remoteAppMode = true
+		m.remoteAppLoaded = true
+		m.remoteAppList = []remote.App{
+			{ID: "782875", Name: "Media Player"},
+			{ID: "12", Name: "YouTube"},
+			{ID: "13", Name: "Demo Channel"},
+		}
+		m.remoteAppIdx = 1
+	}
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
@@ -156,14 +176,23 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
 	}
-	want := []string{"left", "down", "home"}
-	if strings.Join(session.calls, ",") != strings.Join(want, ",") {
-		t.Fatalf("PTY remote commands=%v, want keyboard Tab/Enter left, Ctrl+Down/Enter down, and Home click", session.calls)
+	visualOnly := os.Getenv("CASTUI_PTY_VISUAL_ONLY") == "1"
+	if visualOnly {
+		t.Logf("real F2 PTY visual capture %dx%d; synthetic Roku session; app picker fixture=%t; keyboard/mouse input was confined to local fake session", m.width, m.height, appsFixture)
+		return
+	}
+	if !appsFixture {
+		want := []string{"left", "down", "home"}
+		if strings.Join(session.calls, ",") != strings.Join(want, ",") {
+			t.Fatalf("PTY remote commands=%v, want keyboard Tab/Enter left, Ctrl+Down/Enter down, and Home click", session.calls)
+		}
+	} else if appsFixture && len(session.calls) > 1 || (appsFixture && len(session.calls) == 1 && session.calls[0] != "launch_app") {
+		t.Fatalf("PTY app picker sent unexpected commands: %v", session.calls)
 	}
 	if m.width >= 80 && m.currentRemoteLayout() == "physical" && m.remoteFullBodyWidth() <= remoteBodyW {
 		t.Fatalf("wide terminal did not get the spacious F2 body: width=%d body=%d", m.width, m.remoteFullBodyWidth())
 	}
-	t.Logf("real F2 PTY %dx%d; remote layout=%s; keyboard Tab/Enter=left, Ctrl+Down/Enter=down, mouse click=home; commands=%v", m.width, m.height, m.currentRemoteLayout(), session.calls)
+	t.Logf("real F2 PTY %dx%d; remote layout=%s; app_picker=%t; keyboard/mouse fixture; commands=%v", m.width, m.height, m.currentRemoteLayout(), appsFixture, session.calls)
 }
 
 // TestPTYF1ExplicitRokuStatusRefresh is driven by a controlling PTY. The

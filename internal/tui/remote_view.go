@@ -63,6 +63,10 @@ var (
 	btnFocus   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
 	btnFlash   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("2"))
 	btnDim     = lipgloss.NewStyle().Foreground(lipgloss.Color("8"))
+	btnNav     = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("14"))
+	btnDpad    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("15")).Background(lipgloss.Color("24"))
+	btnOK      = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
+	btnLevel   = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("11"))
 	btnPlay    = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("2"))
 	btnPlayFoc = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("0")).Background(lipgloss.Color("6"))
 	lcdStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("2")).Background(lipgloss.Color("0"))
@@ -76,93 +80,97 @@ func (m *Model) remoteView() string {
 		return titleStyle.Render("mando") + m.remoteTargetView()
 	}
 	tb := m.tab()
-	if (m.height > 0 && m.height <= 20 || m.currentRemoteLayout() == "compact") && !m.remotePairOpen && !m.remotePairStarting && !m.remoteTextOpen && !m.remoteAppMode && !m.remoteAppManual && !m.remoteTransportOpen && !m.remoteTargetOpen {
+	if (m.height > 0 && m.height <= 20 || m.currentRemoteLayout() == "compact") && !m.remotePairOpen && !m.remotePairStarting && !m.remoteTextOpen && !m.remoteAppManual && !m.remoteTransportOpen && !m.remoteTargetOpen {
+		if m.remoteAppMode {
+			return m.remoteCompactAppsView(tb)
+		}
 		return m.remoteCompactView(tb)
+	}
+	if m.remoteAppMode && (m.width < 92 || m.height <= 0 || m.height < 24) {
+		return m.remoteAppsPage(tb, false)
 	}
 	bodyW := m.remoteFullBodyWidth()
 	l := m.beginRemoteLayoutForWidth(tb, bodyW)
-	// Shell origin (0,3) in the un-aligned frame; placeInFrame shifts it
-	// by the alignment offset afterwards so hit-testing matches the draw.
-	if l != nil {
-		defer func() {
-			chromeLines := 0
-			if tb != nil && tb.workspace.mode == workspaceRemote {
-				chromeLines = m.workspaceChromeLineCount(tb)
-			}
-			l.placeAt(0, 3+chromeLines, m.width, m.height)
-			m.remoteLayout.Store(l)
-		}()
+	controller := m.shellForModeWidth(bodyW).Render(m.remoteBodyWith(l, tb))
+	showSidePanel := m.width >= 92 && m.height >= 24
+	frame := controller
+	var appRows []remoteAppPanelRow
+	if showSidePanel {
+		panel, rows := m.remoteAppsPanel(28, bodyYVolume+1)
+		frame = lipgloss.JoinHorizontal(lipgloss.Top, controller, "  ", panel)
+		appRows = rows
+	}
+	frameWidth := lipgloss.Width(frame)
+	originX := 0
+	if m.width > frameWidth {
+		originX = (m.width - frameWidth) / 2
+	}
+	chromeLines := 0
+	if tb != nil && tb.workspace.mode == workspaceRemote {
+		chromeLines = m.workspaceChromeLineCount(tb)
+	}
+	originY := 2 + chromeLines
+	l.placeAt(originX, originY, m.width, m.height)
+	l.appOnly = m.remoteAppMode
+	if showSidePanel && len(appRows) > 0 {
+		panelX := originX + lipgloss.Width(controller) + 2
+		for _, row := range appRows {
+			l.appHits = append(l.appHits, remoteAppHit{
+				x0: panelX + 2, x1: panelX + 29,
+				y: originY + 1 + row.line, index: row.index, id: row.id,
+			})
+		}
+	}
+	m.remoteLayout.Store(l)
+	header := m.remoteHeader(tb)
+	footer := "Tab foco · Enter activar · Flechas navegar · Esc cerrar"
+	if caps := m.liveRemoteCaps(); caps != nil && caps.Supported(remote.CmdLaunchApp) {
+		footer = "Tab foco · Enter activar · Flechas navegar · l apps · Esc cerrar"
+	}
+	if m.isASCII() {
+		footer = "Tab foco - Enter activar - flechas navegar - Esc cerrar"
+		if caps := m.liveRemoteCaps(); caps != nil && caps.Supported(remote.CmdLaunchApp) {
+			footer = "Tab foco - Enter activar - flechas navegar - l apps - Esc cerrar"
+		}
 	}
 	var b strings.Builder
-	b.WriteString(titleStyle.Render("mando") + mutedStyle.Render("  mando físico"))
-	mode := "película"
-	if m.remoteFull {
-		mode = "completo"
-	}
-	modeSep := "  ·  "
-	if m.isASCII() {
-		modeSep = "  -  "
-	}
-	b.WriteString(mutedStyle.Render(modeSep + mode + " (a)"))
-	b.WriteString("\n")
-	if tb != nil {
-		sep := "  ·  "
-		if m.isASCII() {
-			sep = "  -  "
+	b.WriteString(header + "\n" + frame)
+	if m.remoteErr != "" {
+		b.WriteString("\n" + errorStyle.Render(m.remoteErr))
+	} else if !m.remoteFocusOK(tb) {
+		if fb, ok := buttonByID(m.remoteFocus); ok {
+			b.WriteString("\n" + warnStyle.Render(fb.name+" no está disponible en este mando"))
 		}
-		target := tb.dev.String()
+	}
+	b.WriteString("\n" + footerStyle.Render(m.truncate(footer, m.width)))
+	if m.remoteTransportOpen {
+		b.WriteString(m.remoteTransportView())
+	}
+	if m.remotePairOpen || m.remotePairStarting {
+		b.WriteString(m.remotePairView())
+	}
+	if m.remoteTextOpen || m.remoteAppManual {
+		b.WriteString(m.remoteTextAppsView())
+	}
+	return b.String()
+}
+
+func (m *Model) remoteHeader(tb *tab) string {
+	name := "sin destino"
+	if tb != nil {
+		name = tb.dev.Name
 		if m.devicesSvc != nil && m.remoteDeviceID != "" {
-			if physical, ok := m.devicesSvc.Device(m.remoteDeviceID); ok {
-				target = physical.DisplayName
+			if physical, ok := m.devicesSvc.Device(m.remoteDeviceID); ok && physical.DisplayName != "" {
+				name = physical.DisplayName
 			}
 		}
-		b.WriteString(mutedStyle.Render(m.truncate(target+sep+providerLabel(m.remoteProvider()), m.width)))
 	}
-	b.WriteString("\n" + infoStyle.Render(m.truncate(m.remoteStatusLine(), m.width)) + "\n")
-	b.WriteString(m.shellForModeWidth(bodyW).Render(m.remoteBodyWith(l, tb)))
-	b.WriteString(m.remoteTransportView())
-	b.WriteString(m.remotePairView())
-	b.WriteString(m.remoteTextAppsView())
-	// Shell origin (0,3) is applied by the deferred Store above (before
-	// placeInFrame's alignment shift).
-	if m.remoteLast != "" {
-		b.WriteString("\n" + infoStyle.Render("último: "+m.remoteLast))
-	}
-	if m.remoteErr != "" {
-		b.WriteString("\n" + errorStyle.Render("! "+m.remoteErr))
-	}
-	if !m.remoteFocusOK(tb) {
-		if fb, ok := buttonByID(m.remoteFocus); ok {
-			b.WriteString("\n" + mutedStyle.Render(fb.name+": no disponible — "+m.buttonDisabledReason(tb, fb)))
-		}
-	}
+	sep := "  ·  "
 	if m.isASCII() {
-		b.WriteString("\n" + footerStyle.Render("tab/shift+tab o ctrl+flechas: foco - enter/space: activar - flechas: D-pad"))
-	} else {
-		b.WriteString("\n" + footerStyle.Render("Tab/Mayús+Tab o Ctrl+flechas: foco · Enter/espacio: activar · ←↑↓→: D-pad"))
+		sep = "  |  "
 	}
-	if modes := m.remoteModeShortcutsHint(); modes != "" {
-		b.WriteString("\n" + footerStyle.Render(modes))
-	}
-	shortcuts := m.remoteActionShortcutsHint()
-	closeHint := "esc cerrar · clic ratón"
-	if m.isASCII() {
-		closeHint = "esc cerrar - clic raton"
-	}
-	if shortcuts[1] != "" {
-		sep := " · "
-		if m.isASCII() {
-			sep = " - "
-		}
-		closeHint = shortcuts[1] + sep + closeHint
-	}
-	sep := " · "
-	if m.isASCII() {
-		sep = " - "
-	}
-	b.WriteString("\n" + footerStyle.Render("a completo"+sep+shortcuts[0]))
-	b.WriteString("\n" + footerStyle.Render(closeHint))
-	return b.String()
+	return titleStyle.Render("Mando") + mutedStyle.Render(sep+m.truncate(name, max(12, m.width-28))) +
+		"\n" + infoStyle.Render(m.remoteStatusLine()+sep+providerLabel(m.remoteProvider()))
 }
 
 // remoteFullBodyWidth uses available horizontal space in the dedicated F2
@@ -171,6 +179,9 @@ func (m *Model) remoteView() string {
 func (m *Model) remoteFullBodyWidth() int {
 	if m.width <= 0 {
 		return remoteBodyW
+	}
+	if m.width >= 92 {
+		return 46 // leaves a real, readable apps column beside the controller
 	}
 	w := m.width - 8 // outer shell, page gutter and a small breathing margin
 	if w < remoteBodyW {
@@ -213,18 +224,148 @@ func (m *Model) remoteCompactView(tb *tab) string {
 	name := "sin destino"
 	if tb != nil {
 		name = tb.dev.Name
+		if m.devicesSvc != nil && m.remoteDeviceID != "" {
+			if physical, ok := m.devicesSvc.Device(m.remoteDeviceID); ok && physical.DisplayName != "" {
+				name = physical.DisplayName
+			}
+		}
 	}
 	sep := " · "
 	if m.isASCII() {
 		sep = " | "
 	}
-	line1 := m.truncate(titleStyle.Render("Mando")+mutedStyle.Render(sep+name), m.width)
+	line1 := m.truncate(titleStyle.Render("MANDO")+mutedStyle.Render(sep+name), m.width)
 	line2 := m.truncate(infoStyle.Render(m.remoteStatusLine()+sep+providerLabel(m.remoteProvider())), m.width)
-	help := "Tab/⇧Tab foco · Enter/espacio activa"
+	help := "Tab foco · Enter · flechas"
+	if caps := m.liveRemoteCaps(); caps != nil && caps.Supported(remote.CmdLaunchApp) {
+		help += " · l apps"
+	}
 	if m.isASCII() {
-		help = "Tab/Shift+Tab foco - Enter/Space activa"
+		help = "Tab foco - Enter - flechas"
+		if caps := m.liveRemoteCaps(); caps != nil && caps.Supported(remote.CmdLaunchApp) {
+			help += " - l apps"
+		}
 	}
 	return line1 + "\n" + line2 + "\n" + m.shellForModeWidth(w).Render(m.remoteBodyWith(l, tb)) + "\n" + footerStyle.Render(m.truncate(help, m.width))
+}
+
+type remoteAppPanelRow struct {
+	index int
+	id    string
+	line  int // content-relative row inside the bordered panel
+}
+
+func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remoteAppPanelRow) {
+	if innerWidth < 20 {
+		innerWidth = 20
+	}
+	lines := make([]string, 0, contentHeight)
+	lines = append(lines, infoStyle.Render("APLICACIONES"))
+	var rows []remoteAppPanelRow
+	if !m.remoteAppMode {
+		caps := m.liveRemoteCaps()
+		if caps != nil && caps.Supported(remote.CmdLaunchApp) {
+			lines = append(lines, mutedStyle.Render("Pulsa l para ver apps"), "", "La cruceta queda activa.")
+		} else {
+			lines = append(lines, mutedStyle.Render("Este mando no ofrece apps."), "", "Los demás controles siguen disponibles.")
+		}
+		lines = append(lines, "", mutedStyle.Render("Teclas editables en Ajustes"))
+	} else if m.remoteAppErr != "" {
+		lines = append(lines, errorStyle.Render("No se pudo cargar la lista"), "", mutedStyle.Render("l para reintentar"))
+	} else if !m.remoteAppLoaded {
+		lines = append(lines, mutedStyle.Render("Buscando apps del TV…"), "", mutedStyle.Render("Esc vuelve al mando"))
+	} else if len(m.remoteAppList) == 0 {
+		lines = append(lines, mutedStyle.Render("El TV no informó apps."), "", mutedStyle.Render("Esc vuelve al mando"))
+	} else {
+		lines = append(lines, mutedStyle.Render(fmt.Sprintf("%d aplicaciones", len(m.remoteAppList))), "")
+		maxRows := max(1, contentHeight-6)
+		start := 0
+		if m.remoteAppIdx >= maxRows {
+			start = m.remoteAppIdx - maxRows + 1
+		}
+		end := min(len(m.remoteAppList), start+maxRows)
+		for i := start; i < end; i++ {
+			app := m.remoteAppList[i]
+			label := m.truncate(appLabel(app), innerWidth-5)
+			prefix := "  "
+			if i == m.remoteAppIdx {
+				prefix = "› "
+				if m.isASCII() {
+					prefix = "> "
+				}
+				label = btnFocus.Render(label)
+			}
+			rows = append(rows, remoteAppPanelRow{index: i, id: app.ID, line: len(lines)})
+			lines = append(lines, prefix+label)
+		}
+		if end < len(m.remoteAppList) {
+			lines = append(lines, mutedStyle.Render(fmt.Sprintf("… %d más", len(m.remoteAppList)-end)))
+		}
+		lines = append(lines, "", mutedStyle.Render("↑/↓ mueve · Enter abre · Esc vuelve"))
+	}
+	for len(lines) < contentHeight {
+		lines = append(lines, "")
+	}
+	if len(lines) > contentHeight {
+		lines = lines[:contentHeight]
+	}
+	border := lipgloss.RoundedBorder()
+	if m.isASCII() {
+		border = lipgloss.Border{Top: "-", Bottom: "-", Left: "|", Right: "|", TopLeft: "+", TopRight: "+", BottomLeft: "+", BottomRight: "+"}
+	}
+	style := lipgloss.NewStyle().Width(innerWidth).Height(contentHeight).Border(border).BorderForeground(accentColor).Padding(0, 1)
+	return style.Render(strings.Join(lines, "\n")), rows
+}
+
+func (m *Model) remoteCompactAppsView(tb *tab) string {
+	return m.remoteAppsPage(tb, true)
+}
+
+func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
+	chromeLines := 0
+	if tb != nil && tb.workspace.mode == workspaceRemote {
+		chromeLines = m.workspaceChromeLineCount(tb)
+	}
+	contentHeight := 17
+	if compact {
+		contentHeight = min(10, max(9, m.height-chromeLines-5))
+	}
+	if m.height > 0 && m.height < chromeLines+2+contentHeight+2+1 {
+		m.remoteLayout.Store(nil)
+		return titleStyle.Render("Aplicaciones") + "\n" + warnStyle.Render("Terminal demasiado corto; amplía o redimensiona.")
+	}
+	innerWidth := max(20, m.width-6)
+	if compact && innerWidth > remoteBodyW {
+		innerWidth = remoteBodyW
+	}
+	panel, rows := m.remoteAppsPanel(innerWidth, contentHeight)
+	outerWidth := lipgloss.Width(panel)
+	originX := max(0, (m.width-outerWidth)/2)
+	originY := chromeLines + 2
+	l := m.beginRemoteLayoutForSize(tb, max(remoteMinBodyW, innerWidth), compactBodyH, true)
+	l.appOnly = true
+	l.placeAt(originX, originY, m.width, m.height)
+	for _, row := range rows {
+		l.appHits = append(l.appHits, remoteAppHit{x0: originX + 2, x1: originX + outerWidth - 3, y: originY + 1 + row.line, index: row.index, id: row.id})
+	}
+	m.remoteLayout.Store(l)
+	name := "TV"
+	if tb != nil && tb.dev.Name != "" {
+		name = tb.dev.Name
+	}
+	help := "↑/↓ mover · Enter abrir · Esc mando"
+	if m.isASCII() {
+		help = "arriba/abajo mover - Enter abrir - Esc mando"
+	}
+	count := fmt.Sprintf("%d disponibles", len(m.remoteAppList))
+	if m.remoteAppErr != "" {
+		count = "No se pudo cargar la lista"
+	} else if !m.remoteAppLoaded {
+		count = "Cargando apps del TV…"
+	}
+	return m.truncate(titleStyle.Render("APLICACIONES")+mutedStyle.Render(" · "+name), m.width) + "\n" +
+		m.truncate(infoStyle.Render(count), m.width) + "\n" +
+		panel + "\n" + footerStyle.Render(m.truncate(help, m.width))
 }
 
 // remoteTextAppsView renders the generic text-input / app-launch
@@ -665,17 +806,29 @@ func (m *Model) lcdLine1(tb *tab, w int) string {
 
 func (m *Model) lcdLine2(tb *tab, w int) string {
 	left := " --:-- / --:-- "
-	state := "IDLE"
+	state := "Detenido"
 	if tb != nil {
 		dur := m.duration(tb)
 		left = fmt.Sprintf(" %s / %s ", formatDuration(tb.state.Position), formatDurationOrDash(dur))
-		state = tb.state.PlayerState
-		if state == "" {
-			state = "IDLE"
-		}
+		state = playbackLabel(tb.state.PlayerState)
 	}
 	s := left + strings.Repeat(" ", max(0, w-2-lipgloss.Width(left)-len(state)-1)) + state + " "
 	return lcdStyle.Render(m.padWidth(s, w-2))
+}
+
+func playbackLabel(state string) string {
+	switch state {
+	case "PLAYING":
+		return "Reproduciendo"
+	case "PAUSED":
+		return "En pausa"
+	case "BUFFERING", "LOADING":
+		return "Cargando"
+	case "IDLE", "":
+		return "Detenido"
+	default:
+		return "Estado no disponible"
+	}
 }
 
 func padWidth(s string, w int) string {
@@ -853,7 +1006,18 @@ func (m *Model) buttonCell(tb *tab, id string, slot int, compact ...bool) string
 	case !enabled:
 		st = btnDim
 	default:
-		st = btnFace
+		switch id {
+		case "back", "home", "info":
+			st = btnNav
+		case "up", "down", "left", "right":
+			st = btnDpad
+		case "ok":
+			st = btnOK
+		case "volminus", "volplus", "mute", "unmute":
+			st = btnLevel
+		default:
+			st = btnFace
+		}
 	}
 	isCompact := len(compact) > 0 && compact[0]
 	face := "[" + label + "]"
@@ -885,7 +1049,7 @@ func (m *Model) compactButtonLabel(tb *tab, id string) string {
 	case "home":
 		return "Inicio"
 	case "info":
-		return "Options"
+		return "Opciones"
 	case "prev":
 		return "|◀"
 	case "replay":

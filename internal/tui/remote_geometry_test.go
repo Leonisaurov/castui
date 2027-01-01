@@ -189,7 +189,7 @@ func checkGeometry(t *testing.T, m *Model, mode string) {
 }
 
 func TestDedicatedRemoteUsesSpaceAndNamesControlGroups(t *testing.T) {
-	for _, tc := range []struct{ width, want int }{{40, remoteBodyW}, {80, 64}, {100, 64}, {160, 64}} {
+	for _, tc := range []struct{ width, want int }{{40, remoteBodyW}, {80, 64}, {100, 46}, {160, 46}} {
 		m, _ := newTestModel(t)
 		m.width = tc.width
 		if got := m.remoteFullBodyWidth(); got != tc.want {

@@ -32,12 +32,14 @@ merge or release. Leave physical qualification explicitly NOT TESTED.
    responsive layout fixtures remain covered. A deterministic fixture ran in
    a real 40x18 Linux PTY; owner terminal, Kitty/SIXEL and physical mouse
    behavior remain NOT TESTED.
-4. **TUI quality.** Check available design, Bubble Tea and mouse skills
-   (including mousebot), owner repositories and official terminal references.
-   Document actual sources used. Improve hierarchy, density, tabs, focus,
-   visible shortcuts, Settings discoverability and scroll on every screen.
-   Capture real fixture terminal frames or PTY transcripts at compact,
-   medium and wide sizes with deterministic keyboard/mouse snapshots.
+4. **TUI quality — owner visual review gate in Phase LX.** F2 now uses a
+   controller-shaped layout with a centered D-pad/OK, separated navigation,
+   transport and volume groups, and a capability-gated apps panel. Compact
+   mode deliberately reduces the panel while keeping primary controls visible.
+   Real PTY captures and synthetic input evidence are in
+   `docs/evidence/f2-controller-design.md`. The owner should review the new
+   captures before reusable-core extraction starts; extraction is not part of
+   this phase.
 
 Android credential signer and certificate integration stays separate,
 fail-closed and contingent on a supported provider and consent lifecycle.

@@ -29,9 +29,21 @@ type remoteLayout struct {
 	screenH   int
 	rows      []remoteRow // button rows, body-relative
 	seek      remoteSeekGeom
+	appOnly   bool
+	appHits   []remoteAppHit
 	originX   int // absolute shell origin (set by the embedding view)
 	originY   int
 	hasOrigin bool
+}
+
+// remoteAppHit is a visible application row from the latest rendered frame.
+// It captures both index and ID so a stale click cannot launch a replacement
+// row after an asynchronous app-list refresh.
+type remoteAppHit struct {
+	x0, x1 int
+	y      int
+	index  int
+	id     string
 }
 
 // Body line indices. computeRemoteLayout and the renderer share these
@@ -329,6 +341,14 @@ func (l *remoteLayout) hitAt(sx, sy int) (remoteHit, bool) {
 		return remoteHit{}, false
 	}
 	if (l.screenW > 0 && (sx < 0 || sx >= l.screenW)) || (l.screenH > 0 && (sy < 0 || sy >= l.screenH)) {
+		return remoteHit{}, false
+	}
+	for _, app := range l.appHits {
+		if sy == app.y && sx >= app.x0 && sx <= app.x1 {
+			return remoteHit{kind: "app", index: app.index, appID: app.id}, true
+		}
+	}
+	if l.appOnly {
 		return remoteHit{}, false
 	}
 	bx := sx - (l.originX + 2) // border(1) + padding(1)

@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -134,7 +135,7 @@ func TestRemoteAppsModeLaunches(t *testing.T) {
 	}
 	view := renderString(m)
 	if !strings.Contains(view, "Netflix") {
-		t.Fatalf("apps view missing entries:\n%s", view)
+		t.Fatalf("apps view missing entries (width=%d height=%d appMode=%t compact=%q):\n%s", m.width, m.height, m.remoteAppMode, m.currentRemoteLayout(), view)
 	}
 	update(t, m, key("down"))
 	if m.remoteAppIdx != 1 {
@@ -160,6 +161,47 @@ func TestRemoteAppsModeLaunches(t *testing.T) {
 	if m.remoteAppMode {
 		t.Fatal("app mode should close after launch")
 	}
+}
+
+func TestRemoteAppPickerResponsiveAndMouseSelectsOnlyVisibleRows(t *testing.T) {
+	for _, size := range []struct{ width, height int }{{40, 18}, {100, 40}} {
+		t.Run(fmt.Sprintf("%dx%d", size.width, size.height), func(t *testing.T) {
+			m, r := newTextRokuModel(t)
+			m.width, m.height = size.width, size.height
+			m.remoteOpen = true
+			m.remoteAppMode = true
+			m.remoteAppLoaded = true
+			m.remoteAppList = []remote.App{{ID: "782875", Name: "Media Player"}, {ID: "12", Name: "YouTube"}}
+			m.remoteAppIdx = 1
+			m.tab().workspace.mode = workspaceRemote
+			view := stripANSI(m.remoteView())
+			if !strings.Contains(view, "YouTube") || !strings.Contains(view, "APLICACIONES") {
+				t.Fatalf("visible app picker missing on %dx%d:\n%s", size.width, size.height, view)
+			}
+			l := m.layout()
+			if l == nil || !l.appOnly || len(l.appHits) != 2 {
+				t.Fatalf("app-only hit geometry missing: %+v", l)
+			}
+			hit := l.appHits[1]
+			_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: hit.x0, Y: hit.y, Action: tuiMousePress, Button: tuiMouseLeft}))
+			if cmd == nil {
+				t.Fatal("visible app click did not dispatch")
+			}
+			update(t, m, cmd())
+			if !r.has("launch_app") || !containsString(r.args, "12") {
+				t.Fatalf("app click dispatched wrong result: calls=%v args=%v", r.calls, r.args)
+			}
+		})
+	}
+}
+
+func containsString(values []string, want string) bool {
+	for _, value := range values {
+		if value == want {
+			return true
+		}
+	}
+	return false
 }
 
 func TestRemoteAppsUnsupportedExplains(t *testing.T) {

@@ -745,3 +745,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Physical devices, LAN and terminal backends | NOT TESTED | No receiver, LAN or physical terminal was contacted. See the reproducible owner-platform checklist in `docs/BLOCKERS.md`. |
 | Remaining Cloud-verifiable master-plan work | COMPLETE | No additional independent Cloud gate was found after nested-source coverage; retain physical, app, OS credential-provider and unsupported-terminal validations as explicit open gates. |
 | Hosted exact-SHA workflows | PASS | Final code SHA `5a0f206c98b8d0071589aee39f40b3fc3640c8b0`: CI 6/6 ([53088454557](https://github.com/Leonisaurov/castui/actions/runs/53088454557)), Termux Runtime 4/4 ([53088454545](https://github.com/Leonisaurov/castui/actions/runs/53088454545)), distribution 5/5 ([53088454561](https://github.com/Leonisaurov/castui/actions/runs/53088454561)); each query used the final commit SHA. Main remains `6ca3f74b9a851ec70ed5ebc0144330a1532fbec0`. |
+
+## Phase LX — F2 remote visual review gate
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Wide/compact F2 visual hierarchy | PASS — real PTY | Current-code captures at 100x40 and 40x18; D-pad/OK center, navigation/transport/volume groups and compact simplification. See `docs/evidence/f2-controller-design.md`. |
+| Apps panel and selection | PASS — synthetic fixture | Wide panel and compact page show three receiver-reported fixture apps. Visible-row mouse hit geometry checks both row index and app ID. |
+| F2 keyboard and primary mouse | PASS — real PTY | Tab/Enter, Ctrl+Down/Enter, primary Home click; exact fixture commands `[left down home]`. |
+| F1 art/progress/queue context | PASS — real PTY + synthetic MP4/ECP | Current generated FFmpeg frame, 10s receiver sample, 100s duration, current/next queue and finite `Fwd=1` input at both sizes. No physical playback claim. |
+| Settings discoverability | PASS — real PTY | F3 opened production Settings at 100x40; opt-in test exited cleanly. |
+| Local Go suite, vet and build | PASS | Full `go test -p=1 ./...`, `go vet ./...`, and `go build -p=1 ./...`; exact command output is in `docs/PROGRESS.md`. |
+| Physical Roku, apps and terminal behavior | NOT TESTED | Synthetic PTY and loopback only; no receiver, LAN or physical terminal used. |
+| Owner visual review | PENDING | Eleanor to review current screenshots before reusable-core extraction. |

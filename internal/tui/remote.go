@@ -1099,8 +1099,10 @@ func abs(v int) int {
 // to a button or the seek bar by checking a precomputed hit grid built
 // during View. mouseMsg coordinates are cell coordinates.
 type remoteHit struct {
-	kind   string // "button" | "seek"
+	kind   string // "button" | "seek" | "app"
 	id     string
+	appID  string
+	index  int
 	x0, x1 int
 	y      int
 	pct    int
@@ -1135,6 +1137,15 @@ func (m *Model) handleRemoteMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
 	h, ok := l.hitAt(msg.X, msg.Y)
 	if !ok {
 		return m, nil
+	}
+	if h.kind == "app" {
+		if !m.remoteAppMode || h.index < 0 || h.index >= len(m.remoteAppList) || m.remoteAppList[h.index].ID != h.appID {
+			return m, nil
+		}
+		app := m.remoteAppList[h.index]
+		m.remoteAppIdx = h.index
+		m.remoteAppMode = false
+		return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, app.ID, "app "+appLabel(app), "apps")
 	}
 	if h.kind == "seek" {
 		// Seeking is streaming-only; without a tab session it is honest

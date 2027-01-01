@@ -2536,3 +2536,61 @@ non-Linux secure-store backends remain NOT TESTED per `docs/BLOCKERS.md`.
 No additional Cloud implementation gate was found in this bounded review.
 Reusable-core extraction and a static facade remain future owner-approved
 work; this checkpoint does not begin either refactor.
+
+## Phase LX — owner review of the F2 remote design
+
+The bounded visual polish pass addresses the owner feedback that the previous
+F2 screenshots did not read as a better remote. The wide view now centers the
+D-pad/OK inside a controller-shaped surface, separates navigation,
+playback/transport and volume groups, and gives reported apps their own panel.
+The compact view drops the panel and preserves the primary controls. The app
+panel has visible-row mouse geometry tied to both the current app ID and row;
+clicking outside those rows or while the app page is active cannot fall
+through to a remote control. The physical `Options` action is labeled
+`Opciones` in Spanish. The duplicate group legend above the controls was
+removed, and the wide controller reserves a readable app column.
+
+Design reference used: [Roku Voice Remote Pro 2nd Edition](https://www.roku.com/en-us/products/accessories/roku-voice-remote-pro-2nd-edition)
+and [Roku remote on your phone](https://support.roku.com/article/roku-remote-on-your-phone).
+No TUI, Bubble Tea, mouse or design skill was available in the native skill
+catalog for this run; none is claimed or installed. These references informed
+control grouping only. Protocol support and enabled state still gate buttons.
+
+Real current-code PTY images and reproducibility details are listed in
+`docs/evidence/f2-controller-design.md`. They show F2 wide and compact,
+synthetic app lists, F1 wide and compact with a frame generated from a local
+synthetic MP4, and Settings. A controlling wide F2 PTY received Tab/Enter,
+Ctrl+Down/Enter and a primary mouse click; the session recorder reported
+`commands=[left down home]`. Both F1 PTY sizes accepted an actual Right seek
+input; the loopback ECP fixture reported `Fwd=1 Rev=0 Play=1`, with current and
+next queue entries and auto-advance enabled. These are actual PTY renders and
+synthetic receiver fixtures, not screenshots from a physical Roku or owner
+terminal.
+
+Focused tests passed after changing the stale geometry/label expectations:
+
+```text
+$ env GOPATH=/tmp/castui-gopath GOCACHE=/tmp/castui-gocache GOMAXPROCS=1 GOMEMLIMIT=1GiB /tmp/go1275/go/bin/go test -p=1 -count=1 -timeout=3m ./internal/tui -run 'TestDedicatedRemoteUsesSpaceAndNamesControlGroups|TestCompactRemoteShowsEveryPrimaryButtonAndProgress|TestRemoteAppPickerResponsiveAndMouseSelectsOnlyVisibleRows|TestPTYF2RemoteDesign|TestPTYInteractiveResizeAndSettings'
+ok   github.com/leonisauro/castui/internal/tui 0.039s
+```
+
+Full local qualification on Go 1.27.5, Linux amd64, serial execution and a
+1 GiB Go memory limit:
+
+```text
+$ env GOPATH=/tmp/castui-gopath GOCACHE=/tmp/castui-gocache GOMAXPROCS=1 GOMEMLIMIT=1GiB /tmp/go1275/go/bin/go test -p=1 -count=1 -timeout=20m ./...
+ok   github.com/leonisauro/castui/internal/tui 61.161s
+ok   github.com/leonisauro/castui/internal/websocket 0.006s
+```
+
+All packages passed; the output also listed successful `ok` results for
+`cmd/castui`, adb, cast, config, device, devicesvc, dlna, media, probe, queue,
+remote, the Android TV and LG adapters, resolve, Roku, streaming, and
+termimage. `go vet ./...` and `go build -p=1 ./...` both exited 0 with no
+diagnostics. Hosted CI, Termux Runtime and distribution must be recorded for
+the resulting exact commit before calling this phase qualified.
+
+Physical Roku, actual receiver apps, physical terminal sizing/mouse behavior,
+and Kitty/SIXEL remain NOT TESTED. This phase changes no transport behavior.
+Next step is Eleanor's review of these screenshots; only after that gate,
+continue to the separately authorized reusable-core extraction.
