@@ -16,13 +16,15 @@ The app picker only handles a click when the latest rendered row is visible
 and its captured app ID still matches. The wide apps panel and compact
 app-only page both use that same rule.
 
-## Images
+## Saved reference images from the prior checkpoint
 
-These PNGs are captures of the running Bubble Tea application in the shared
-Xfce Terminal. `stty` set the controlling PTY size; ImageMagick captured the
-actual terminal window and the files were cropped to the terminal viewport.
-They are not mockups. The receiver, applications, IP, queue and video are
-synthetic fixtures.
+The repository PNGs below are real Bubble Tea/Xfce Terminal captures, but they
+were produced for the earlier code checkpoint `29deb6ca8807c9074ff970b1aa2efdb30f0ecab4`.
+They are retained as a visual reference and are not presented as screenshots
+of the current gallery candidate. The current code's F2 app picker at 100x40
+and 40x18, F1 playback at both sizes, and Settings at 100x40 were captured in
+the checkpoint conversation from current-source controlling PTYs. The
+receiver, apps, IP, queue and video in those runs are synthetic fixtures.
 
 - [F2 wide controller, 100x40](castui-f2-controller-100x40.png)
 - [F2 compact controller, 40x18](castui-f2-controller-40x18.png)
@@ -56,10 +58,12 @@ or `stty cols 40 rows 18`. Capture with `import -window "$WINDOWID" <png>` while
 that run a capture-only fixture. Each run passed and logged the requested PTY
 size and synthetic fixture mode.
 
-The live keyboard/mouse test used a 100x40 controlling PTY running the same
-production F2 view without `CASTUI_PTY_VISUAL_ONLY`. Inputs were Tab, Enter,
-Ctrl+Down, Enter, then a primary click on the visible Home button and Ctrl+C
-for test exit. The test result was:
+The earlier checkpoint's live keyboard/mouse test used a 100x40 controlling
+PTY running production F2. This checkpoint also received keyboard focus and a
+primary click on a visible app row in the current-source PTY. The row click
+stayed within the synthetic session. Current F1 fixtures accepted one Right
+seek at each viewport, and current Settings was opened through F3 in a 100x40
+PTY. Exact current commands and output are in `docs/PROGRESS.md`.
 
 ```text
 real F2 PTY 100x40; remote layout=physical; app_picker=false; keyboard/mouse fixture; commands=[left down home]

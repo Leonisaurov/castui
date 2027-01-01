@@ -771,4 +771,5 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Other protocol icons | NOT IMPLEMENTED / HONEST FALLBACK | No verified local icon source identified for LG/Android TV/Samsung. Apps stay text-only; no external lookup. |
 | Full suite, vet, build and race qualification | PASS — Go 1.27.5 | Full suite plus focused race suites passed serially under a 1 GiB memory limit; commands are in `docs/PROGRESS.md`. |
 | Real PTY screenshots | PASS — current source | F2 apps and F1 playback captured at 40x18 and 100x40 with synthetic session/media fixtures; images are attached in the checkpoint conversation. |
+| Hosted exact-SHA workflows | PASS | Code SHA `e35825c241c8cb7625e8aa5f1067660031b90c73`: CI 6/6 ([53214269452](https://github.com/Leonisaurov/castui/actions/runs/53214269452)), Termux Runtime 4/4 ([53214269509](https://github.com/Leonisaurov/castui/actions/runs/53214269509)), and distribution 5/5 ([53214269434](https://github.com/Leonisaurov/castui/actions/runs/53214269434)). |
 | Physical Roku/app, LAN and Kitty/SIXEL | NOT TESTED | No physical receiver or network is used; terminal graphics depend on real terminal support. |

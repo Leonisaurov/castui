@@ -2662,10 +2662,15 @@ $ stty cols 40 rows 18; CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_EXPECT_SIZE=40x18 ./.pt
 real F1 PTY 40x18 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic landscape FFmpeg frame; queue=current "Paisaje de prueba", next "Siguiente muestra"; auto-advance=true
 --- PASS: TestPTYF1SyntheticRokuPlayback
 PASS
+
+$ stty cols 100 rows 40; CASTUI_PTY_INTERACTION=1 CASTUI_PTY_EXPECT_SIZE=100x40 ./.pty-testbin -test.run '^TestPTYInteractiveResizeAndSettings$' -test.count=1 -test.v
+--- PASS: TestPTYInteractiveResizeAndSettings (11.10s)
+PASS
 ```
 
 Wide F2 also received real Tab and primary mouse input; an app-row click was
-confined to the fake session. F1 received one Right seek in each size. The
+confined to the fake session. Settings opened with F3 in a separate current
+100x40 PTY. F1 received one Right seek in each size. The
 poster comes from FFmpeg decoding a synthetic MP4 with no cover. No app or
 receiver network beyond loopback was used. These runs validate the app PTY and
 fixture input only; owner terminal, physical Roku/app, real receiver behavior
@@ -2693,5 +2698,12 @@ ok   github.com/leonisauro/castui/internal/remote/rokuadapter 1.064s
 ok   github.com/leonisauro/castui/internal/tui 66.481s
 ```
 
-The exact tested code commit and hosted workflow results will be appended once
-the normal branch push has completed and those runs finish.
+Exact code SHA `e35825c241c8cb7625e8aa5f1067660031b90c73` was pushed normally
+to `work/product-maturation-distribution`; all 15 hosted jobs passed on that
+exact SHA: CI 6/6 ([53214269452](https://github.com/Leonisaurov/castui/actions/runs/53214269452)),
+Termux Runtime 4/4
+([53214269509](https://github.com/Leonisaurov/castui/actions/runs/53214269509)),
+and distribution 5/5
+([53214269434](https://github.com/Leonisaurov/castui/actions/runs/53214269434)).
+The requested Engineering Exchange record was added and read back. Owner
+visual review remains the gate before reusable-core extraction.
