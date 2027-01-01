@@ -577,7 +577,7 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Isolation | PASS — local | Active playback/media URL, queue, registered identities and adapter settings remain intact when linking/unlinking. No session or routing code is changed. |
 | Production PTY | PASS — local | 40x18 and 100x40 real controlling PTYs: explicit target selection, confirmation, persisted link, return to picker, clean quit. Raw ANSI evidence in `docs/evidence/device-links/`. |
 | Full Go, vet, build | PASS — local | Go 1.27.5; `go test -p=1 -count=1 -timeout=20m ./...`, `go vet -p=1 ./...`, and `go build -p=1 ./...`. |
-| Hosted exact-SHA workflows | PENDING | CI, Termux Runtime and distribution will qualify the pushed source SHA. |
+| Hosted exact-SHA workflows | PASS | Code SHA `9539e14cfd110b1f66326a8ec79269140aada3ba`: CI 6/6 ([53078750523](https://github.com/Leonisaurov/castui/actions/runs/53078750523)), Termux Runtime 4/4 ([53078750546](https://github.com/Leonisaurov/castui/actions/runs/53078750546)), and distribution 5/5 ([53078750490](https://github.com/Leonisaurov/castui/actions/runs/53078750490)); all three exact `head_sha`. |
 | Device / LAN behavior | NOT TESTED | Synthetic identities only; no physical receiver or LAN was accessed. |
 
 ## Phase L — canceled seek query ownership

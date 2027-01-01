@@ -8,8 +8,10 @@ build, and production PTYs at 40x18 and 100x40 passed locally. It links two
 explicitly selected persistent protocol identities, pins verified endpoint
 fingerprints, and fails closed on provisional, unverified, duplicate, changed,
 or conflicting identities. It does not merge registry entries or touch
-credentials, sessions, routing, queue, or device settings. Hosted exact-SHA
-qualification is pending. Physical device and LAN behavior remain NOT TESTED.
+credentials, sessions, routing, queue, or device settings. Exact code SHA
+`9539e14cfd110b1f66326a8ec79269140aada3ba` passed CI 6/6 (run
+`53078750523`), Termux Runtime 4/4 (`53078750546`), and distribution 5/5
+(`53078750490`). Physical device and LAN behavior remain NOT TESTED.
 See Phase LV in `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
 
 ## Phase XXIII — stabilization results (2026-12-30)

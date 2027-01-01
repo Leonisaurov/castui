@@ -2191,6 +2191,10 @@ settings are not reassigned or copied.
 Local qualification (Go 1.27.5, Linux amd64, one worker, 1 GiB memory limit):
 
 ```text
+$ go test -p=1 -count=1 -timeout=90s -v ./internal/config ./internal/device ./internal/tui -run 'TestDevicePresentation|TestUnlinkPresentationPairOnlyChangesLinkPreference|TestPresentationLinkRejectsWeakDuplicateAndConflictingMembers|TestSanitizePresentationLinksDropsCorruptAndOverlappingPairs|TestSameNameAndAddressDoNotMergeDifferentProtocolIdentities'
+PASS github.com/leonisauro/castui/internal/config (4 tests)
+PASS github.com/leonisauro/castui/internal/device (1 test)
+PASS github.com/leonisauro/castui/internal/tui (4 tests)
 $ go test -p=1 -count=1 -timeout=20m ./...
 ok   github.com/leonisauro/castui/cmd/castui 0.043s
 ok   github.com/leonisauro/castui/internal/config 0.039s
@@ -2207,9 +2211,18 @@ $ go build -p=1 ./...
 The two production PTY flows each exited 0: 40x18 (2,465 captured ANSI
 bytes) and 100x40 (3,407 bytes), each with five real key events and one
 persisted pair. Raw captures and reproduction notes are in
-[`docs/evidence/device-links/`](evidence/device-links/README.md). Hosted
-exact-SHA qualification is pending. Device hardware and LAN behavior remain
-NOT TESTED; this slice is a local presentation preference only.
+[`docs/evidence/device-links/`](evidence/device-links/README.md).
+
+Exact code SHA `9539e14cfd110b1f66326a8ec79269140aada3ba` passed hosted CI 6/6
+([53078750523](https://github.com/Leonisaurov/castui/actions/runs/53078750523)),
+Termux Runtime 4/4
+([53078750546](https://github.com/Leonisaurov/castui/actions/runs/53078750546)),
+and distribution 5/5
+([53078750490](https://github.com/Leonisaurov/castui/actions/runs/53078750490)).
+All three run records report the exact same `head_sha`.
+
+Device hardware and LAN behavior remain NOT TESTED; this slice is a local
+presentation preference only.
 
 ## Phase LIV — invalidate pre-seek DLNA completion proof
 
