@@ -44,7 +44,9 @@ type Session struct {
 	loading                 bool
 	statusQuerySeq          uint64
 	statusRefreshInFlight   bool
+	statusRefreshToken      uint64
 	seekStatusQueryInFlight bool
+	seekStatusQueryToken    uint64
 	loadCancel              context.CancelFunc
 	seeking                 bool
 	seekCancel              context.CancelFunc
@@ -371,11 +373,13 @@ func (s *Session) observeOwnedSeek(ctx context.Context, epoch, generation uint64
 	}
 	s.statusQuerySeq++
 	querySeq := s.statusQuerySeq
+	s.seekStatusQueryToken++
+	queryToken := s.seekStatusQueryToken
 	s.seekStatusQueryInFlight = true
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		if s.statusQuerySeq == querySeq {
+		if s.seekStatusQueryToken == queryToken {
 			s.seekStatusQueryInFlight = false
 		}
 		s.mu.Unlock()
@@ -831,11 +835,13 @@ func (s *Session) refreshStateAt(ctx context.Context, epoch, generation uint64, 
 	}
 	s.statusQuerySeq++
 	querySeq := s.statusQuerySeq
+	s.seekStatusQueryToken++
+	queryToken := s.seekStatusQueryToken
 	s.seekStatusQueryInFlight = true
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		if s.statusQuerySeq == querySeq {
+		if s.seekStatusQueryToken == queryToken {
 			s.seekStatusQueryInFlight = false
 		}
 		s.mu.Unlock()
@@ -882,11 +888,13 @@ func (s *Session) RefreshStatus(ctx context.Context) (cast.State, error) {
 	epoch, generation := s.loadEpoch, s.loadGeneration
 	s.statusQuerySeq++
 	querySeq := s.statusQuerySeq
+	s.statusRefreshToken++
+	refreshToken := s.statusRefreshToken
 	s.statusRefreshInFlight = true
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
-		if s.statusQuerySeq == querySeq {
+		if s.statusRefreshToken == refreshToken {
 			s.statusRefreshInFlight = false
 		}
 		s.mu.Unlock()

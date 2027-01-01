@@ -661,3 +661,19 @@ behavior remaining fail-closed and deterministic fixture coverage. Do not
 infer that policy from a `STOPPED` state alone. ECP still cannot identify a
 same-plugin/same-duration replacement, and no fixture establishes physical
 Roku timing.
+
+## Phase L — canceled seek query ownership
+
+The query-ordering sequence and the in-flight ownership marker are independent:
+an older seek query's defer clears only its own seek-query token, even when a
+newer explicit refresh has advanced the response-order sequence. The retained
+loopback regression covers delayed transport return after Pause and `r`; the
+next scheduled poll must still read and apply the receiver's 93s PLAYING state.
+
+Next implementation slice: DLNA natural-finish policy for ambiguous
+`STOPPED`. Keep automatic advancement disabled for that evidence class by
+default. If offering an explicit opt-in policy, require a previously owned
+URI, known positive duration, fresh position near the end, and successful
+transport status, then advance once only; an error, replacement, manual Stop,
+or missing/contradictory evidence must never qualify. State clearly that this
+opt-in accepts the remaining protocol ambiguity.

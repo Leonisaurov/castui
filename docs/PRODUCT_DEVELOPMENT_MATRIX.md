@@ -565,6 +565,17 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Roku F1 separate gestures | PASS | Three independently completed seek gestures; no extra Fwd/Rev after each release in loopback ECP fixture. |
 | PTY interaction | PARTIAL | Updated 100x40 test sends `ok` via Tab/Enter and mouse click; 40x18 real PTY passed before label-only change, but current compact relaunch timed out in desktop clipboard automation. |
 | Physical Roku / LAN | NOT TESTED | No physical receiver or network used. |
+
+## Phase L — canceled seek query ownership
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Independent canceled-seek/refresh regression | PASS — loopback | Before fix: status reads 2→2 and PAUSED 92s. After: reads 2→3 and PLAYING 93s. Test passed 10/10. |
+| Full native suite | PASS | Go 1.27.5, single worker, 1 GiB memory limit; `go test -p=1 -count=1 -timeout=20m ./...`. |
+| Selected race tests | PASS | `go test -race -p=1` on canceled-seek refresh, explicit refresh, and unknown-position polling regressions. |
+| `go vet ./...` | PASS | Go 1.27.5. |
+| Hosted exact-SHA workflows | PENDING | Not yet pushed/qualified. |
+| Physical Roku / LAN | NOT TESTED | Synthetic loopback ECP fixture only. |
 | Exact-SHA qualification | PASS | SHA `8025b42f37d549020dbed125d1c334c0087f06cb`: CI 6/6 ([53042649129](https://github.com/Leonisaurov/castui/actions/runs/53042649129)), Termux Runtime 4/4 ([53042649092](https://github.com/Leonisaurov/castui/actions/runs/53042649092)), distribution 5/5 ([53042649104](https://github.com/Leonisaurov/castui/actions/runs/53042649104)); full local test, vet and build passed. |
 
 ## Phase XLIII — focused F2 remote activation

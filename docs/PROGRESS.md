@@ -2039,3 +2039,22 @@ and Termux Runtime 4/4
 The first-attempt Termux run was 3/4 and is superseded by the successful
 corrected SHA. The later documentation-only checkpoint records these exact
 results; no merge or release was made.
+
+## Phase L — release seek-query ownership after a late cancelled response
+
+The independent Library reproducer
+`castui-acb29-cancelled-seek-independent.zip` was verified at SHA-256
+`17f35cb05bb716a520634305b2024b628a37b992dabc9235c6acf6eca62edd09` and
+identifies base code SHA `acb29be103055a30e91b24ef75991dff6b9cac94`. It
+reproduced a cancelled seek response returning after an explicit `r` refresh;
+the global ordering sequence then prevented the old seek defer from clearing
+its in-flight flag, freezing all later polls.
+
+Seek-status and explicit-refresh queries now have separate ownership tokens.
+Their defers clear only the matching query-class token, while the global
+sequence still rejects stale response application. The added real loopback
+regression first failed with reads 2→2 and PAUSED 92s; after the correction it
+passes with reads 2→3 and PLAYING 93s. The same test passed 10/10 repetitions.
+Full native Go tests and selected race tests passed; hosted exact-SHA
+qualification is pending for this phase. This fixture sends only the explicit
+Pause and does not contact hardware.
