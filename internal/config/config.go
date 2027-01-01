@@ -131,6 +131,11 @@ type State struct {
 	// AutoAdvance defaults to enabled when absent (legacy configs). A pointer
 	// preserves the distinction between an omitted setting and an explicit off.
 	AutoAdvance *bool `json:"auto_advance,omitempty"`
+
+	// DLNANearEndStopAsFinish explicitly opts into treating an otherwise
+	// ambiguous, renderer-reported STOPPED near the end of CastUI-owned media as
+	// natural completion. It is deliberately false for new and legacy configs.
+	DLNANearEndStopAsFinish bool `json:"dlna_near_end_stop_as_finish,omitempty"`
 }
 
 // CurrentVersion is the on-disk settings schema version written by Save.

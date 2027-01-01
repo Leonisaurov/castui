@@ -18,7 +18,7 @@ import (
 // the legacy "o" alignment overlay, which remains a quick alignment editor.
 //
 // Navigation: ↑/↓ (or k/j) move rows · ←/→/enter/space change value ·
-// tab/shift+tab switch group · 1..4 jump to group · enter on a keybinding
+// tab/shift+tab switch group · 1..5 jump to group · enter on a keybinding
 // captures the next key · backspace/delete resets/resets-to-default/removes ·
 // esc or C closes (q quits) · all changes persist immediately via saveConfig.
 
@@ -27,10 +27,18 @@ const (
 	fullTabKeybindings
 	fullTabDevices
 	fullTabAlignment
+	fullTabPlayback
 	fullTabCount
 )
 
-var fullSettingsTabs = []string{"Apariencia", "Teclas", "Dispositivos", "Alineación"}
+var fullSettingsTabs = []string{"Apariencia", "Teclas", "Dispositivos", "Alineación", "Avance"}
+
+func onOff(value bool) string {
+	if value {
+		return "activado"
+	}
+	return "desactivado"
+}
 
 // keybindingActions is the display order of editable actions. Every entry is
 // a real config.Keybindings key resolved by effectiveKey.
@@ -265,6 +273,8 @@ func (m *Model) fullSettingsRowCount() int {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
 		return 5
+	case fullTabPlayback:
+		return 2
 	case fullTabKeybindings:
 		return len(keybindingActions)
 	case fullTabDevices:
@@ -341,8 +351,40 @@ func (m *Model) fullSettingsAdjust(delta int) tea.Cmd {
 		}
 	case fullTabAlignment:
 		m.settingsSet(m.fullSettingsIdx, cycleAlignment(m.settingsCurrent(m.fullSettingsIdx), delta))
+	case fullTabPlayback:
+		if m.fullSettingsIdx == 0 {
+			old := m.autoAdvance
+			m.autoAdvance = !old
+			if m.saveConfig() {
+				m.fullSettingsMsg = "autoavance de cola: " + onOff(m.autoAdvance)
+			} else {
+				m.autoAdvance = old
+			}
+		} else if m.fullSettingsIdx == 1 {
+			m.settingsSetDLNANearEndStopAsFinish(!m.dlnaNearEndStopAsFinish)
+			if m.fullSettingsErr == "" {
+				m.fullSettingsMsg = "fin DLNA ambiguo: " + onOff(m.dlnaNearEndStopAsFinish)
+			}
+		}
 	}
 	return cmd
+}
+
+func (m *Model) settingsSetDLNANearEndStopAsFinish(enabled bool) {
+	old := m.dlnaNearEndStopAsFinish
+	m.dlnaNearEndStopAsFinish = enabled
+	if !m.saveConfig() {
+		m.dlnaNearEndStopAsFinish = old
+		return
+	}
+	if m.setDLNANearEndStopAsFinish != nil {
+		m.setDLNANearEndStopAsFinish(enabled)
+	}
+	for _, tb := range m.tabs {
+		if session, ok := tb.session.(interface{ SetNearEndStopAsFinish(bool) }); ok {
+			session.SetNearEndStopAsFinish(enabled)
+		}
+	}
 }
 
 func (m *Model) fullSettingsResetRow() {
@@ -365,6 +407,21 @@ func (m *Model) fullSettingsResetRow() {
 		m.saveConfig()
 		if m.fullSettingsErr != "" {
 			m.fullSettingsMsg = ""
+		}
+	case fullTabPlayback:
+		if m.fullSettingsIdx == 0 {
+			old := m.autoAdvance
+			m.autoAdvance = true
+			if !m.saveConfig() {
+				m.autoAdvance = old
+			} else {
+				m.fullSettingsMsg = "autoavance de cola: activado"
+			}
+		} else if m.fullSettingsIdx == 1 {
+			m.settingsSetDLNANearEndStopAsFinish(false)
+			if m.fullSettingsErr == "" {
+				m.fullSettingsMsg = "fin DLNA ambiguo: desactivado"
+			}
 		}
 	}
 }
@@ -488,7 +545,7 @@ func (m *Model) fullSettingsKey(key string) (tea.Model, tea.Cmd) {
 	case "shift+tab":
 		m.switchFullSettingsTab(-1)
 		return m, nil
-	case "1", "2", "3", "4":
+	case "1", "2", "3", "4", "5":
 		idx := int(key[0] - '1')
 		if idx >= 0 && idx < fullTabCount {
 			m.fullSettingsTab = idx
@@ -566,6 +623,13 @@ func (m *Model) fullSettingsRows(inner int) []string {
 		// old renderer hint consumed the last line at 40x18 and pushed Settings
 		// outside the viewport; global inheritance is already explicit in both
 		// per-device row values.
+	case fullTabPlayback:
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 0, "autoavance de cola", onOff(m.autoAdvance), inner))
+		dlnaValue := "no (por defecto)"
+		if m.dlnaNearEndStopAsFinish {
+			dlnaValue = "sí (acepta ambigüedad)"
+		}
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 1, "fin DLNA detenido cerca del final", dlnaValue, inner))
 	case fullTabKeybindings:
 		for i, action := range keybindingActions {
 			val := m.effectiveKey(action)
@@ -658,7 +722,7 @@ func (m *Model) fullSettingsView() string {
 	}
 
 	if compact {
-		short := []string{"Apariencia", "Teclas", "Dispositivos", "Alineación"}
+		short := []string{"Apariencia", "Teclas", "Dispositivos", "Alineación", "Avance"}
 		var first, second []string
 		for i, label := range short {
 			item := fmt.Sprintf("%d %s", i+1, label)
@@ -667,7 +731,7 @@ func (m *Model) fullSettingsView() string {
 			} else {
 				item = mutedStyle.Render(item)
 			}
-			if i < 2 {
+			if i < 2 || i == 4 {
 				first = append(first, item)
 			} else {
 				second = append(second, item)

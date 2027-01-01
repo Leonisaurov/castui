@@ -677,3 +677,18 @@ URI, known positive duration, fresh position near the end, and successful
 transport status, then advance once only; an error, replacement, manual Stop,
 or missing/contradictory evidence must never qualify. State clearly that this
 opt-in accepts the remaining protocol ambiguity.
+
+The DLNA policy is now implemented under `C` → `5 Avance`, persisted as
+`dlna_near_end_stop_as_finish`, and false for absent/legacy settings. The
+session emits one `FINISHED` generation only after fresh owner, time and
+transport-status checks. Threshold: max(5 s, 1% of duration), capped at 15 s,
+allowing at most 2 s position overshoot. User Stop clears URI ownership,
+pause clears the observed-playing proof, and malformed timestamps, ERROR and
+foreign CurrentURI remain non-finishes. The enabled policy deliberately
+accepts that DLNA cannot distinguish a foreign/manual STOPPED on the same URI
+near its end. Auto-advance still depends on the user's separate queue setting.
+
+Next Cloud slice: add a production TUI integration fixture that carries the
+real DLNA session's one-shot event through the tab event pump into exactly one
+next queue Load, and proves opt-out/repeat/end-of-queue behavior. Keep the
+protocol-level ambiguity and physical renderer NOT TESTED status visible.

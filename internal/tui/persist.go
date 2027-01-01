@@ -71,6 +71,7 @@ func (m *Model) saveConfig() bool {
 	st.AdapterSettings = m.cfgAdapterSettings
 	autoAdvance := m.autoAdvance
 	st.AutoAdvance = &autoAdvance
+	st.DLNANearEndStopAsFinish = m.dlnaNearEndStopAsFinish
 	// Stamp explicitly (Save also migrates/stamps; doing it here keeps the
 	// in-memory model honest): a TUI save must never regress a v2 file to
 	// a version-less one (audit P1-3). A corrupt pre-existing file makes

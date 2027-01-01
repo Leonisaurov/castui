@@ -2056,5 +2056,35 @@ sequence still rejects stale response application. The added real loopback
 regression first failed with reads 2→2 and PAUSED 92s; after the correction it
 passes with reads 2→3 and PLAYING 93s. The same test passed 10/10 repetitions.
 Full native Go tests and selected race tests passed; hosted exact-SHA
-qualification is pending for this phase. This fixture sends only the explicit
-Pause and does not contact hardware.
+qualification for the fixed query-ownership SHA `999ddb0ce00fdec8482acf975fc850d7c24bd3be` passed CI 6/6
+([53065977172](https://github.com/Leonisaurov/castui/actions/runs/53065977172)),
+distribution 5/5
+([53065977205](https://github.com/Leonisaurov/castui/actions/runs/53065977205)),
+and Termux Runtime 4/4
+([53065977187](https://github.com/Leonisaurov/castui/actions/runs/53065977187)).
+This fixture sends only the explicit Pause and does not contact hardware.
+
+## Phase LI — explicit DLNA near-end STOPPED policy
+
+DLNA continues to fail closed by default: `STOPPED` alone never emits
+`FINISHED`. The new persisted Settings option is under `C` → `5 Avance` and
+defaults off. Turning it on explicitly accepts the renderer's remaining
+ambiguity. A candidate must retain the exact CastUI-owned URI and load
+generation, have a receiver-observed PLAYING sample for that generation,
+fresh valid position and positive duration, a fresh `CurrentTransportStatus`
+of `OK`, and be within max(5 seconds, 1% of duration), capped at 15 seconds
+from the end (with a 2-second position overshoot tolerance). Missing or
+malformed timing, PAUSED-before-stop, explicit CastUI Stop, error status,
+foreign URI/replacement, or a new generation cannot qualify. The session
+confirms one terminal event per generation; the TUI's existing auto-advance
+setting and queue/repeat rules remain authoritative.
+
+Loopback tests cover opt-in success, fail-closed default, duplicate event
+suppression, opt-out invalidation, early stop, malformed position/duration,
+error, external replacement, explicit Stop, pause, and replacement Load.
+Settings persistence and propagation to current and newly opened sessions are
+tested at 40 and 100 columns. Full Go suite, `go vet`, and focused race tests
+passed locally. Hosted exact-SHA qualification is pending for this phase;
+DLNA physical renderers remain NOT TESTED. The opt-in cannot distinguish an
+external/manual STOPPED at the exact same URI near the end, which is why the
+setting names and confirms the accepted ambiguity.

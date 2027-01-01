@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -299,7 +300,13 @@ func run() error {
 			}
 		}
 	}
-	streamingSvc, err := newStreamingService()
+	var initialState *config.State
+	dlnaFinishPolicy := &atomic.Bool{}
+	if saved, loadErr := config.Load(); loadErr == nil {
+		initialState = &saved
+		dlnaFinishPolicy.Store(saved.DLNANearEndStopAsFinish)
+	}
+	streamingSvc, err := newStreamingService(dlnaFinishPolicy)
 	if err != nil {
 		return fmt.Errorf("configurar transportes multimedia: %w", err)
 	}
@@ -403,17 +410,19 @@ func run() error {
 	}()
 
 	opts := tui.Options{
-		Devices:      devices,
-		Device:       selected,
-		FilePath:     file,
-		StartDir:     *startDir,
-		Connect:      connect,
-		Scan:         scan,
-		ProgressScan: progressScan,
-		Debugf:       debugf,
-		DevicesSvc:   svc,
-		StartRemote:  *lgRemote,
-		DeferConnect: *lgStream && file == "",
+		State:                      initialState,
+		Devices:                    devices,
+		Device:                     selected,
+		FilePath:                   file,
+		StartDir:                   *startDir,
+		Connect:                    connect,
+		Scan:                       scan,
+		ProgressScan:               progressScan,
+		Debugf:                     debugf,
+		DevicesSvc:                 svc,
+		SetDLNANearEndStopAsFinish: func(enabled bool) { dlnaFinishPolicy.Store(enabled) },
+		StartRemote:                *lgRemote,
+		DeferConnect:               *lgStream && file == "",
 	}
 	m := tui.New(ctx, opts)
 	defer func() {
@@ -465,7 +474,11 @@ func terminalInfoLine(caps termimage.Caps, state config.State, loadErr error) st
 // newStreamingService is the composition root for protocol-specific playback
 // connectors. The service dispatches from discovered streaming capabilities,
 // never from a legacy Kind default.
-func newStreamingService() (*streaming.Service, error) {
+func newStreamingService(policies ...*atomic.Bool) (*streaming.Service, error) {
+	var dlnaPolicy *atomic.Bool
+	if len(policies) > 0 {
+		dlnaPolicy = policies[0]
+	}
 	service := streaming.New()
 	registrations := []struct {
 		protocol  string
@@ -483,6 +496,7 @@ func newStreamingService() (*streaming.Service, error) {
 				AVTransportControlURL:        endpoint.Metadata[dlna.MetadataAVTransportControlURL],
 				ConnectionManagerServiceType: endpoint.Metadata[dlna.MetadataConnectionManagerServiceType],
 				ConnectionManagerControlURL:  endpoint.Metadata[dlna.MetadataConnectionManagerControlURL],
+				AssumeNearEndStopIsFinish:    dlnaPolicy != nil && dlnaPolicy.Load(),
 			})
 		}},
 	}

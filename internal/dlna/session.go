@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -33,6 +34,7 @@ type SessionConfig struct {
 	ConnectionManagerControlURL  string
 	Client                       *http.Client
 	PollInterval                 time.Duration
+	AssumeNearEndStopIsFinish    bool
 }
 
 // Session controls one renderer's AVTransport service.
@@ -51,16 +53,20 @@ type Session struct {
 	done   chan struct{}
 	events chan streaming.Event
 
-	opMu             sync.Mutex
-	mu               sync.Mutex
-	state            streaming.State
-	closed           bool
-	ownedURI         string
-	ownsPlayback     bool
-	loadGeneration   uint64
-	startPending     bool
-	startDeadline    time.Time
-	lastDisconnected bool
+	opMu                      sync.Mutex
+	mu                        sync.Mutex
+	state                     streaming.State
+	closed                    bool
+	ownedURI                  string
+	ownsPlayback              bool
+	loadGeneration            uint64
+	startPending              bool
+	startDeadline             time.Time
+	lastDisconnected          bool
+	assumeNearEndStopIsFinish bool
+	finishedGeneration        uint64
+	finishEventGeneration     uint64
+	observedPlayingGeneration uint64
 }
 
 type soapArgument struct {
@@ -124,6 +130,7 @@ func NewSession(ctx context.Context, config SessionConfig) (*Session, error) {
 		done:                         make(chan struct{}),
 		events:                       make(chan streaming.Event, 16),
 		state:                        streaming.State{PlayerState: "IDLE", UpdatedAt: time.Now()},
+		assumeNearEndStopIsFinish:    config.AssumeNearEndStopIsFinish,
 	}
 	values, err := s.soap(ctx, connectionManagerURL, connectionManagerType, "GetProtocolInfo", nil)
 	if err != nil {
@@ -250,6 +257,9 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 	s.loadGeneration = media.LoadGeneration
 	s.startPending = true
 	s.startDeadline = time.Now().Add(startupWindow)
+	s.finishedGeneration = 0
+	s.finishEventGeneration = 0
+	s.observedPlayingGeneration = 0
 	s.state = streaming.State{PlayerState: "BUFFERING", Duration: media.Duration, UpdatedAt: time.Now(), LoadGeneration: media.LoadGeneration}
 	s.mu.Unlock()
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Play", []soapArgument{
@@ -341,13 +351,20 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 		if s.ownedURI != "" {
 			s.startPending = true
 			s.startDeadline = time.Now().Add(startupWindow)
+			s.ownsPlayback = true
+			s.finishedGeneration = 0
+			s.finishEventGeneration = 0
+			s.observedPlayingGeneration = 0
 		}
 	case "Pause", "Stop":
 		s.startPending = false
+		s.observedPlayingGeneration = 0
 	}
 	if action == "Stop" {
 		s.ownsPlayback = false
 		s.ownedURI = ""
+		s.finishedGeneration = 0
+		s.observedPlayingGeneration = 0
 	}
 	s.mu.Unlock()
 	s.emit(streaming.Event{Type: streaming.EventStatus, State: s.Snapshot(time.Now())})
@@ -441,40 +458,70 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 	if err != nil {
 		return streaming.State{}, fmt.Errorf("AVTransport GetMediaInfo: %w", err)
 	}
+	positionValue, positionKnown := parseUPnPTimeKnown(position["RelTime"])
+	durationValue, durationKnown := parseUPnPTimeKnown(position["TrackDuration"])
+	if !durationKnown || durationValue <= 0 {
+		durationValue, durationKnown = parseUPnPTimeKnown(mediaInfo["MediaDuration"])
+	}
 	state := streaming.State{
 		PlayerState: mapTransportState(transport["CurrentTransportState"]),
 		MediaTitle:  parseDIDLTitle(mediaInfo["CurrentURIMetaData"]),
-		Position:    parseUPnPTime(position["RelTime"]),
+		Position:    positionValue,
 		Duration:    parseUPnPTime(position["TrackDuration"]),
 		UpdatedAt:   time.Now(),
 	}
 	s.mu.Lock()
+	if durationKnown && state.Duration <= 0 {
+		state.Duration = durationValue
+	}
 	if state.Duration <= 0 {
 		state.Duration = parseUPnPTime(mediaInfo["MediaDuration"])
 		if state.Duration <= 0 {
 			state.Duration = s.state.Duration
 		}
 	}
-	state.PositionUnknown = strings.Count(position["RelTime"], ":") != 2
+	state.PositionUnknown = !positionKnown
 	if s.ownedURI != "" {
 		if mediaInfo["CurrentURI"] != s.ownedURI {
 			s.ownsPlayback = false
 			s.ownedURI = ""
 			s.startPending = false
+			s.observedPlayingGeneration = 0
 			if state.PlayerState == "IDLE" {
 				state.IdleReason = "CANCELLED"
 			}
 		} else {
 			s.ownsPlayback = true
 			state.LoadGeneration = s.loadGeneration
-			if strings.EqualFold(strings.TrimSpace(transport["CurrentTransportStatus"]), "ERROR_OCCURRED") {
+			transportStatus := strings.ToUpper(strings.TrimSpace(transport["CurrentTransportStatus"]))
+			transportState := strings.ToUpper(strings.TrimSpace(transport["CurrentTransportState"]))
+			if strings.EqualFold(transportStatus, "ERROR_OCCURRED") {
 				s.startPending = false
 				state.PlayerState = "IDLE"
 				state.IdleReason = "ERROR"
+				s.observedPlayingGeneration = 0
 				state.ErrorMessage = "El renderer DLNA informó ERROR_OCCURRED para el medio solicitado"
+			} else if s.finishedGeneration != 0 && s.finishedGeneration == s.loadGeneration {
+				s.ownsPlayback = false
+				state.PlayerState = "IDLE"
+				state.IdleReason = "FINISHED"
+				state.LoadGeneration = s.finishedGeneration
 			} else if state.PlayerState == "PLAYING" || state.PlayerState == "PAUSED" {
 				s.startPending = false
+				if state.PlayerState == "PLAYING" && transportStatus == "OK" {
+					s.observedPlayingGeneration = s.loadGeneration
+				} else {
+					s.observedPlayingGeneration = 0
+				}
 				state.ErrorMessage = ""
+			} else if s.assumeNearEndStopIsFinish && transportState == "STOPPED" && transportStatus == "OK" &&
+				s.observedPlayingGeneration == s.loadGeneration && s.loadGeneration != 0 &&
+				positionKnown && durationKnown && nearEndEvidence(positionValue, durationValue) {
+				s.startPending = false
+				s.finishedGeneration = s.loadGeneration
+				state.PlayerState = "IDLE"
+				state.IdleReason = "FINISHED"
+				state.LoadGeneration = s.loadGeneration
 			} else if s.startPending {
 				if time.Now().Before(s.startDeadline) {
 					state.PlayerState = "BUFFERING"
@@ -513,6 +560,27 @@ func (s *Session) OwnsPlayback() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.ownsPlayback
+}
+
+// ConfirmsFinish lets the TUI reject a queued finish after opt-out or a newer
+// Load superseded it.
+func (s *Session) ConfirmsFinish(generation uint64) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return generation != 0 && generation == s.loadGeneration && generation == s.finishedGeneration && generation == s.finishEventGeneration
+}
+
+// SetNearEndStopAsFinish changes the explicit policy for this session. When
+// enabled, it accepts the remaining ambiguity of a renderer STOPPED result
+// only after an owned PLAYING sample, fresh near-end timing and OK transport
+// status. Manual CastUI Stop clears ownership before this can qualify.
+func (s *Session) SetNearEndStopAsFinish(enabled bool) {
+	s.mu.Lock()
+	s.assumeNearEndStopIsFinish = enabled
+	if !enabled {
+		s.finishedGeneration = 0
+	}
+	s.mu.Unlock()
 }
 
 // StopIfOwned rechecks the receiver's CurrentURI immediately before stopping,
@@ -638,7 +706,20 @@ func (s *Session) pollLoop() {
 			}
 			continue
 		}
-		s.emit(streaming.Event{Type: streaming.EventStatus, State: s.Snapshot(time.Now())})
+		state := s.Snapshot(time.Now())
+		s.emit(streaming.Event{Type: streaming.EventStatus, State: state})
+		if state.PlayerState == "IDLE" && state.IdleReason == "FINISHED" && state.LoadGeneration != 0 {
+			s.mu.Lock()
+			emitFinish := s.finishedGeneration == state.LoadGeneration && s.finishEventGeneration != state.LoadGeneration
+			if emitFinish {
+				s.finishEventGeneration = state.LoadGeneration
+				s.ownsPlayback = false
+			}
+			s.mu.Unlock()
+			if emitFinish {
+				s.emit(streaming.Event{Type: streaming.EventFinished, State: state})
+			}
+		}
 	}
 }
 
@@ -887,6 +968,46 @@ func parseUPnPTime(raw string) time.Duration {
 		return 0
 	}
 	return time.Duration((hours*3600 + minutes*60 + seconds) * float64(time.Second))
+}
+
+// parseUPnPTimeKnown is stricter than the display parser: policy decisions
+// must not treat malformed timestamps as a confirmed zero or duration.
+func parseUPnPTimeKnown(raw string) (time.Duration, bool) {
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) != 3 {
+		return 0, false
+	}
+	hours, err := strconv.ParseFloat(parts[0], 64)
+	if err != nil || math.IsNaN(hours) || math.IsInf(hours, 0) || hours < 0 {
+		return 0, false
+	}
+	minutes, err := strconv.ParseFloat(parts[1], 64)
+	if err != nil || math.IsNaN(minutes) || math.IsInf(minutes, 0) || minutes < 0 || minutes >= 60 {
+		return 0, false
+	}
+	seconds, err := strconv.ParseFloat(parts[2], 64)
+	if err != nil || math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 || seconds >= 60 {
+		return 0, false
+	}
+	total := (hours*3600 + minutes*60 + seconds) * float64(time.Second)
+	if math.IsNaN(total) || math.IsInf(total, 0) || total > float64(math.MaxInt64) {
+		return 0, false
+	}
+	return time.Duration(total), true
+}
+
+func nearEndEvidence(position, duration time.Duration) bool {
+	if position < 0 || duration <= 0 || position > duration+2*time.Second {
+		return false
+	}
+	margin := duration / 100 // one percent
+	if margin < 5*time.Second {
+		margin = 5 * time.Second
+	}
+	if margin > 15*time.Second {
+		margin = 15 * time.Second
+	}
+	return duration-position <= margin
 }
 
 func mapTransportState(raw string) string {

@@ -574,9 +574,22 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Full native suite | PASS | Go 1.27.5, single worker, 1 GiB memory limit; `go test -p=1 -count=1 -timeout=20m ./...`. |
 | Selected race tests | PASS | `go test -race -p=1` on canceled-seek refresh, explicit refresh, and unknown-position polling regressions. |
 | `go vet ./...` | PASS | Go 1.27.5. |
-| Hosted exact-SHA workflows | PENDING | Not yet pushed/qualified. |
+| Hosted exact-SHA workflows | PASS | SHA `999ddb0ce00fdec8482acf975fc850d7c24bd3be`: CI 6/6 ([53065977172](https://github.com/Leonisaurov/castui/actions/runs/53065977172)), distribution 5/5 ([53065977205](https://github.com/Leonisaurov/castui/actions/runs/53065977205)), Termux Runtime 4/4 ([53065977187](https://github.com/Leonisaurov/castui/actions/runs/53065977187)). |
 | Physical Roku / LAN | NOT TESTED | Synthetic loopback ECP fixture only. |
-| Exact-SHA qualification | PASS | SHA `8025b42f37d549020dbed125d1c334c0087f06cb`: CI 6/6 ([53042649129](https://github.com/Leonisaurov/castui/actions/runs/53042649129)), Termux Runtime 4/4 ([53042649092](https://github.com/Leonisaurov/castui/actions/runs/53042649092)), distribution 5/5 ([53042649104](https://github.com/Leonisaurov/castui/actions/runs/53042649104)); full local test, vet and build passed. |
+
+## Phase LI — DLNA ambiguous near-end stop policy
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Fail-closed default | PASS | Absent config and legacy configs leave ambiguous STOPPED ineligible for FINISHED. |
+| Opt-in natural-finish candidate | PASS — loopback | Exact owned URI/generation, previously observed PLAYING, fresh timing and transport status OK, near-end threshold max(5 s, 1% duration) capped at 15 s. |
+| Negative receiver cases | PASS — loopback | Early stop, malformed position/duration, ERROR_OCCURRED, external URI, explicit Stop, pause-before-stop and replacement Load do not emit FINISHED. |
+| Exactly-once terminal event | PASS — loopback | Session emits one FINISHED generation; terminal confirmation is invalidated by opt-out or replacement. |
+| Settings persistence and propagation | PASS | `C` → `5 Avance`, default off; writes config and updates active and future DLNA sessions; 40/100-column Settings tests pass. |
+| Full native Go suite / vet | PASS | Go 1.27.5, single worker, 1 GiB memory limit; full suite and `go vet -p=1 ./...`. |
+| Focused race tests | PASS | DLNA policy and Settings persistence cases pass under `go test -race -p=1`. |
+| Hosted exact-SHA workflows | PENDING | Current DLNA policy code not yet pushed/qualified. |
+| Physical DLNA renderer | NOT TESTED | Loopback UPnP only; an external STOPPED at same URI near end remains indistinguishable when opt-in is enabled. |
 
 ## Phase XLIII — focused F2 remote activation
 
