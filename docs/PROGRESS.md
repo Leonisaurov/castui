@@ -2156,6 +2156,18 @@ buffering. DLNA→TUI integration still verifies one next Load, opt-out,
 repeat-one, queue end and duplicate terminal suppression.
 
 Local `go test -p=1 -count=1 -timeout=20m ./...`, selected race packages, and
-`go vet -p=1 ./...` passed. Hosted exact-SHA qualification is pending for this
-checkpoint. Physical DLNA renderer remains NOT TESTED; the opt-in's same-URI
-external STOPPED ambiguity cannot be resolved by this protocol fixture.
+`go vet -p=1 ./...` passed. Exact code SHA
+`7442187bd6d50cf211cf22e8f98cd7b22a4d1a6b` passed hosted CI 6/6
+([53073679038](https://github.com/Leonisaurov/castui/actions/runs/53073679038)),
+Termux Runtime 4/4
+([53073679061](https://github.com/Leonisaurov/castui/actions/runs/53073679061)),
+and distribution 5/5
+([53073679086](https://github.com/Leonisaurov/castui/actions/runs/53073679086)).
+All three run head SHAs match the code SHA. Physical DLNA renderer remains
+NOT TESTED; the opt-in's same-URI external STOPPED ambiguity cannot be
+resolved by this protocol fixture.
+
+The next acceptance gate is owner-authorized physical/app validation of the
+DLNA opt-in policy. No further Cloud code slice is identified in the current
+roadmap before that gate. Any same-plugin/same-duration Roku item identity
+claim remains blocked by ECP's missing item token.

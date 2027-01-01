@@ -615,7 +615,7 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Startup transition | PASS — loopback | `TRANSITIONING` with `startPending` remains BUFFERING; a subsequent valid PLAYING and near-end STOPPED can finish. |
 | TUI queue integration | PASS — local HTTP | Production session event pump through Model.Update: one next Load, opt-out, repeat-one, queue end and duplicate suppression. |
 | Full Go suite / race / vet | PASS | Go 1.27.5, single worker, 1 GiB reserve; full suite, selected race package set and `go vet -p=1 ./...`. |
-| Hosted exact-SHA workflows | PENDING | Current LIII code not yet pushed/qualified. |
+| Hosted exact-SHA workflows | PASS | Code SHA `7442187bd6d50cf211cf22e8f98cd7b22a4d1a6b`: CI 6/6 ([53073679038](https://github.com/Leonisaurov/castui/actions/runs/53073679038)), Termux Runtime 4/4 ([53073679061](https://github.com/Leonisaurov/castui/actions/runs/53073679061)), distribution 5/5 ([53073679086](https://github.com/Leonisaurov/castui/actions/runs/53073679086)); all exact head SHA. |
 | Physical DLNA renderer | NOT TESTED | No physical receiver or LAN. Same-URI external STOPPED remains ambiguous when opt-in is on. |
 
 ## Phase XLIII — focused F2 remote activation

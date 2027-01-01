@@ -712,8 +712,14 @@ also revoke that proof. Startup TRANSITIONING remains BUFFERING while
 
 The production DLNA session → TUI receive pump → next Load, opt-out, repeat-one
 and queue-end fixture remains part of the gate. Local full suite, selected
-race packages and vet passed. Hosted exact-SHA runs are pending; no physical
-receiver or LAN was used. The next documented acceptance gate after these
-synthetic checks is owner-authorized physical/app validation of DLNA's opt-in
+race packages and vet passed. Code SHA
+`7442187bd6d50cf211cf22e8f98cd7b22a4d1a6b` passed hosted CI 6/6
+([53073679038](https://github.com/Leonisaurov/castui/actions/runs/53073679038)),
+Termux Runtime 4/4
+([53073679061](https://github.com/Leonisaurov/castui/actions/runs/53073679061)),
+and distribution 5/5
+([53073679086](https://github.com/Leonisaurov/castui/actions/runs/53073679086));
+each run's head SHA matches. No physical receiver or LAN was used. The next
+acceptance gate is owner-authorized physical/app validation of DLNA's opt-in
 policy. The transport cannot separate a same-URI external STOPPED from a
 natural finish, so this limitation remains explicit.
