@@ -582,7 +582,7 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Gate | Status | Evidence / limit |
 |---|---|---|
 | Fail-closed default | PASS | Absent config and legacy configs leave ambiguous STOPPED ineligible for FINISHED. |
-| Opt-in natural-finish candidate | PASS — loopback | Exact owned URI/generation, previously observed PLAYING, fresh timing and transport status OK, near-end threshold max(5 s, 1% duration) capped at 15 s. |
+| Opt-in natural-finish candidate | PASS — loopback | Exact owned URI/generation, prior PLAYING, fresh valid positive timing, transport status OK; end window is min(max(5 s, 1%), 15 s, 10% of duration), with bounded overshoot. |
 | Negative receiver cases | PASS — loopback | Early stop, malformed position/duration, ERROR_OCCURRED, external URI, explicit Stop, delayed PLAYING after Pause and replacement Load do not emit FINISHED. |
 | Exactly-once terminal event | PASS — loopback | Session emits one FINISHED generation; terminal confirmation is invalidated by opt-out or replacement. |
 | Settings persistence and propagation | PASS | `C` → `5 Avance`, default off; writes config and updates active and future DLNA sessions; 40/100-column Settings tests pass. |
@@ -591,6 +591,19 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Initial hosted race attempt | FAIL — corrected | SHA `fc81dcc1dcd665b3223f3917c57113a6e80946d8` exposed delayed PLAYING after Pause; the generation eligibility guard and regression are in the next checkpoint. |
 | Hosted exact-SHA workflows | PASS | Corrected SHA `0b27df12b9b15eb5e6a476697100ee89c9c8b603`: CI 6/6 ([53069473562](https://github.com/Leonisaurov/castui/actions/runs/53069473562)), distribution 5/5 ([53069473506](https://github.com/Leonisaurov/castui/actions/runs/53069473506)), Termux Runtime 4/4 ([53069473481](https://github.com/Leonisaurov/castui/actions/runs/53069473481)). |
 | Physical DLNA renderer | NOT TESTED | Loopback UPnP only; an external STOPPED at same URI near end remains indistinguishable when opt-in is enabled. |
+
+## Phase LII — DLNA terminal evidence and TUI integration
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Independent microclip / stop replay repros | PASS — loopback | Both tests failed at `0b27df12`; now zero at start of a 2-second clip does not finish, and an early STOPPED cannot reclassify later without Play. |
+| Duration and position validity | PASS — loopback | Contradictory TrackDuration/MediaDuration yields unknown duration; malformed/unknown position and implausible overshoot cannot qualify. |
+| Policy toggle and terminal dedupe | PASS — loopback | Off/on requires fresh PLAYING evidence; repeated old FINISHED does not produce another Load. |
+| Session → event pump → queue Load | PASS — loopback HTTP | Production DLNA `Session`, `waitCastEvent` and `Model.Update`: exactly one next URI, opt-out, repeat-one and queue-end scenarios covered. |
+| Full Go suite | PASS | Go 1.27.5, single worker, 1 GiB reserve; `go test -p=1 -count=1 -timeout=20m ./...`. |
+| Selected race tests and vet | PASS | DLNA/TUI/device/remote/Cast/Roku race package set; `go vet -p=1 ./...`. |
+| Hosted exact-SHA workflows | PENDING | Current LII code not yet pushed/qualified. |
+| Physical DLNA renderer | NOT TESTED | Synthetic local HTTP UPnP renderer only; same-URI external STOPPED ambiguity remains for opt-in. |
 
 ## Phase XLIII — focused F2 remote activation
 

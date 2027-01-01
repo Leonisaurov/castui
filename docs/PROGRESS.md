@@ -2071,9 +2071,10 @@ DLNA continues to fail closed by default: `STOPPED` alone never emits
 defaults off. Turning it on explicitly accepts the renderer's remaining
 ambiguity. A candidate must retain the exact CastUI-owned URI and load
 generation, have a receiver-observed PLAYING sample for that generation,
-fresh valid position and positive duration, a fresh `CurrentTransportStatus`
-of `OK`, and be within max(5 seconds, 1% of duration), capped at 15 seconds
-from the end (with a 2-second position overshoot tolerance). Missing or
+fresh valid positive position and duration, a fresh `CurrentTransportStatus`
+of `OK`, and be within min(max(5 seconds, 1% of duration), 15 seconds,
+10% of duration) from the end. Position overshoot tolerance is min(max(100 ms,
+1% of duration), 2 seconds). Missing or
 malformed timing, PAUSED-before-stop, explicit CastUI Stop, error status,
 foreign URI/replacement, or a new generation cannot qualify. The session
 confirms one terminal event per generation; the TUI's existing auto-advance
@@ -2102,3 +2103,24 @@ and Termux Runtime 4/4
 DLNA physical renderers remain NOT TESTED. The opt-in cannot distinguish an
 external/manual STOPPED at the exact same URI near the end, which is why the
 setting names and confirms the accepted ambiguity.
+
+## Phase LII — DLNA terminal evidence and TUI event integration
+
+Independent loopback tests against corrected code `0b27df12` found two
+failures: a 2-second clip stopped at position zero became FINISHED because the
+5-second floor covered the whole clip, and an early STOPPED followed by a
+terminal position was reclassified without a new Play. The end window is now
+also capped at 10% of duration, zero position is rejected, contradictory
+TrackDuration/MediaDuration is exposed as unknown duration and cannot qualify,
+and the first nonqualifying STOPPED consumes the generation's playback proof.
+Unknown position, implausible overshoot, policy off/on, and microclip cases are
+covered by regressions.
+
+`TestDLNASessionEventPumpAutoAdvancePolicies` uses the real DLNA HTTP session
+and its production `waitCastEvent` receive command through `Model.Update`.
+It verifies exactly one next `SetAVTransportURI`, auto-advance opt-out,
+repeat-one, queue end, and a duplicate old-generation FINISHED causing no
+extra Load. Full suite `go test -p=1 -count=1 -timeout=20m ./...`, selected
+race packages, and `go vet -p=1 ./...` passed locally. DLNA hardware remains
+NOT TESTED, and same-URI external STOPPED near the end remains ambiguous when
+the opt-in is enabled.

@@ -470,10 +470,14 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 		return streaming.State{}, fmt.Errorf("AVTransport GetMediaInfo: %w", err)
 	}
 	positionValue, positionKnown := parseUPnPTimeKnown(position["RelTime"])
-	durationValue, durationKnown := parseUPnPTimeKnown(position["TrackDuration"])
-	if !durationKnown || durationValue <= 0 {
-		durationValue, durationKnown = parseUPnPTimeKnown(mediaInfo["MediaDuration"])
+	trackDuration, trackDurationKnown := parseUPnPTimeKnown(position["TrackDuration"])
+	mediaDuration, mediaDurationKnown := parseUPnPTimeKnown(mediaInfo["MediaDuration"])
+	durationValue, durationKnown := trackDuration, trackDurationKnown && trackDuration > 0
+	if !durationKnown {
+		durationValue, durationKnown = mediaDuration, mediaDurationKnown && mediaDuration > 0
 	}
+	durationContradictory := trackDurationKnown && trackDuration > 0 && mediaDurationKnown && mediaDuration > 0 &&
+		!compatibleDurations(trackDuration, mediaDuration)
 	state := streaming.State{
 		PlayerState: mapTransportState(transport["CurrentTransportState"]),
 		MediaTitle:  parseDIDLTitle(mediaInfo["CurrentURIMetaData"]),
@@ -490,6 +494,10 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 		if state.Duration <= 0 {
 			state.Duration = s.state.Duration
 		}
+	}
+	if durationContradictory {
+		// Do not present either conflicting receiver duration as authoritative.
+		state.Duration = 0
 	}
 	state.PositionUnknown = !positionKnown
 	if s.ownedURI != "" {
@@ -512,6 +520,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 				state.PlayerState = "IDLE"
 				state.IdleReason = "ERROR"
 				s.observedPlayingGeneration = 0
+				s.finishEligibleGeneration = 0
 				state.ErrorMessage = "El renderer DLNA informó ERROR_OCCURRED para el medio solicitado"
 			} else if s.finishedGeneration != 0 && s.finishedGeneration == s.loadGeneration {
 				s.ownsPlayback = false
@@ -529,12 +538,19 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 			} else if s.assumeNearEndStopIsFinish && transportState == "STOPPED" && transportStatus == "OK" &&
 				s.observedPlayingGeneration == s.loadGeneration && s.loadGeneration != 0 &&
 				s.finishEligibleGeneration == s.loadGeneration &&
-				positionKnown && durationKnown && nearEndEvidence(positionValue, durationValue) {
+				positionKnown && durationKnown && !durationContradictory && nearEndEvidence(positionValue, durationValue) {
 				s.startPending = false
 				s.finishedGeneration = s.loadGeneration
 				state.PlayerState = "IDLE"
 				state.IdleReason = "FINISHED"
 				state.LoadGeneration = s.loadGeneration
+			} else if transportState == "STOPPED" && !s.startPending {
+				// A STOPPED observation consumes the playback proof even when it
+				// is too early, malformed, or otherwise ambiguous. Later position
+				// samples cannot retroactively turn the same stopped run into a
+				// natural finish; an explicit Play is required.
+				s.observedPlayingGeneration = 0
+				s.finishEligibleGeneration = 0
 			} else if s.startPending {
 				if time.Now().Before(s.startDeadline) {
 					state.PlayerState = "BUFFERING"
@@ -589,6 +605,14 @@ func (s *Session) ConfirmsFinish(generation uint64) bool {
 // status. Manual CastUI Stop clears ownership before this can qualify.
 func (s *Session) SetNearEndStopAsFinish(enabled bool) {
 	s.mu.Lock()
+	if s.assumeNearEndStopIsFinish != enabled {
+		s.observedPlayingGeneration = 0
+		s.finishEligibleGeneration = 0
+		if enabled && s.state.PlayerState == "PLAYING" && s.loadGeneration != 0 {
+			// Require a fresh PLAYING observation after enabling the policy.
+			s.finishEligibleGeneration = s.loadGeneration
+		}
+	}
 	s.assumeNearEndStopIsFinish = enabled
 	if !enabled {
 		s.finishedGeneration = 0
@@ -1010,7 +1034,17 @@ func parseUPnPTimeKnown(raw string) (time.Duration, bool) {
 }
 
 func nearEndEvidence(position, duration time.Duration) bool {
-	if position < 0 || duration <= 0 || position > duration+2*time.Second {
+	if position <= 0 || duration <= 0 {
+		return false
+	}
+	overshoot := duration / 100
+	if overshoot < 100*time.Millisecond {
+		overshoot = 100 * time.Millisecond
+	}
+	if overshoot > 2*time.Second {
+		overshoot = 2 * time.Second
+	}
+	if position > duration+overshoot {
 		return false
 	}
 	margin := duration / 100 // one percent
@@ -1020,7 +1054,31 @@ func nearEndEvidence(position, duration time.Duration) bool {
 	if margin > 15*time.Second {
 		margin = 15 * time.Second
 	}
+	// The legacy five-second floor can span an entire short clip. Bound the
+	// accepted end window to ten percent of the reported duration.
+	durationBound := duration / 10
+	if margin > durationBound {
+		margin = durationBound
+	}
 	return duration-position <= margin
+}
+
+func compatibleDurations(a, b time.Duration) bool {
+	if a <= 0 || b <= 0 {
+		return false
+	}
+	delta := a - b
+	if delta < 0 {
+		delta = -delta
+	}
+	tolerance := a / 100
+	if tolerance < 250*time.Millisecond {
+		tolerance = 250 * time.Millisecond
+	}
+	if tolerance > 2*time.Second {
+		tolerance = 2 * time.Second
+	}
+	return delta <= tolerance
 }
 
 func mapTransportState(raw string) string {

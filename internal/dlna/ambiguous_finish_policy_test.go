@@ -21,6 +21,7 @@ type ambiguousFinishRenderer struct {
 	transportStatus string
 	position        string
 	duration        string
+	mediaDuration   string
 	stopCount       int
 }
 
@@ -30,6 +31,12 @@ func (r *ambiguousFinishRenderer) set(transport, status, position, duration, uri
 	if uri != "" {
 		r.uri = uri
 	}
+	r.mu.Unlock()
+}
+
+func (r *ambiguousFinishRenderer) setMediaDuration(duration string) {
+	r.mu.Lock()
+	r.mediaDuration = duration
 	r.mu.Unlock()
 }
 
@@ -51,6 +58,7 @@ func (r *ambiguousFinishRenderer) handler(w http.ResponseWriter, req *http.Reque
 		r.uri = body.Body.Action.CurrentURI
 		r.transport = "STOPPED"
 		r.transportStatus = "OK"
+		r.mediaDuration = ""
 		writeSOAPResponse(w, action, "")
 	case "Play":
 		r.transport = "PLAYING"
@@ -64,7 +72,11 @@ func (r *ambiguousFinishRenderer) handler(w http.ResponseWriter, req *http.Reque
 	case "GetPositionInfo":
 		writeSOAPResponse(w, action, `<TrackDuration>`+r.duration+`</TrackDuration><RelTime>`+r.position+`</RelTime>`)
 	case "GetMediaInfo":
-		writeSOAPResponse(w, action, `<CurrentURI>`+xmlEscape(r.uri)+`</CurrentURI><MediaDuration>`+r.duration+`</MediaDuration>`)
+		mediaDuration := r.mediaDuration
+		if mediaDuration == "" {
+			mediaDuration = r.duration
+		}
+		writeSOAPResponse(w, action, `<CurrentURI>`+xmlEscape(r.uri)+`</CurrentURI><MediaDuration>`+mediaDuration+`</MediaDuration>`)
 	default:
 		writeSOAPResponse(w, action, "")
 	}

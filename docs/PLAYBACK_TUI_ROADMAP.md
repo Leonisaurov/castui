@@ -681,15 +681,20 @@ opt-in accepts the remaining protocol ambiguity.
 The DLNA policy is now implemented under `C` → `5 Avance`, persisted as
 `dlna_near_end_stop_as_finish`, and false for absent/legacy settings. The
 session emits one `FINISHED` generation only after fresh owner, time and
-transport-status checks. Threshold: max(5 s, 1% of duration), capped at 15 s,
-allowing at most 2 s position overshoot. User Stop clears URI ownership,
+transport-status checks. The end window is min(max(5 s, 1% of duration),
+15 s, 10% of duration); overshoot tolerance is min(max(100 ms, 1%), 2 s).
+Zero position is not completion evidence. User Stop clears URI ownership,
 pause revokes finish eligibility for that generation, and a later PLAYING poll
 cannot restore it; an explicit Play is required. Malformed timestamps, ERROR
 and foreign CurrentURI remain non-finishes. The enabled policy deliberately
 accepts that DLNA cannot distinguish a foreign/manual STOPPED on the same URI
 near its end. Auto-advance still depends on the user's separate queue setting.
 
-Next Cloud slice: add a production TUI integration fixture that carries the
-real DLNA session's one-shot event through the tab event pump into exactly one
-next queue Load, and proves opt-out/repeat/end-of-queue behavior. Keep the
-protocol-level ambiguity and physical renderer NOT TESTED status visible.
+Phase LII is implemented: independent repros for zero on a 2-second clip and
+late reclassification after an early STOP now pass; duration contradiction,
+unknown position, policy toggle and bounded overshoot also have coverage. A
+real local HTTP DLNA session now emits its terminal event through the TUI's
+production receive command and `Model.Update`; fixtures verify one next Load,
+opt-out, repeat-one, queue end and duplicate old-generation event suppression.
+The remaining gate is hosted exact-SHA qualification. Keep the protocol-level
+same-URI ambiguity and physical renderer NOT TESTED status visible.
