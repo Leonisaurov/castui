@@ -2079,9 +2079,17 @@ foreign URI/replacement, or a new generation cannot qualify. The session
 confirms one terminal event per generation; the TUI's existing auto-advance
 setting and queue/repeat rules remain authoritative.
 
+The first hosted race run exposed one stale PLAYING edge after an accepted
+Pause: polling could observe PLAYING again before STOPPED and restore the
+finish proof. Pause now revokes finish eligibility for that load generation;
+only an explicit Play restores it. A regression injects the delayed PLAYING
+sample after Pause and proves STOPPED does not emit FINISHED. The focused
+DLNA race tests and the full native suite pass after this correction.
+
 Loopback tests cover opt-in success, fail-closed default, duplicate event
 suppression, opt-out invalidation, early stop, malformed position/duration,
-error, external replacement, explicit Stop, pause, and replacement Load.
+error, external replacement, explicit Stop, delayed PLAYING after Pause, and
+replacement Load.
 Settings persistence and propagation to current and newly opened sessions are
 tested at 40 and 100 columns. Full Go suite, `go vet`, and focused race tests
 passed locally. Hosted exact-SHA qualification is pending for this phase;

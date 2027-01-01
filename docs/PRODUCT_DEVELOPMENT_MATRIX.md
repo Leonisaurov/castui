@@ -583,12 +583,12 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 |---|---|---|
 | Fail-closed default | PASS | Absent config and legacy configs leave ambiguous STOPPED ineligible for FINISHED. |
 | Opt-in natural-finish candidate | PASS — loopback | Exact owned URI/generation, previously observed PLAYING, fresh timing and transport status OK, near-end threshold max(5 s, 1% duration) capped at 15 s. |
-| Negative receiver cases | PASS — loopback | Early stop, malformed position/duration, ERROR_OCCURRED, external URI, explicit Stop, pause-before-stop and replacement Load do not emit FINISHED. |
+| Negative receiver cases | PASS — loopback | Early stop, malformed position/duration, ERROR_OCCURRED, external URI, explicit Stop, delayed PLAYING after Pause and replacement Load do not emit FINISHED. |
 | Exactly-once terminal event | PASS — loopback | Session emits one FINISHED generation; terminal confirmation is invalidated by opt-out or replacement. |
 | Settings persistence and propagation | PASS | `C` → `5 Avance`, default off; writes config and updates active and future DLNA sessions; 40/100-column Settings tests pass. |
 | Full native Go suite / vet | PASS | Go 1.27.5, single worker, 1 GiB memory limit; full suite and `go vet -p=1 ./...`. |
-| Focused race tests | PASS | DLNA policy and Settings persistence cases pass under `go test -race -p=1`. |
-| Hosted exact-SHA workflows | PENDING | Current DLNA policy code not yet pushed/qualified. |
+| Focused race tests | PASS | DLNA policy, delayed PLAYING after Pause, and Settings persistence cases pass under `go test -race -p=1`. |
+| Hosted exact-SHA workflows | PENDING | Initial race run found delayed PLAYING after Pause; correction is in progress. |
 | Physical DLNA renderer | NOT TESTED | Loopback UPnP only; an external STOPPED at same URI near end remains indistinguishable when opt-in is enabled. |
 
 ## Phase XLIII — focused F2 remote activation

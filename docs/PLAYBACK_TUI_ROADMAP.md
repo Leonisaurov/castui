@@ -683,8 +683,9 @@ The DLNA policy is now implemented under `C` → `5 Avance`, persisted as
 session emits one `FINISHED` generation only after fresh owner, time and
 transport-status checks. Threshold: max(5 s, 1% of duration), capped at 15 s,
 allowing at most 2 s position overshoot. User Stop clears URI ownership,
-pause clears the observed-playing proof, and malformed timestamps, ERROR and
-foreign CurrentURI remain non-finishes. The enabled policy deliberately
+pause revokes finish eligibility for that generation, and a later PLAYING poll
+cannot restore it; an explicit Play is required. Malformed timestamps, ERROR
+and foreign CurrentURI remain non-finishes. The enabled policy deliberately
 accepts that DLNA cannot distinguish a foreign/manual STOPPED on the same URI
 near its end. Auto-advance still depends on the user's separate queue setting.
 

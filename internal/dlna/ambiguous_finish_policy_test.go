@@ -228,11 +228,19 @@ func TestDLNAPausedAndReplacedLoadsCannotQualifyAsNaturalFinish(t *testing.T) {
 		if err := s.Pause(context.Background()); err != nil {
 			t.Fatal(err)
 		}
+		// Even if the renderer reports a delayed PLAYING state after the
+		// accepted Pause, that observation cannot restore natural-finish
+		// eligibility without an explicit Play command.
+		renderer.set("PLAYING", "OK", "00:00:09.000", "00:00:10.000", "")
+		if state, err := s.Status(context.Background()); err != nil || state.PlayerState != "PLAYING" {
+			t.Fatalf("delayed PLAYING sample after Pause=%+v err=%v", state, err)
+		}
 		renderer.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
 		state, err := s.Status(context.Background())
 		if err != nil || state.IdleReason == "FINISHED" {
 			t.Fatalf("paused media was treated as a natural finish: %+v err=%v", state, err)
 		}
+		assertNoDLNAFinish(t, s)
 	})
 	t.Run("replacement has new generation and no playing evidence", func(t *testing.T) {
 		s, renderer := newAmbiguousFinishFixture(t, true)

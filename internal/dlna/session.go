@@ -67,6 +67,7 @@ type Session struct {
 	finishedGeneration        uint64
 	finishEventGeneration     uint64
 	observedPlayingGeneration uint64
+	finishEligibleGeneration  uint64
 }
 
 type soapArgument struct {
@@ -260,6 +261,7 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 	s.finishedGeneration = 0
 	s.finishEventGeneration = 0
 	s.observedPlayingGeneration = 0
+	s.finishEligibleGeneration = media.LoadGeneration
 	s.state = streaming.State{PlayerState: "BUFFERING", Duration: media.Duration, UpdatedAt: time.Now(), LoadGeneration: media.LoadGeneration}
 	s.mu.Unlock()
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Play", []soapArgument{
@@ -342,6 +344,13 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 		return fmt.Errorf("AVTransport %s: %w", action, err)
 	}
 	s.mu.Lock()
+	if action == "Pause" || action == "Stop" {
+		// A later PLAYING poll can be a delayed or externally resumed transport
+		// state. Require an explicit Play after the user's Pause before a
+		// STOPPED sample can be considered natural completion again.
+		s.finishEligibleGeneration = 0
+		s.observedPlayingGeneration = 0
+	}
 	state.Duration = s.state.Duration
 	state.Position = s.state.Position
 	state.UpdatedAt = time.Now()
@@ -355,10 +364,12 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 			s.finishedGeneration = 0
 			s.finishEventGeneration = 0
 			s.observedPlayingGeneration = 0
+			s.finishEligibleGeneration = s.loadGeneration
 		}
 	case "Pause", "Stop":
 		s.startPending = false
 		s.observedPlayingGeneration = 0
+		s.finishEligibleGeneration = 0
 	}
 	if action == "Stop" {
 		s.ownsPlayback = false
@@ -487,6 +498,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 			s.ownedURI = ""
 			s.startPending = false
 			s.observedPlayingGeneration = 0
+			s.finishEligibleGeneration = 0
 			if state.PlayerState == "IDLE" {
 				state.IdleReason = "CANCELLED"
 			}
@@ -508,7 +520,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 				state.LoadGeneration = s.finishedGeneration
 			} else if state.PlayerState == "PLAYING" || state.PlayerState == "PAUSED" {
 				s.startPending = false
-				if state.PlayerState == "PLAYING" && transportStatus == "OK" {
+				if state.PlayerState == "PLAYING" && transportStatus == "OK" && s.finishEligibleGeneration == s.loadGeneration {
 					s.observedPlayingGeneration = s.loadGeneration
 				} else {
 					s.observedPlayingGeneration = 0
@@ -516,6 +528,7 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 				state.ErrorMessage = ""
 			} else if s.assumeNearEndStopIsFinish && transportState == "STOPPED" && transportStatus == "OK" &&
 				s.observedPlayingGeneration == s.loadGeneration && s.loadGeneration != 0 &&
+				s.finishEligibleGeneration == s.loadGeneration &&
 				positionKnown && durationKnown && nearEndEvidence(positionValue, durationValue) {
 				s.startPending = false
 				s.finishedGeneration = s.loadGeneration
