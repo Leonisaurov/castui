@@ -508,7 +508,7 @@ func ssdpSearch(ctx context.Context, timeout time.Duration) ([]string, error) {
 			if ctx.Err() != nil {
 				break
 			}
-			return hosts, nil
+			return hosts, fmt.Errorf("SSDP read: %w", err)
 		}
 		resp := string(buf[:n])
 		host := ssdpHost(resp, addr.IP)
