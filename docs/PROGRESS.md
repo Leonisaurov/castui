@@ -2022,3 +2022,20 @@ fixture recorded one ECP query and no command from refresh or seek preview;
 `Home` occurred only when the PTY user quit with `q`. Raw ANSI captures and
 counter output are in `docs/evidence/roku-refresh/`. The test used a synthetic
 loopback receiver; hardware remains NOT TESTED.
+
+The first hosted attempt, code SHA `1fd231d8e91c9d139bb7f3f2328eb88844cf7972`,
+passed CI 6/6 and distribution 5/5, but Termux aarch64 exposed a cancellation
+test-fixture race: its blocked HTTP handler ignored request cancellation while
+the test released the response concurrently. The fixture now exits on
+`Request.Context().Done()` and the test waits for cancellation before release;
+the focused cancellation test passed 20/20 and the complete local suite and
+`go vet ./...` passed again. Corrected code SHA
+`acb29be103055a30e91b24ef75991dff6b9cac94` passed CI 6/6
+([53064621608](https://github.com/Leonisaurov/castui/actions/runs/53064621608)),
+distribution 5/5
+([53064621558](https://github.com/Leonisaurov/castui/actions/runs/53064621558)),
+and Termux Runtime 4/4
+([53064621580](https://github.com/Leonisaurov/castui/actions/runs/53064621580)).
+The first-attempt Termux run was 3/4 and is superseded by the successful
+corrected SHA. The later documentation-only checkpoint records these exact
+results; no merge or release was made.

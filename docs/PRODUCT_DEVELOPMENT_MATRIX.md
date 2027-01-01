@@ -636,5 +636,5 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Older poll versus fresh explicit query | PASS | Older blocked poll cannot overwrite the newer 92s sample. |
 | Compact/wide production F1 PTY | PASS | Real PTYs 40x18 and 100x40; both show uncertain 90s, `r`, confirmed 92s, and pending Right seek. Raw ANSI outputs: `docs/evidence/roku-refresh/`. Synthetic loopback receiver only. |
 | Local full Go suite | PASS | Go 1.27.5, `GOMAXPROCS=1`, `GOMEMLIMIT=1GiB`, `go test -p=1 -count=1 -timeout=20m ./...`; Roku 10.982s, TUI 59.005s. |
-| Hosted exact-SHA workflows | PENDING | New code and PTY evidence are not yet pushed/qualified. |
+| Hosted exact-SHA workflows | PASS | Code SHA `acb29be103055a30e91b24ef75991dff6b9cac94`: CI 6/6 ([53064621608](https://github.com/Leonisaurov/castui/actions/runs/53064621608)), distribution 5/5 ([53064621558](https://github.com/Leonisaurov/castui/actions/runs/53064621558)), Termux Runtime 4/4 ([53064621580](https://github.com/Leonisaurov/castui/actions/runs/53064621580)). |
 | Physical Roku / LAN | NOT TESTED | No physical receiver or network used. |
