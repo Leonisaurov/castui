@@ -2494,3 +2494,45 @@ ok   github.com/leonisauro/castui/internal/device  0.137s
 $ /tmp/go1275/go/bin/go test -p=1 -count=1 ./internal/tui -run 'TestIncompleteSuccessfulSourceDoesNotExpireEndpoint|TestCompleteEmptySourceAllowsEndpointExpiry|TestPartialDiscoveryFanInDoesNotExpireFailedSourceEndpoint'
 ok   github.com/leonisauro/castui/internal/tui     0.033s
 ```
+
+## Phase LIX — final bounded playback stability audit
+
+On 2027-01-01, reviewed the DLNA-only path from sink negotiation through
+`Session` status/event ownership and the TUI capability, seek, transport,
+disconnect, and auto-advance paths. MIME support is gated by the renderer's
+advertised `Sink`; `STOPPED` remains ambiguous and cannot advance the queue by
+default. The near-end policy is an explicit opt-in, and its same-URI external
+STOPPED ambiguity remains documented. Roku F1 seek/progress and F2 remote are
+separate paths with independent capability checks; queue restoration does not
+load media. Existing tests cover finish/error/ownership, seek confirmation,
+timeouts, stale events, remote focus/click semantics, and compact/wide TUI
+flows. This pass did not produce a new counterexample, so no functional code
+was changed.
+
+Local qualification was run against unchanged code SHA
+`5a0f206c98b8d0071589aee39f40b3fc3640c8b0` on Linux amd64 with Go 1.27.5,
+`GOMAXPROCS=1`, serial package execution, and caches isolated under `/tmp`:
+
+```text
+$ env GOPATH=/tmp/castui-gopath GOCACHE=/tmp/castui-gocache GOMAXPROCS=1 /tmp/go1275/go/bin/go test -p=1 -count=1 -timeout=8m ./internal/dlna ./internal/tui
+ok   github.com/leonisauro/castui/internal/dlna 0.830s
+ok   github.com/leonisauro/castui/internal/tui 60.812s
+$ env GOPATH=/tmp/castui-gopath GOCACHE=/tmp/castui-gocache GOMAXPROCS=1 /tmp/go1275/go/bin/go test -race -p=1 -count=1 -timeout=8m ./internal/dlna ./internal/tui
+ok   github.com/leonisauro/castui/internal/dlna 2.401s
+ok   github.com/leonisauro/castui/internal/tui 69.883s
+```
+
+The initial `go` on PATH is not the Go compiler (`go version` returned
+`Go: Unknown option: version`); the tests above use the existing verified
+Go 1.27.5 toolchain. Hosted qualification remains attached to the unchanged
+code SHA: CI 6/6 ([53088454557](https://github.com/Leonisaurov/castui/actions/runs/53088454557)),
+Termux Runtime 4/4 ([53088454545](https://github.com/Leonisaurov/castui/actions/runs/53088454545)),
+and distribution 5/5 ([53088454561](https://github.com/Leonisaurov/castui/actions/runs/53088454561)).
+This is a docs-only audit checkpoint; those runs are not represented as runs
+for the new documentation tip. No LAN, physical receiver, AVD, or owner-local
+terminal was used. Cast/Roku/DLNA physical behavior, terminal graphics and
+non-Linux secure-store backends remain NOT TESTED per `docs/BLOCKERS.md`.
+
+No additional Cloud implementation gate was found in this bounded review.
+Reusable-core extraction and a static facade remain future owner-approved
+work; this checkpoint does not begin either refactor.

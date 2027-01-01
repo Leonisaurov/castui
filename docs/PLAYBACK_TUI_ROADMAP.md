@@ -752,3 +752,17 @@ and hosted qualification is recorded in `docs/PROGRESS.md` and
 Cloud-verifiable master-plan gap. Remaining gates are physical/app/platform
 checks listed in `docs/BLOCKERS.md`; no additional Cloud feature slice is
 scheduled until owner review of that checklist.
+
+## Phase LIX — bounded final playback stability audit
+
+The final Cloud review found no new reproducible defect in DLNA-only fallback,
+F1 playback controls, F2 remote separation, queue policy, or the existing
+discovery/session lifecycle. Current behavior remains deliberately
+conservative: DLNA rejects unadvertised MIME types; ambiguous `STOPPED` is not
+a finish by default; the explicit near-end policy remains opt-in because an
+external same-URI stop cannot be distinguished; ownership and contradictory
+status invalidate completion evidence. The full `internal/dlna` and
+`internal/tui` suites and their race-enabled suites passed on the unchanged
+code SHA recorded in `docs/PROGRESS.md`. No physical receiver or terminal was
+available or tested. The next work is owner-platform validation, not another
+Cloud implementation phase.
