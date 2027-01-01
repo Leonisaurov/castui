@@ -9,10 +9,77 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/roku"
 )
+
+func TestAppIconHTTPDoesNotBlockRemoteStateOrHome(t *testing.T) {
+	iconStarted := make(chan struct{})
+	releaseIcon := make(chan struct{})
+	homeReceived := make(chan struct{})
+	var once sync.Once
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/query/icon/12":
+			close(iconStarted)
+			<-releaseIcon
+			http.NotFound(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/keypress/Home":
+			once.Do(func() { close(homeReceived) })
+			w.WriteHeader(http.StatusOK)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer ts.Close()
+
+	c := roku.NewClient("127.0.0.1", 80)
+	c.BaseURL = ts.URL
+	c.HTTP = ts.Client()
+	s := &session{deviceID: "fixture", client: c, state: remote.StateConnected}
+	iconResult := make(chan error, 1)
+	go func() { _, err := s.AppIcon(context.Background(), "12"); iconResult <- err }()
+	select {
+	case <-iconStarted:
+	case <-time.After(time.Second):
+		t.Fatal("icon request did not reach loopback fixture")
+	}
+
+	stateDone := make(chan remote.SessionState, 1)
+	go func() { stateDone <- s.State() }()
+	select {
+	case state := <-stateDone:
+		if state != remote.StateConnected {
+			t.Fatalf("State() = %v", state)
+		}
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("State() blocked behind optional icon HTTP")
+	}
+
+	homeDone := make(chan error, 1)
+	go func() { homeDone <- s.Send(context.Background(), remote.CmdHome, "") }()
+	select {
+	case <-homeReceived:
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("Home did not reach ECP while icon HTTP was held")
+	}
+	select {
+	case err := <-homeDone:
+		if err != nil {
+			t.Fatalf("Home failed: %v", err)
+		}
+	case <-time.After(250 * time.Millisecond):
+		t.Fatal("Home response blocked behind optional icon HTTP")
+	}
+
+	close(releaseIcon)
+	if err := <-iconResult; err == nil {
+		t.Fatal("expected the held icon's 404 to remain an optional-art error")
+	}
+}
 
 // fakeECP is a minimal in-package ECP endpoint: the adapter builds its
 // own client from host/port, so tests point it at httptest via the port.

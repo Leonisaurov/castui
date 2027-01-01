@@ -285,11 +285,27 @@ func (s *session) Apps(ctx context.Context) ([]remote.App, error) {
 // AppIcon returns artwork for an app ID on this verified Roku ECP session.
 func (s *session) AppIcon(ctx context.Context, appID string) ([]byte, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.state == remote.StateDisconnected {
+		s.mu.Unlock()
 		return nil, &remote.KindError{Kind: "not_connected", Protocol: protocol, Err: remote.ErrNotConnected}
 	}
-	return s.client.AppIcon(ctx, appID)
+	client := s.client
+	s.mu.Unlock()
+
+	// Icon artwork is optional and may be slow. Do not hold the session
+	// mutex across ECP HTTP: state reads and control keypresses must remain
+	// responsive while a thumbnail is being fetched.
+	data, err := client.AppIcon(ctx, appID)
+	s.mu.Lock()
+	stillConnected := s.state != remote.StateDisconnected && s.client == client
+	s.mu.Unlock()
+	if !stillConnected {
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: protocol, Err: remote.ErrNotConnected}
+	}
+	if err != nil {
+		return nil, remote.Unreachable(protocol, err)
+	}
+	return data, nil
 }
 
 // Close releases only this remote session. ECP has no persistent

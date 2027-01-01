@@ -37,18 +37,26 @@ import (
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/termimage"
 )
 
 type remoteAppIconEntry struct {
 	data    []byte
 	expires time.Time
+	failed  bool
 }
 
 const remoteAppIconTTL = 10 * time.Minute
+const remoteAppIconNegativeTTL = 30 * time.Second
 const remoteAppIconCacheMax = 48
+const remoteAppIconConcurrentMax = 4
 
 func remoteAppIconKey(deviceID, protocol, endpoint, appID string, generation uint64) string {
 	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", deviceID, protocol, endpoint, appID, generation)
+}
+
+func remoteAppIconJobKey(cacheKey string, appGen int) string {
+	return fmt.Sprintf("%s\x00%d", cacheKey, appGen)
 }
 
 func (m *Model) remoteAppEndpoint() string {
@@ -72,14 +80,23 @@ func (m *Model) remoteVisibleAppIndices() []int {
 	if !m.remoteAppMode || len(m.remoteAppList) == 0 {
 		return nil
 	}
-	count := 11
-	if m.height <= 20 || m.currentRemoteLayout() == "compact" {
-		chrome := 0
-		if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
-			chrome = m.workspaceChromeLineCount(tb)
+	chrome, compact := 0, m.currentRemoteLayout() == "compact"
+	if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
+		chrome = m.workspaceChromeLineCount(tb)
+	}
+	page := compact || (m.height > 0 && m.height <= 20) || m.width < 92 || m.height <= 0 || m.height < 24
+	count := 0
+	if page {
+		if !compact && (m.width < 92 || m.height > 0 && m.height <= 20) {
+			compact = true
 		}
-		content := min(10, max(9, m.height-chrome-5))
-		count = max(1, content-6)
+		content := remoteAppsPageContentHeight(m.width, m.height, chrome, compact, len(m.remoteAppHeaderLines(m.width)))
+		count = remoteAppsVisibleCount(content)
+	} else {
+		count = remoteAppsVisibleCount(bodyYVolume + 1)
+	}
+	if count <= 0 {
+		return nil
 	}
 	start := 0
 	if m.remoteAppIdx >= count {
@@ -91,6 +108,33 @@ func (m *Model) remoteVisibleAppIndices() []int {
 		out = append(out, i)
 	}
 	return out
+}
+
+// remoteAppsPageContentHeight is shared by rendering and asynchronous icon
+// scheduling. It budgets the complete title, count, panel border and footer.
+func remoteAppsPageContentHeight(width, height, chrome int, compact bool, headerLines int) int {
+	if width < 1 || height < 1 {
+		if compact {
+			return 10
+		}
+		return 17
+	}
+	if headerLines < 1 {
+		headerLines = 1
+	}
+	available := height - chrome - headerLines - 4 // count, panel border, footer
+	if available < 7 {                             // panel needs at least one app row
+		return 0
+	}
+	limit := 17
+	if compact {
+		limit = 10
+	}
+	return min(limit, available)
+}
+
+func remoteAppsVisibleCount(contentHeight int) int {
+	return max(0, contentHeight-4)
 }
 
 func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
@@ -109,7 +153,14 @@ func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	now := time.Now()
-	deviceID, proto, appGen, remoteGen, svc, parent := m.remoteDeviceID, m.remoteProvider(), m.remoteAppGen, m.remoteGen, m.devicesSvc, m.remoteParent()
+	deviceID, proto, appGen, remoteGen, svc := m.remoteDeviceID, m.remoteProvider(), m.remoteAppGen, m.remoteGen, m.devicesSvc
+	parent := m.remoteAppScope
+	if parent == nil {
+		parent = m.remoteParent()
+	}
+	if len(m.remoteAppIconJobs) >= remoteAppIconConcurrentMax {
+		return nil
+	}
 	for _, idx := range m.remoteVisibleAppIndices() {
 		if idx < 0 || idx >= len(m.remoteAppList) {
 			continue
@@ -119,10 +170,17 @@ func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
 		if entry, ok := m.remoteAppIcons[key]; ok && now.Before(entry.expires) {
 			continue
 		}
-		if m.remoteAppIconJobs[key] {
+		if termimage.Resolve(m.appIconImageBackend(), m.graphicsCaps) == termimage.BackendNone {
 			continue
 		}
-		m.remoteAppIconJobs[key] = true
+		jobKey := remoteAppIconJobKey(key, appGen)
+		if m.remoteAppIconJobs[jobKey] {
+			continue
+		}
+		if len(m.remoteAppIconJobs) >= remoteAppIconConcurrentMax {
+			break
+		}
+		m.remoteAppIconJobs[jobKey] = true
 		cmds = append(cmds, func() tea.Msg {
 			ctx, cancel := context.WithTimeout(parent, 3*time.Second)
 			defer cancel()
@@ -131,6 +189,17 @@ func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
 		})
 	}
 	return cmds
+}
+
+func (m *Model) appIconImageBackend() string {
+	if m.devicesSvc != nil && m.remoteDeviceID != "" {
+		if d, ok := m.devicesSvc.Device(m.remoteDeviceID); ok && !d.Provisional() {
+			if pref := m.cfgDeviceAppearance[d.ID].ImageBackend; pref != "" {
+				return config.NormalizeImageBackend(pref)
+			}
+		}
+	}
+	return m.currentImageBackend()
 }
 
 // remoteButton is one physical control on the remote body. cmd is the
@@ -773,6 +842,8 @@ func (m *Model) remoteAppsStart() tea.Cmd {
 		m.setNotice("apps: no disponible — comando launch_app no soportado por este dispositivo", noticeWarn)
 		return nil
 	}
+	m.cancelRemoteAppWork()
+	m.remoteAppScope, m.remoteAppCancel = context.WithCancel(m.remoteParent())
 	m.remoteAppMode = true
 	m.remoteAppManual = false
 	m.remoteAppInput = ""
@@ -781,7 +852,7 @@ func (m *Model) remoteAppsStart() tea.Cmd {
 	gen := m.remoteAppGen
 	svc := m.devicesSvc
 	deviceID := m.remoteDeviceID
-	parent, proto := m.remoteParent(), m.remoteProvider()
+	parent, proto := m.remoteAppScope, m.remoteProvider()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 		defer cancel()
@@ -879,6 +950,7 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 	// App mode.
 	switch key {
 	case "esc":
+		m.cancelRemoteAppWork()
 		m.remoteAppMode = false
 		return m, nil
 	case "up", "k":
@@ -898,6 +970,7 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		app := m.remoteAppList[m.remoteAppIdx]
+		m.cancelRemoteAppWork()
 		m.remoteAppMode = false
 		return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, app.ID, "app "+appLabel(app), "apps")
 	}
@@ -920,6 +993,7 @@ func (m *Model) remoteDigitArg(d string) tea.Cmd {
 // closeRemoteModes clears the text/app modes (overlay close, device
 // switch via openRemoteForDevice already resets them explicitly).
 func (m *Model) closeRemoteModes() {
+	m.cancelRemoteAppWork()
 	m.remoteTextOpen = false
 	m.remoteTextInput = ""
 	m.remoteAppMode = false
@@ -1238,6 +1312,7 @@ func (m *Model) handleRemoteMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
 		}
 		app := m.remoteAppList[h.index]
 		m.remoteAppIdx = h.index
+		m.cancelRemoteAppWork()
 		m.remoteAppMode = false
 		return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, app.ID, "app "+appLabel(app), "apps")
 	}

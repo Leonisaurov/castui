@@ -202,10 +202,19 @@ func TestRemoteAppIconsOnlyFetchVisibleRowsAndDropStaleGeneration(t *testing.T) 
 		t.Fatalf("duplicate visible-row work was scheduled: %d", len(again))
 	}
 	for _, cmd := range cmds {
-		update(t, m, cmd())
+		runCmdUpdate(t, m, cmd)
 	}
-	if len(sess.iconCalls) != 4 || sess.iconCalls[0] != "1" || sess.iconCalls[3] != "4" {
-		t.Fatalf("fetched non-visible rows: %v", sess.iconCalls)
+	wantIDs := make(map[string]bool)
+	for _, idx := range m.remoteVisibleAppIndices() {
+		wantIDs[fmt.Sprint(idx+1)] = true
+	}
+	if len(sess.iconCalls) != len(wantIDs) {
+		t.Fatalf("fetched %d icons for %d visible rows: %v", len(sess.iconCalls), len(wantIDs), sess.iconCalls)
+	}
+	for _, id := range sess.iconCalls {
+		if !wantIDs[id] {
+			t.Fatalf("fetched non-visible app icon %q: %v", id, sess.iconCalls)
+		}
 	}
 	if len(sess.calls) != 0 {
 		t.Fatalf("rendering app icons sent remote commands: %v", sess.calls)

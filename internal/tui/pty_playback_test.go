@@ -168,6 +168,7 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	m.tab().workspace.mode = workspaceRemote
 	appsFixture := os.Getenv("CASTUI_PTY_REMOTE_APPS") == "1"
 	if appsFixture {
+		session.iconErrID = "13" // one deliberate fallback among valid synthetic icons
 		m.remoteAppMode = true
 		m.remoteAppLoaded = true
 		m.remoteAppList = []remote.App{
@@ -179,7 +180,7 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 		m.cfgAppearance.ImageBackend = "unicode"
 		m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic PTY fixture"}
 		for _, iconCmd := range m.remoteVisibleAppIconCmds() {
-			update(t, m, iconCmd())
+			runCmdUpdate(t, m, iconCmd)
 		}
 	}
 	p := tea.NewProgram(m)

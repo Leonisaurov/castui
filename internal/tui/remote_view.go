@@ -279,7 +279,7 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 		lines = append(lines, mutedStyle.Render("El TV no informó apps."), "", mutedStyle.Render("Esc vuelve al mando"))
 	} else {
 		lines = append(lines, mutedStyle.Render(fmt.Sprintf("%d aplicaciones", len(m.remoteAppList))), "")
-		maxRows := max(1, contentHeight-6)
+		maxRows := max(1, contentHeight-4)
 		start := 0
 		if m.remoteAppIdx >= maxRows {
 			start = m.remoteAppIdx - maxRows + 1
@@ -303,7 +303,7 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 		if end < len(m.remoteAppList) {
 			lines = append(lines, mutedStyle.Render(fmt.Sprintf("… %d más", len(m.remoteAppList)-end)))
 		}
-		lines = append(lines, "", mutedStyle.Render("↑/↓ mueve · Enter abre · Esc vuelve"))
+		lines = append(lines, "")
 	}
 	for len(lines) < contentHeight {
 		lines = append(lines, "")
@@ -325,7 +325,7 @@ func (m *Model) remoteAppIconCell(appID string) string {
 	if m.remoteAppIcons != nil {
 		key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), appID, m.remoteGen)
 		if entry, ok := m.remoteAppIcons[key]; ok && time.Now().Before(entry.expires) {
-			backend := termimage.Resolve(m.cfgAppearance.ImageBackend, m.graphicsCaps)
+			backend := termimage.Resolve(m.appIconImageBackend(), m.graphicsCaps)
 			if rendered := m.artworkCache.RenderWithCellPixels(backend, entry.data, 2, 1,
 				m.graphicsCaps.TrueColor, m.cellPixels.Width, m.cellPixels.Height); rendered != "" {
 				return rendered
@@ -357,11 +357,12 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 	if tb != nil && tb.workspace.mode == workspaceRemote {
 		chromeLines = m.workspaceChromeLineCount(tb)
 	}
-	contentHeight := 17
-	if compact {
-		contentHeight = min(10, max(9, m.height-chromeLines-5))
+	if (m.height > 0 && m.height <= 20) || m.width < 92 {
+		compact = true
 	}
-	if m.height > 0 && m.height < chromeLines+2+contentHeight+2+1 {
+	header := m.remoteAppHeaderLines(m.width)
+	contentHeight := remoteAppsPageContentHeight(m.width, m.height, chromeLines, compact, len(header))
+	if contentHeight == 0 {
 		m.remoteLayout.Store(nil)
 		return titleStyle.Render("Aplicaciones") + "\n" + warnStyle.Render("Terminal demasiado corto; amplía o redimensiona.")
 	}
@@ -372,7 +373,7 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 	panel, rows := m.remoteAppsPanel(innerWidth, contentHeight)
 	outerWidth := lipgloss.Width(panel)
 	originX := max(0, (m.width-outerWidth)/2)
-	originY := chromeLines + 2
+	originY := chromeLines + len(header) + 1
 	l := m.beginRemoteLayoutForSize(tb, max(remoteMinBodyW, innerWidth), compactBodyH, true)
 	l.appOnly = true
 	l.placeAt(originX, originY, m.width, m.height)
@@ -380,10 +381,6 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 		l.appHits = append(l.appHits, remoteAppHit{x0: originX + 2, x1: originX + outerWidth - 3, y: originY + 1 + row.line, index: row.index, id: row.id})
 	}
 	m.remoteLayout.Store(l)
-	name := "TV"
-	if tb != nil && tb.dev.Name != "" {
-		name = tb.dev.Name
-	}
 	help := "↑/↓ mover · Enter abrir · Esc mando"
 	if m.isASCII() {
 		help = "arriba/abajo mover - Enter abrir - Esc mando"
@@ -394,9 +391,87 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 	} else if !m.remoteAppLoaded {
 		count = "Cargando apps del TV…"
 	}
-	return m.truncate(titleStyle.Render("APLICACIONES")+mutedStyle.Render(" · "+name), m.width) + "\n" +
+	for i := range header {
+		if i == 0 {
+			header[i] = titleStyle.Render(header[i])
+		} else {
+			header[i] = mutedStyle.Render(header[i])
+		}
+	}
+	return strings.Join(header, "\n") + "\n" +
 		m.truncate(infoStyle.Render(count), m.width) + "\n" +
 		panel + "\n" + footerStyle.Render(m.truncate(help, m.width))
+}
+
+// remoteAppHeaderLines names the actual autonomous remote target. The
+// streaming tab can refer to a different device, so it must never label the
+// app list. Long target names wrap across visible rows instead of vanishing
+// behind an ellipsis.
+func (m *Model) remoteAppHeaderLines(width int) []string {
+	if width < 1 {
+		width = 80
+	}
+	name := "TV"
+	if id, dev := m.remoteTarget(); dev != nil {
+		name = dev.Name
+		if name == "" {
+			name = dev.Physical().PreferredName()
+		}
+		if name == "" {
+			name = id
+		}
+	}
+	return append([]string{"APLICACIONES"}, wrapRemoteTargetName("Destino: "+name, width)...)
+}
+
+func wrapRemoteTargetName(text string, width int) []string {
+	if width < 8 {
+		width = 8
+	}
+	words := strings.Fields(text)
+	var lines []string
+	line := ""
+	for _, word := range words {
+		if lipgloss.Width(word) > width {
+			if line != "" {
+				lines = append(lines, line)
+				line = ""
+			}
+			part := ""
+			for _, r := range word {
+				next := part + string(r)
+				if part != "" && lipgloss.Width(next) > width {
+					lines = append(lines, part)
+					part = string(r)
+				} else {
+					part = next
+				}
+			}
+			if part != "" {
+				lines = append(lines, part)
+			}
+			continue
+		}
+		candidate := word
+		if line != "" {
+			candidate = line + " " + word
+		}
+		if lipgloss.Width(candidate) <= width {
+			line = candidate
+			continue
+		}
+		if line != "" {
+			lines = append(lines, line)
+		}
+		line = word
+	}
+	if line != "" {
+		lines = append(lines, line)
+	}
+	if len(lines) == 0 {
+		return []string{"Destino: TV"}
+	}
+	return lines
 }
 
 // remoteTextAppsView renders the generic text-input / app-launch

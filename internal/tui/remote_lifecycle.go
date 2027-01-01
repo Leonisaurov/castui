@@ -26,6 +26,7 @@ func (m *Model) remoteParent() context.Context {
 // Invalidate even A → B → A results. Leaving the view cancels requests,
 // never an already established session owned by the device service.
 func (m *Model) cancelRemoteWork() {
+	m.cancelRemoteAppWork()
 	if m.remoteCancel != nil {
 		m.remoteCancel()
 	}
@@ -35,6 +36,14 @@ func (m *Model) cancelRemoteWork() {
 	m.remoteAppGen++
 	m.remoteOpening = false
 	m.remoteDeadline = time.Time{}
+}
+
+func (m *Model) cancelRemoteAppWork() {
+	if m.remoteAppCancel != nil {
+		m.remoteAppCancel()
+	}
+	m.remoteAppCancel = nil
+	m.remoteAppScope = nil
 }
 
 func (m *Model) disconnectRemote() tea.Cmd {

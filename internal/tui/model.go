@@ -522,6 +522,8 @@ type Model struct {
 	remoteAppGen      int
 	remoteAppIcons    map[string]remoteAppIconEntry
 	remoteAppIconJobs map[string]bool
+	remoteAppScope    context.Context
+	remoteAppCancel   context.CancelFunc
 	// Generic pairing sub-mode (remote.PairField declared by the adapter):
 	// values are transient in-memory pairing input (secret fields are
 	// masked and cleared after submit/cancel/reset); nothing here is ever
@@ -925,6 +927,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if (m.remoteOpen || m.showRemoteInline) && m.remoteFocus != "" {
 			m.ensureRemoteFocus()
 		}
+		if m.remoteAppMode {
+			return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
+		}
 		return m, nil
 
 	case tickMsg:
@@ -1290,6 +1295,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.err != nil {
 			if errors.Is(msg.err, remote.ErrUnsupported) {
 				if caps := m.liveRemoteCaps(); caps != nil && caps.Supported(remote.CmdLaunchApp) {
+					m.cancelRemoteAppWork()
 					// Transport can launch app links but has no app
 					// enumeration: accept a package/app id or URL instead.
 					m.remoteAppMode = false
@@ -1317,21 +1323,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case remoteAppIconMsg:
 		key := remoteAppIconKey(msg.deviceID, msg.protocol, msg.endpoint, msg.appID, msg.remoteGen)
 		if m.remoteAppIconJobs != nil {
-			delete(m.remoteAppIconJobs, key)
+			delete(m.remoteAppIconJobs, remoteAppIconJobKey(key, msg.appGen))
 		}
 		if msg.deviceID != m.remoteDeviceID || msg.protocol != m.remoteProvider() || msg.endpoint == "" || msg.endpoint != m.remoteAppEndpoint() || msg.appGen != m.remoteAppGen || msg.remoteGen != m.remoteGen || !m.remoteAppMode {
-			return m, nil
+			return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
+		}
+		if m.remoteAppIcons == nil {
+			m.remoteAppIcons = make(map[string]remoteAppIconEntry)
+		}
+		if len(m.remoteAppIcons) >= remoteAppIconCacheMax {
+			m.remoteAppIcons = make(map[string]remoteAppIconEntry)
 		}
 		if msg.err == nil && len(msg.data) > 0 && len(msg.data) <= 512<<10 {
-			if m.remoteAppIcons == nil {
-				m.remoteAppIcons = make(map[string]remoteAppIconEntry)
-			}
-			if len(m.remoteAppIcons) >= remoteAppIconCacheMax {
-				m.remoteAppIcons = make(map[string]remoteAppIconEntry)
-			}
 			m.remoteAppIcons[key] = remoteAppIconEntry{data: msg.data, expires: time.Now().Add(remoteAppIconTTL)}
+		} else {
+			// Keep a short negative entry so scrolling or redraws do not
+			// repeatedly request a missing/broken optional icon.
+			m.remoteAppIcons[key] = remoteAppIconEntry{failed: true, expires: time.Now().Add(remoteAppIconNegativeTTL)}
 		}
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 
 	case remotePairedMsg:
 		return m.handleRemotePaired(msg)
