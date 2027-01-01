@@ -161,8 +161,15 @@ func TestExplicitStatusRefreshHonorsCallerCancellation(t *testing.T) {
 		t.Fatal("explicit status query did not reach the loopback receiver")
 	}
 	cancel()
+	var err error
+	select {
+	case err = <-result:
+	case <-time.After(2 * time.Second):
+		close(f.releaseMediaRead)
+		t.Fatal("explicit status refresh did not return after caller cancellation")
+	}
 	close(f.releaseMediaRead)
-	if err := <-result; err == nil {
+	if err == nil {
 		t.Fatal("explicit status refresh ignored caller cancellation")
 	}
 	st := s.Snapshot(time.Now())

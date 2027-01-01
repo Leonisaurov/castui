@@ -118,7 +118,11 @@ func (f *fakeECP) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			started, release := f.mediaReadStarted, f.releaseMediaRead
 			f.mu.Unlock()
 			close(started)
-			<-release
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
 			io.WriteString(w, resp)
 			return
 		}
