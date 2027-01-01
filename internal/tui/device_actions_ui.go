@@ -20,9 +20,10 @@ func (m *Model) openDeviceActions(dev device.Device, from string) {
 	m.deviceActionOpen = true
 	m.deviceActionFrom = from
 	m.deviceActionDev = dev
-	m.deviceActionList = deviceActionsFor(dev)
+	m.deviceActionList = append(deviceActionsFor(dev), m.devicePresentationActions(dev)...)
 	m.deviceActionIdx = deviceActionDefaultIndex(m.deviceActionList)
 	m.deviceActionView = 0
+	m.clearDeviceLinkFlow()
 	m.errLine = ""
 	if from == "device" {
 		m.deviceErr = ""
@@ -48,6 +49,7 @@ func (m *Model) closeDeviceActions() {
 	m.deviceActionList = nil
 	m.deviceActionIdx = 0
 	m.deviceActionView = 0
+	m.clearDeviceLinkFlow()
 }
 
 // deviceActionSetErr surfaces an error in the surface that owns the step.
@@ -67,9 +69,18 @@ func (m *Model) deviceActionText(inner int) string {
 	}
 	switch m.deviceActionView {
 	case 1:
-		return renderDeviceInfo(m.deviceActionDev, inner+4, m.isASCII())
+		body := renderDeviceInfo(m.deviceActionDev, inner+4, m.isASCII())
+		if link := m.presentationLinkSummary(m.deviceActionDev); link != "" {
+			body += "\n" + mutedStyle.Render(truncateWidthMode(link, inner, !m.isASCII()))
+		}
+		return body
 	case 2:
 		return renderDeviceCapabilities(m.deviceActionDev, inner+4, m.isASCII())
+	case 3:
+		return renderDevicePresentationTargets(m.deviceActionLinkTargets, m.deviceActionLinkIdx, inner+4, m.isASCII())
+	case 4:
+		return renderDevicePresentationConfirmation(deviceDisplayName(m.deviceActionDev), m.deviceActionLinkTargets,
+			m.deviceActionLinkIdx, m.deviceActionPendingUnlink, inner+4, m.isASCII())
 	default:
 		return renderDeviceActions(deviceDisplayName(m.deviceActionDev), m.deviceActionList, m.deviceActionIdx, inner+4, m.isASCII())
 	}
@@ -79,6 +90,14 @@ func (m *Model) deviceActionText(inner int) string {
 func (m *Model) deviceActionHint(inner int) string {
 	var hint string
 	switch {
+	case m.deviceActionView == 3:
+		if m.isASCII() {
+			hint = "up/down elegir · enter continuar · esc cancelar"
+		} else {
+			hint = "↑/↓ elegir · enter continuar · esc cancelar"
+		}
+	case m.deviceActionView == 4:
+		hint = "enter confirmar · esc cancelar"
 	case m.deviceActionView != 0:
 		if m.isASCII() {
 			hint = "esc/enter volver"
@@ -105,6 +124,30 @@ func (m *Model) deviceActionHint(inner int) string {
 // (or from an info page back to the action list); it never closes the whole
 // modal by accident.
 func (m *Model) deviceActionKey(key string) (tea.Model, tea.Cmd) {
+	if m.deviceActionView == 3 {
+		switch key {
+		case "esc", "backspace":
+			m.deviceActionView = 0
+			m.clearDeviceLinkFlow()
+		case "up", "k":
+			m.deviceActionLinkIdx = deviceActionMoveForCount(len(m.deviceActionLinkTargets), m.deviceActionLinkIdx, -1)
+		case "down", "j":
+			m.deviceActionLinkIdx = deviceActionMoveForCount(len(m.deviceActionLinkTargets), m.deviceActionLinkIdx, +1)
+		case "enter", " ", "space":
+			m.selectDevicePresentationLinkTarget()
+		}
+		return m, nil
+	}
+	if m.deviceActionView == 4 {
+		switch key {
+		case "esc", "backspace":
+			m.deviceActionView = 0
+			m.clearDeviceLinkFlow()
+		case "enter", "y":
+			m.confirmDevicePresentationChange()
+		}
+		return m, nil
+	}
 	if m.deviceActionView != 0 {
 		switch key {
 		case "esc", "enter", "backspace", "h", "left":
@@ -134,6 +177,13 @@ func (m *Model) deviceActionKey(key string) (tea.Model, tea.Cmd) {
 			m.deviceActionView = 1
 		case DeviceActionCapabilities:
 			m.deviceActionView = 2
+		case DeviceActionPresentationLink:
+			m.beginDevicePresentationLink()
+		case DeviceActionPresentationUnlink:
+			m.clearDeviceLinkFlow()
+			m.deviceActionPendingUnlink = true
+			m.deviceActionUnlinkID = m.deviceActionDev.Physical().ID
+			m.deviceActionView = 4
 		case DeviceActionRemote:
 			return m.deviceActionOpenRemote()
 		case DeviceActionStream:

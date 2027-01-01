@@ -2167,10 +2167,49 @@ All three run head SHAs match the code SHA. Physical DLNA renderer remains
 NOT TESTED; the opt-in's same-URI external STOPPED ambiguity cannot be
 resolved by this protocol fixture.
 
-The next acceptance gate is owner-authorized physical/app validation of the
-DLNA opt-in policy. No further Cloud code slice is identified in the current
-roadmap before that gate. Any same-plugin/same-duration Roku item identity
-claim remains blocked by ECP's missing item token.
+The physical/app validation gate for the DLNA opt-in policy remains open. The
+next independent Cloud slice is persistent presentation-only association for
+explicitly selected stable protocol identities; it does not merge identities
+or change endpoint routing.
+
+## Phase LV — explicit persistent presentation links
+
+Added optional local links between exactly two protocol-scoped persistent
+device IDs. The selector exposes link and unlink as explicit actions, shows a
+confirmation page, and displays the active or pending link in device details
+and the picker row. Existing single-device action lists are unchanged.
+
+The persisted pair stores stable protocol IDs and a SHA-256 fingerprint of
+each verified endpoint, not names or raw addresses. On rediscovery, a link is
+presented as active only when both IDs are unique and the verified protocol,
+endpoint, and stable ID match. Changed or unverified endpoints remain pending;
+provisional IDs, duplicate runtime IDs, same-protocol same-endpoint pairs,
+and conflicting shared hardware IDs are rejected. Unlink removes only the
+presentation pair. Registry identities, credentials, sessions, queue, and
+settings are not reassigned or copied.
+
+Local qualification (Go 1.27.5, Linux amd64, one worker, 1 GiB memory limit):
+
+```text
+$ go test -p=1 -count=1 -timeout=20m ./...
+ok   github.com/leonisauro/castui/cmd/castui 0.043s
+ok   github.com/leonisauro/castui/internal/config 0.039s
+ok   github.com/leonisauro/castui/internal/device 0.009s
+ok   github.com/leonisauro/castui/internal/devicesvc 0.121s
+ok   github.com/leonisauro/castui/internal/dlna 0.758s
+ok   github.com/leonisauro/castui/internal/roku 11.055s
+ok   github.com/leonisauro/castui/internal/tui 60.661s
+ok   github.com/leonisauro/castui/internal/websocket 0.008s
+$ go vet -p=1 ./...
+$ go build -p=1 ./...
+```
+
+The two production PTY flows each exited 0: 40x18 (2,465 captured ANSI
+bytes) and 100x40 (3,407 bytes), each with five real key events and one
+persisted pair. Raw captures and reproduction notes are in
+[`docs/evidence/device-links/`](evidence/device-links/README.md). Hosted
+exact-SHA qualification is pending. Device hardware and LAN behavior remain
+NOT TESTED; this slice is a local presentation preference only.
 
 ## Phase LIV — invalidate pre-seek DLNA completion proof
 

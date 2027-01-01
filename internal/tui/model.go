@@ -450,12 +450,18 @@ type Model struct {
 	// selector enter) opens this step instead of starting streaming. The
 	// choose list is derived from the device's real capabilities; Info and
 	// Capabilities are read-only pages over the same selection.
-	deviceActionOpen bool
-	deviceActionFrom string // "picker" or "device"
-	deviceActionDev  device.Device
-	deviceActionList []deviceAction
-	deviceActionIdx  int
-	deviceActionView int // 0 choose, 1 info, 2 capabilities
+	deviceActionOpen          bool
+	deviceActionFrom          string // "picker" or "device"
+	deviceActionDev           device.Device
+	deviceActionList          []deviceAction
+	deviceActionIdx           int
+	deviceActionView          int // 0 choose, 1 info, 2 capabilities, 3 link target, 4 confirmation
+	deviceActionLinkTargets   []device.Device
+	deviceActionLinkIdx       int
+	deviceActionLinkAnchor    config.DevicePresentationMember
+	deviceActionLinkTarget    config.DevicePresentationMember
+	deviceActionUnlinkID      string
+	deviceActionPendingUnlink bool
 
 	remoteOpen       bool
 	remoteErr        string
@@ -575,6 +581,7 @@ type Model struct {
 	// and written back by saveConfig. The C settings screen edits these;
 	// "o" keeps the alignment overlay.
 	cfgDevices                 []config.RegisteredDevice
+	cfgDeviceLinks             []config.DevicePresentationLink
 	cfgLibraryFolders          []config.LibraryFolder
 	cfgKeybindings             map[string]string
 	cfgAppearance              config.Appearance
@@ -672,6 +679,7 @@ func New(parent context.Context, opts Options) *Model {
 	}
 	m.lastDevice, m.lastHost, m.lastDir, m.lastDeviceID = st.LastDevice, st.LastHost, st.LastDir, st.LastDeviceID
 	m.cfgDevices = st.Devices
+	m.cfgDeviceLinks = config.SanitizeDevicePresentationLinks(st.DeviceLinks)
 	m.history = config.CleanHistory(st.History)
 	m.playlists = st.Playlists
 	m.cfgLibraryFolders = config.SanitizeLibraryFolders(st.LibraryFolders)

@@ -1,5 +1,17 @@
 # CastUI — Remaining blockers reassessed
 
+## Current Phase LV status (2027-01-01)
+
+Persistent user-confirmed device association has a local, presentation-only
+implementation on `work/product-maturation-distribution`. Full Go tests, vet,
+build, and production PTYs at 40x18 and 100x40 passed locally. It links two
+explicitly selected persistent protocol identities, pins verified endpoint
+fingerprints, and fails closed on provisional, unverified, duplicate, changed,
+or conflicting identities. It does not merge registry entries or touch
+credentials, sessions, routing, queue, or device settings. Hosted exact-SHA
+qualification is pending. Physical device and LAN behavior remain NOT TESTED.
+See Phase LV in `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
+
 ## Phase XXIII — stabilization results (2026-12-30)
 
 - **Branch/checkpoint:** the remote

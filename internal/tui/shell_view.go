@@ -6,6 +6,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/compat"
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 )
 
@@ -585,6 +586,14 @@ func (m *Model) devicePickerRows(devs []device.Device, idx int, inner int, openT
 	var lines []string
 	for i, d := range devs {
 		meta := d.Addr() + " · [" + deviceKindLabel(d) + "]"
+		if _, linked := (config.State{DeviceLinks: m.cfgDeviceLinks}).PresentationLinkFor(d.Physical().ID); linked {
+			summary := m.presentationLinkSummary(d)
+			if strings.HasPrefix(summary, "vínculo visual pendiente:") {
+				meta += " · [vínculo pendiente]"
+			} else if summary != "" {
+				meta += " · [vinculado]"
+			}
+		}
 		if openTabs && m.tabForDevice(d) != nil {
 			meta += " · [abierta]"
 		}
@@ -640,6 +649,9 @@ func (m *Model) devicePickerDetail(d device.Device, w int) string {
 	}
 	if protocols := capabilityProtocols(physical.RemoteEndpoints()); len(protocols) > 0 {
 		lines = append(lines, mutedStyle.Render(m.truncate("mando: "+strings.Join(protocols, ", "), w)))
+	}
+	if link := m.presentationLinkSummary(d); link != "" {
+		lines = append(lines, mutedStyle.Render(m.truncate(link, w)))
 	}
 	if m.hasUnconfirmedEndpointPeer(d) {
 		lines = append(lines, mutedStyle.Render(m.truncate("otro endpoint comparte la dirección; identidad no confirmada", w)))

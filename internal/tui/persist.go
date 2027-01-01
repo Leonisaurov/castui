@@ -61,6 +61,7 @@ func (m *Model) saveConfig() bool {
 		LastDeviceID: m.lastDeviceID,
 	}
 	st.Devices = m.cfgDevices
+	st.DeviceLinks = config.SanitizeDevicePresentationLinks(m.cfgDeviceLinks)
 	st.Playlists = m.playlists
 	st.History = m.history
 	st.LibraryFolders = append([]config.LibraryFolder(nil), m.cfgLibraryFolders...)

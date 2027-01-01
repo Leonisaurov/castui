@@ -33,6 +33,10 @@ const (
 	DeviceActionInfo
 	// DeviceActionCapabilities lists the capabilities the device exposes.
 	DeviceActionCapabilities
+	// DeviceActionPresentationLink edits a local presentation-only pair.
+	DeviceActionPresentationLink
+	// DeviceActionPresentationUnlink removes only that local pair.
+	DeviceActionPresentationUnlink
 )
 
 // deviceAction is one choosable action for a selected device.
@@ -71,6 +75,10 @@ func deviceActionLabels(kind deviceActionKind, ascii bool) (label, hint string) 
 		return "Ver información", "identidad, modelo y direcciones"
 	case DeviceActionCapabilities:
 		return "Ver capacidades", "qué protocolos y controles ofrece"
+	case DeviceActionPresentationLink:
+		return "Vincular para presentación", "solo organiza la vista; no cambia rutas"
+	case DeviceActionPresentationUnlink:
+		return "Separar vínculo visual", "conserva sesiones y credenciales"
 	}
 	return "?", ""
 }
@@ -274,5 +282,57 @@ func renderDeviceActions(deviceName string, actions []deviceAction, selected, wi
 			lines = append(lines, line)
 		}
 	}
+	return strings.Join(lines, "\n")
+}
+
+func renderDevicePresentationTargets(targets []device.Device, selected, width int, ascii bool) string {
+	if width < 24 {
+		width = 24
+	}
+	inner := width - 4
+	if inner < 16 {
+		inner = 16
+	}
+	lines := []string{labelStyle.Render("VINCULAR SOLO EN LA VISTA"),
+		mutedStyle.Render("Elige otra identidad estable verificada."), ""}
+	for i, target := range targets {
+		marker := "  "
+		if i == selected {
+			marker = "> "
+			if !ascii {
+				marker = "▸ "
+			}
+		}
+		row := truncateWidthMode(marker+deviceDisplayName(target)+" · "+target.ProtocolLabel(), inner, !ascii)
+		if i == selected {
+			lines = append(lines, selectedStyle.Render(padTo(row, inner)))
+		} else {
+			lines = append(lines, row)
+		}
+	}
+	if len(targets) == 0 {
+		lines = append(lines, mutedStyle.Render("No hay otra identidad disponible."))
+	}
+	lines = append(lines, "", mutedStyle.Render("No se cambian sesiones ni rutas."))
+	return strings.Join(lines, "\n")
+}
+
+func renderDevicePresentationConfirmation(sourceName string, targets []device.Device, selected int, unlink bool, width int, ascii bool) string {
+	if width < 24 {
+		width = 24
+	}
+	inner := width - 4
+	if inner < 16 {
+		inner = 16
+	}
+	lines := []string{labelStyle.Render("CONFIRMAR VÍNCULO VISUAL"), ""}
+	if unlink {
+		lines = append(lines, "Separar de:", titleStyle.Render(truncateWidthMode(sourceName, inner, !ascii)))
+	} else if selected >= 0 && selected < len(targets) {
+		lines = append(lines, "Vincular solo en la vista:", titleStyle.Render(truncateWidthMode(sourceName, inner, !ascii)),
+			truncateWidthMode("↔ "+deviceDisplayName(targets[selected]), inner, !ascii))
+	}
+	lines = append(lines, "", mutedStyle.Render(truncateWidthMode("Identidades, sesiones, rutas, credenciales, cola y ajustes siguen separados.", inner, !ascii)),
+		mutedStyle.Render("El cambio se puede deshacer desde el selector."), "", "Enter confirmar · Esc cancelar")
 	return strings.Join(lines, "\n")
 }

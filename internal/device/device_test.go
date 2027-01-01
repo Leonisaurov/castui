@@ -301,3 +301,18 @@ func TestMatchDevice(t *testing.T) {
 		t.Fatalf("ambiguous err = %v", err)
 	}
 }
+
+func TestSameNameAndAddressDoNotMergeDifferentProtocolIdentities(t *testing.T) {
+	castDevice := FromCastDevice("Living Room TV", "192.0.2.40", "Fixture", "CAST-STABLE-A", 8009)
+	rokuDevice := FromRokuDevice("Living Room TV", "192.0.2.40", "Fixture", "ROKU-STABLE-B", 8060)
+	merged := MergeDiscoveredDevices(
+		[]Device{{Kind: KindCast, Name: castDevice.DisplayName, Host: "192.0.2.40", Port: 8009, PhysicalDevice: &castDevice}},
+		[]Device{{Kind: KindRoku, Name: rokuDevice.DisplayName, Host: "192.0.2.40", Port: 8060, PhysicalDevice: &rokuDevice}},
+	)
+	if len(merged) != 2 {
+		t.Fatalf("same-name/address observations merged without identity evidence: %+v", merged)
+	}
+	if merged[0].Physical().ID == merged[1].Physical().ID {
+		t.Fatalf("distinct stable identities became one route: %+v", merged)
+	}
+}

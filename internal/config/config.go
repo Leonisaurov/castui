@@ -99,6 +99,11 @@ type State struct {
 	// are rediscovered at runtime; this only pins identity and labels.
 	Devices []RegisteredDevice `json:"devices,omitempty"`
 
+	// DeviceLinks are local, presentation-only associations between two
+	// explicitly selected stable protocol identities. They never change the
+	// device registry, routing, sessions, credentials, or per-device settings.
+	DeviceLinks []DevicePresentationLink `json:"device_links,omitempty"`
+
 	// LibraryFolders are references to existing directories; removing a
 	// registration never removes or changes the referenced files.
 	LibraryFolders []LibraryFolder `json:"library_folders,omitempty"`
@@ -371,6 +376,7 @@ func Migrate(st State) State {
 	// migrates first), so a hand-edited or obsolete file cannot re-enter
 	// the document unchanged. Idempotent: re-migrating is a no-op.
 	st.Devices = SanitizeDevices(st.Devices)
+	st.DeviceLinks = SanitizeDevicePresentationLinks(st.DeviceLinks)
 	st.LibraryFolders = SanitizeLibraryFolders(st.LibraryFolders)
 	// A LastDeviceID with no registered record is not an error: it is a
 	// pin to a device merely not yet rediscovered this run. It is kept

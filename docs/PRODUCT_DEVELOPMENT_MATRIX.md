@@ -193,7 +193,7 @@ resume/restart. It is not part of this stabilization change.
 | Immediate interactive picker | Implemented, not qualified | Interactive startup skips synchronous discovery and schedules a bounded scan from TUI initialization; the timing regression is source-only evidence until its post-fix test runs. No measured first-frame or input-ready latency exists. |
 | Progressive six-source discovery | Implemented, not qualified | Concurrent workers publish per-source batches; shutdown/superseding scans cancel the shared context and stale generations are ignored. Two post-fix targeted TCR attempts ended with exit 137 below the fixed reserve. |
 | One entry where identity is strong | Partially implemented | Equal physical IDs or exact shared advertised hardware IDs merge while name/IP-only peers remain separate. ADB mDNS has no stable cross-protocol identity; Remote v2 `bt`, DLNA UDN and LG SSAP UUID evidence exists only when protocol values actually match. |
-| User-confirmed association and separation | Not implemented; design proposed | Add a confirmed link between protocol-scoped endpoint identities through existing device details/Settings, persist stable IDs rather than names/IPs, expose separation, and keep credential accounts isolated. Provisional address-derived identities need reconfirmation after address change. |
+| User-confirmed association and separation | Implemented; local PASS, hosted pending | Explicitly link/unlink exactly two distinct persistent protocol identities in the device selector. Persist stable IDs plus endpoint fingerprints, expose active/pending status, and reject provisional, unverified, duplicate, same-protocol same-endpoint, or shared-hardware-conflict candidates. No identity merge, credential migration, or session routing change. |
 | LG ordinary discovery cause | Unknown | Normal discovery includes DLNA MediaRenderer and has no LG filter. The service process is active, but current playback state and current discovery availability were not queried. No physical network operation occurred. |
 | Corrected-source qualification | Historical TCR block, superseded by Phase XXIII | Pre-fix `internal/device` tests passed; the first attempt found a TUI translation compile issue fixed by `50f3cd8`. Two later targeted test attempts were killed by TCR after memory fell below the unchanged 1 GiB reserve. No post-fix test/build or startup measurement is claimed. |
 | Global native installation | Blocked | Existing command still launches the older `e09f480+dirty` binary with `commit unknown`; no unqualified replacement was installed. |
@@ -565,6 +565,20 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Roku F1 separate gestures | PASS | Three independently completed seek gestures; no extra Fwd/Rev after each release in loopback ECP fixture. |
 | PTY interaction | PARTIAL | Updated 100x40 test sends `ok` via Tab/Enter and mouse click; 40x18 real PTY passed before label-only change, but current compact relaunch timed out in desktop clipboard automation. |
 | Physical Roku / LAN | NOT TESTED | No physical receiver or network used. |
+
+## Phase LV — persistent presentation links
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Stable protocol identities | Implemented | Link members require a persistent protocol-scoped ID and a verified capability whose persistent metadata derives that exact ID. |
+| Explicit user action | Implemented | Device action menu provides link, target selection, confirmation, and confirmed unlink. Existing single-device action list is unchanged. |
+| Persistence and rediscovery | PASS — local | `TestDevicePresentationLinkPersistsAndRevalidatesRediscovery`, config load, and TUI link/unlink reload tests pass. Names and raw addresses are not stored in the link. |
+| Conflict and stale endpoint refusal | PASS — local | Provisional/unverified, duplicate IDs, exact same-protocol endpoint, shared hardware evidence, and changed endpoint cases are covered. |
+| Isolation | PASS — local | Active playback/media URL, queue, registered identities and adapter settings remain intact when linking/unlinking. No session or routing code is changed. |
+| Production PTY | PASS — local | 40x18 and 100x40 real controlling PTYs: explicit target selection, confirmation, persisted link, return to picker, clean quit. Raw ANSI evidence in `docs/evidence/device-links/`. |
+| Full Go, vet, build | PASS — local | Go 1.27.5; `go test -p=1 -count=1 -timeout=20m ./...`, `go vet -p=1 ./...`, and `go build -p=1 ./...`. |
+| Hosted exact-SHA workflows | PENDING | CI, Termux Runtime and distribution will qualify the pushed source SHA. |
+| Device / LAN behavior | NOT TESTED | Synthetic identities only; no physical receiver or LAN was accessed. |
 
 ## Phase L — canceled seek query ownership
 
