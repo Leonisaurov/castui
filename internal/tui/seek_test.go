@@ -300,7 +300,7 @@ func TestProgressLabelSeparatesSeekTargetEstimateAndSampleAge(t *testing.T) {
 	}
 	tb.seek = nil
 	got = m.progressLabel(tb)
-	for _, want := range []string{"Estimado 00:26", "TV 00:24", "2s"} {
+	for _, want := range []string{"Aprox. 00:26", "TV 00:24", "2s"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("projected progress label %q missing %q", got, want)
 		}

@@ -106,7 +106,7 @@ func (m *Model) reloadActiveVideoArtwork() tea.Cmd {
 
 func (m *Model) artworkTile(tb *tab, kind mediaKind, widthCells, heightCells int) string {
 	if m.quitting {
-		return m.artworkDisplay.Hide() + m.coverTile(kind)
+		return m.artworkDisplay.Hide() + m.coverTile(kind, widthCells, heightCells)
 	}
 	backend := termimage.Resolve(m.imageBackendPreference(tb), m.graphicsCaps)
 	var data []byte
@@ -118,7 +118,7 @@ func (m *Model) artworkTile(tb *tab, kind mediaKind, widthCells, heightCells int
 	if m.artworkDisplay.Visible() {
 		return output
 	}
-	return output + m.coverTile(kind)
+	return output + m.coverTile(kind, widthCells, heightCells)
 }
 
 func (m *Model) videoArtworkPreference(tb *tab) string {

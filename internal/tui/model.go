@@ -191,6 +191,16 @@ type (
 		apps     []remote.App
 		err      error
 	}
+	remoteAppIconMsg struct {
+		deviceID  string
+		protocol  string
+		endpoint  string
+		appID     string
+		appGen    int
+		remoteGen uint64
+		data      []byte
+		err       error
+	}
 	castEventMsg struct {
 		tabID int
 		ev    cast.Event
@@ -502,14 +512,16 @@ type Model struct {
 	// loaded for the current device). All are reset whenever the
 	// overlay opens for a (possibly different) device, and results are
 	// matched against remoteDeviceID so stale async replies drop.
-	remoteTextOpen  bool
-	remoteTextInput string
-	remoteAppList   []remote.App
-	remoteAppLoaded bool
-	remoteAppIdx    int
-	remoteAppErr    string
-	remoteAppMode   bool
-	remoteAppGen    int
+	remoteTextOpen    bool
+	remoteTextInput   string
+	remoteAppList     []remote.App
+	remoteAppLoaded   bool
+	remoteAppIdx      int
+	remoteAppErr      string
+	remoteAppMode     bool
+	remoteAppGen      int
+	remoteAppIcons    map[string]remoteAppIconEntry
+	remoteAppIconJobs map[string]bool
 	// Generic pairing sub-mode (remote.PairField declared by the adapter):
 	// values are transient in-memory pairing input (secret fields are
 	// masked and cleared after submit/cancel/reset); nothing here is ever
@@ -1300,6 +1312,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.remoteAppIdx = max(0, len(msg.apps)-1)
 		}
 		m.debugf("REMOTE apps device=%s count=%d", msg.deviceID, len(msg.apps))
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
+
+	case remoteAppIconMsg:
+		key := remoteAppIconKey(msg.deviceID, msg.protocol, msg.endpoint, msg.appID, msg.remoteGen)
+		if m.remoteAppIconJobs != nil {
+			delete(m.remoteAppIconJobs, key)
+		}
+		if msg.deviceID != m.remoteDeviceID || msg.protocol != m.remoteProvider() || msg.endpoint == "" || msg.endpoint != m.remoteAppEndpoint() || msg.appGen != m.remoteAppGen || msg.remoteGen != m.remoteGen || !m.remoteAppMode {
+			return m, nil
+		}
+		if msg.err == nil && len(msg.data) > 0 && len(msg.data) <= 512<<10 {
+			if m.remoteAppIcons == nil {
+				m.remoteAppIcons = make(map[string]remoteAppIconEntry)
+			}
+			if len(m.remoteAppIcons) >= remoteAppIconCacheMax {
+				m.remoteAppIcons = make(map[string]remoteAppIconEntry)
+			}
+			m.remoteAppIcons[key] = remoteAppIconEntry{data: msg.data, expires: time.Now().Add(remoteAppIconTTL)}
+		}
 		return m, nil
 
 	case remotePairedMsg:

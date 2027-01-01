@@ -10,6 +10,7 @@ import (
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/termimage"
 )
 
 // Physical remote rendering.
@@ -96,7 +97,7 @@ func (m *Model) remoteView() string {
 	frame := controller
 	var appRows []remoteAppPanelRow
 	if showSidePanel {
-		panel, rows := m.remoteAppsPanel(28, bodyYVolume+1)
+		panel, rows := m.remoteAppsPanel(32, bodyYVolume+1)
 		frame = lipgloss.JoinHorizontal(lipgloss.Top, controller, "  ", panel)
 		appRows = rows
 	}
@@ -116,7 +117,7 @@ func (m *Model) remoteView() string {
 		panelX := originX + lipgloss.Width(controller) + 2
 		for _, row := range appRows {
 			l.appHits = append(l.appHits, remoteAppHit{
-				x0: panelX + 2, x1: panelX + 29,
+				x0: panelX + 2, x1: panelX + 33,
 				y: originY + 1 + row.line, index: row.index, id: row.id,
 			})
 		}
@@ -181,7 +182,7 @@ func (m *Model) remoteFullBodyWidth() int {
 		return remoteBodyW
 	}
 	if m.width >= 92 {
-		return 46 // leaves a real, readable apps column beside the controller
+		return 52 // broad controller surface with a readable apps column
 	}
 	w := m.width - 8 // outer shell, page gutter and a small breathing margin
 	if w < remoteBodyW {
@@ -286,7 +287,8 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 		end := min(len(m.remoteAppList), start+maxRows)
 		for i := start; i < end; i++ {
 			app := m.remoteAppList[i]
-			label := m.truncate(appLabel(app), innerWidth-5)
+			icon := m.remoteAppIconCell(app.ID)
+			label := m.truncate(appLabel(app), innerWidth-9)
 			prefix := "  "
 			if i == m.remoteAppIdx {
 				prefix = "› "
@@ -296,7 +298,7 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 				label = btnFocus.Render(label)
 			}
 			rows = append(rows, remoteAppPanelRow{index: i, id: app.ID, line: len(lines)})
-			lines = append(lines, prefix+label)
+			lines = append(lines, prefix+icon+" "+label)
 		}
 		if end < len(m.remoteAppList) {
 			lines = append(lines, mutedStyle.Render(fmt.Sprintf("… %d más", len(m.remoteAppList)-end)))
@@ -315,6 +317,35 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 	}
 	style := lipgloss.NewStyle().Width(innerWidth).Height(contentHeight).Border(border).BorderForeground(accentColor).Padding(0, 1)
 	return style.Render(strings.Join(lines, "\n")), rows
+}
+
+// remoteAppIconCell renders a cached icon as a tiny terminal image, or a
+// readable initial when the protocol/terminal has no usable artwork.
+func (m *Model) remoteAppIconCell(appID string) string {
+	if m.remoteAppIcons != nil {
+		key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), appID, m.remoteGen)
+		if entry, ok := m.remoteAppIcons[key]; ok && time.Now().Before(entry.expires) {
+			backend := termimage.Resolve(m.cfgAppearance.ImageBackend, m.graphicsCaps)
+			if rendered := m.artworkCache.RenderWithCellPixels(backend, entry.data, 2, 1,
+				m.graphicsCaps.TrueColor, m.cellPixels.Width, m.cellPixels.Height); rendered != "" {
+				return rendered
+			}
+		}
+	}
+	for _, app := range m.remoteAppList {
+		if app.ID != appID {
+			continue
+		}
+		for _, r := range appLabel(app) {
+			if r >= ' ' {
+				return mutedStyle.Render(strings.ToUpper(string(r)))
+			}
+		}
+	}
+	if m.isASCII() {
+		return "*"
+	}
+	return "·"
 }
 
 func (m *Model) remoteCompactAppsView(tb *tab) string {
@@ -684,7 +715,7 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	if m.isASCII() {
 		volMinus = "VOL-"
 	}
-	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"DETENER", volMinus, "MUTE", "VOL+", "SONIDO"}, w)
+	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"DETENER", volMinus, "SILENCIO", "VOL+", "SONIDO"}, w)
 	// seek bar + volume meter
 	lines[14] = m.remoteGroupLabel("PROGRESO", w)
 	lines[bodyYSeek] = m.seekLineWith(l, tb)
@@ -1053,24 +1084,24 @@ func (m *Model) compactButtonLabel(tb *tab, id string) string {
 	case "prev":
 		return "|◀"
 	case "replay":
-		return "Replay"
+		return "Rep."
 	case "rew":
 		return "◀◀"
 	case "playpause":
 		if tb != nil && tb.state.PlayerState == "PLAYING" {
 			return "Pausa"
 		}
-		return "Play"
+		return "Iniciar"
 	case "ff":
 		return "▶▶"
 	case "next":
 		return "▶|"
 	case "stop":
-		return "Stop"
+		return "Parar"
 	case "volminus":
 		return "Vol-"
 	case "mute":
-		return "Mute"
+		return "Mudo"
 	case "volplus":
 		return "Vol+"
 	case "unmute":

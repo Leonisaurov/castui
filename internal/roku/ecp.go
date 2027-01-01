@@ -4,11 +4,17 @@
 package roku
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
+	"mime"
 	"net"
 	"net/http"
 	"net/url"
@@ -30,6 +36,7 @@ const (
 
 // maxBody bounds every ECP response (the real XML is a few KiB).
 const maxBody = 1 << 20
+const maxAppIconBytes = 512 << 10
 
 // Client is a minimal ECP HTTP client for one Roku.
 type Client struct {
@@ -111,6 +118,55 @@ func (c *Client) Apps(ctx context.Context) ([]App, error) {
 		return nil, err
 	}
 	return parseApps(body)
+}
+
+// AppIcon reads the official ECP /query/icon/<APP_ID> resource on this
+// client's fixed origin. Redirects are rejected and the response is bounded
+// and decoded before it can reach the terminal renderer.
+func (c *Client) AppIcon(ctx context.Context, appID string) ([]byte, error) {
+	if appID == "" || len(appID) > 12 {
+		return nil, fmt.Errorf("roku: invalid app id")
+	}
+	for _, r := range appID {
+		if r < '0' || r > '9' {
+			return nil, fmt.Errorf("roku: invalid app id")
+		}
+	}
+	path := "/query/icon/" + url.PathEscape(appID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL()+path, nil)
+	if err != nil {
+		return nil, safeECPError{err}
+	}
+	client := *c.HTTP
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	logf("ECP GET %s", debugECPPath(path))
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("Roku no responde: %w", safeECPError{err})
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("ECP GET %s: HTTP %d", debugECPPath(path), resp.StatusCode)
+	}
+	mediaType, _, err := mime.ParseMediaType(resp.Header.Get("Content-Type"))
+	if err != nil || (mediaType != "image/png" && mediaType != "image/jpeg" && mediaType != "image/gif") {
+		return nil, fmt.Errorf("ECP icon has unsupported image type")
+	}
+	if resp.ContentLength > maxAppIconBytes {
+		return nil, fmt.Errorf("ECP icon exceeds size limit")
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxAppIconBytes+1))
+	if err != nil {
+		return nil, safeECPError{err}
+	}
+	if len(body) == 0 || len(body) > maxAppIconBytes {
+		return nil, fmt.Errorf("ECP icon exceeds size limit or is empty")
+	}
+	cfg, _, err := image.DecodeConfig(bytes.NewReader(body))
+	if err != nil || cfg.Width < 1 || cfg.Height < 1 || cfg.Width > 512 || cfg.Height > 512 || cfg.Width*cfg.Height > 262144 {
+		return nil, fmt.Errorf("ECP icon has invalid image dimensions")
+	}
+	return body, nil
 }
 
 // ActiveApp reads /query/active-app.
@@ -204,6 +260,8 @@ func debugECPPath(path string) string {
 		return "/input/<app>"
 	case strings.HasPrefix(path, "/launch/"):
 		return "/launch/<app>"
+	case strings.HasPrefix(path, "/query/icon/"):
+		return "/query/icon/<app>"
 	default:
 		return "/<other>"
 	}

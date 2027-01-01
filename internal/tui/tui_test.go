@@ -1,9 +1,13 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"runtime"
 	"strings"
 	"sync"
@@ -35,6 +39,7 @@ type fakeRemoteSession struct {
 	omitReplay bool
 	extra      []remote.Command // additional advertised commands (text/digit/apps tests)
 	apps       []remote.App
+	iconCalls  []string
 }
 
 func (f *fakeRemoteSession) Apps(_ context.Context) ([]remote.App, error) {
@@ -42,6 +47,30 @@ func (f *fakeRemoteSession) Apps(_ context.Context) ([]remote.App, error) {
 		return []remote.App{{ID: "12", Name: "Netflix"}, {ID: "782875", Name: "Media Assistant"}}, nil
 	}
 	return f.apps, nil
+}
+
+func (f *fakeRemoteSession) AppIcon(_ context.Context, appID string) ([]byte, error) {
+	f.iconCalls = append(f.iconCalls, appID)
+	img := image.NewRGBA(image.Rect(0, 0, 24, 24))
+	colors := []color.RGBA{{R: 228, G: 72, B: 84, A: 255}, {R: 50, G: 150, B: 220, A: 255}, {R: 60, G: 190, B: 130, A: 255}}
+	c := colors[0]
+	if len(appID) > 0 {
+		c = colors[int(appID[len(appID)-1]-'0')%len(colors)]
+	}
+	for y := 0; y < 24; y++ {
+		for x := 0; x < 24; x++ {
+			if x < 12 || y < 12 {
+				img.Set(x, y, c)
+			} else {
+				img.Set(x, y, color.RGBA{R: 245, G: 190, B: 65, A: 255})
+			}
+		}
+	}
+	var out bytes.Buffer
+	if err := png.Encode(&out, img); err != nil {
+		return nil, err
+	}
+	return out.Bytes(), nil
 }
 
 func (f *fakeRemoteSession) DeviceID() string { return f.id }

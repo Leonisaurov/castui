@@ -33,7 +33,7 @@ func TestCompactRemoteShowsEveryPrimaryButtonAndProgress(t *testing.T) {
 	if strings.Count(view, "\n")+1 > 18 {
 		t.Fatalf("compact remote exceeds 18 rows:\n%s", view)
 	}
-	for _, want := range []string{"Atrás", "Inicio", "Opciones", "Replay", "▲", "◀", "OK", "▶", "▼", "Pausa", "Stop", "Vol-", "Mute", "Vol+", "Sonido", "00:25", "01:40", "Tab foco"} {
+	for _, want := range []string{"Atrás", "Inicio", "Opciones", "Rep.", "▲", "◀", "OK", "▶", "▼", "Pausa", "Parar", "Vol-", "Mudo", "Vol+", "Sonido", "00:25", "01:40", "Tab foco"} {
 		if !strings.Contains(view, want) {
 			t.Errorf("compact remote is missing visible %q:\n%s", want, view)
 		}

@@ -276,6 +276,13 @@ type AppLister interface {
 	Apps(ctx context.Context) ([]App, error)
 }
 
+// AppIconLister optionally returns a small icon for an enumerated app. The
+// identifier is the exact ID from AppLister; callers never supply a URL.
+// Implementations route through the already-open, verified session.
+type AppIconLister interface {
+	AppIcon(ctx context.Context, appID string) ([]byte, error)
+}
+
 // Session is one autonomous remote-control connection to one physical
 // device. It is independent from any streaming session for that device:
 // creating/destroying either session must not affect the other.

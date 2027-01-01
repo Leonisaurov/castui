@@ -89,9 +89,9 @@ func (m *Model) handleMainSeekMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// coverTile renders the artwork fallback: a block of cells tinted by kind
-// with the kind glyph centred. Height 4 lines, width 8 cells.
-func (m *Model) coverTile(kind mediaKind) string {
+// coverTile renders a size-matched fallback so the text column and mouse
+// seek geometry stay aligned when artwork dimensions vary by viewport.
+func (m *Model) coverTile(kind mediaKind, width, height int) string {
 	g := m.glyphs()
 	glyph := g.play
 	bg := compat.AdaptiveColor{Light: lipgloss.Color("#9ca3af"), Dark: lipgloss.Color("#6b7280")}
@@ -117,7 +117,9 @@ func (m *Model) coverTile(kind mediaKind) string {
 			glyph = "~"
 		}
 	}
-	st := lipgloss.NewStyle().Width(8).Height(4).Background(bg).
+	width = max(1, width)
+	height = max(1, height)
+	st := lipgloss.NewStyle().Width(width).Height(height).Background(bg).
 		Foreground(lipgloss.Color("0")).Align(lipgloss.Center, lipgloss.Center).Bold(true)
 	if kind == kindNone() {
 		return st.Render(mutedStyle.Render("( )"))
@@ -193,13 +195,27 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	}
 
 	kind := kindOfTab(tb)
-	tileW := 10 // tile(8) + gap(2)
+	tileCells := 8
+	if innerW >= 48 {
+		tileCells = 12
+	}
+	if innerW >= 72 {
+		tileCells = 16
+	}
+	tileW := tileCells + 2 // artwork plus a deliberate text gutter
+	// Under 18 rows, the player shares the screen with four lines of
+	// workspace chrome. Favor the title, confirmed time and controls over
+	// artwork/help/queue detail so the entire frame stays in the viewport.
+	if m.height > 0 && m.height < 18 {
+		tileW = 0
+	}
 	if innerW < 30 {
 		tileW = 0
 	}
 	var tile string
 	if tileW > 0 {
-		tile = m.artworkTile(tb, kind, 8, 4)
+		tileH := max(4, tileCells*9/16)
+		tile = m.artworkTile(tb, kind, tileCells, tileH)
 	} else {
 		m.pendingGraphics += m.artworkDisplay.Hide()
 		tile = ""
@@ -245,7 +261,7 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	}
 	bar := m.progressBar(barPos, dur, barW)
 	tc = append(tc, bar)
-	if capabilitiesFor(tb).Seek {
+	if capabilitiesFor(tb).Seek && m.height >= 18 {
 		fine := fmt.Sprintf("%s/%s ±1s", m.effectiveKey(config.KeySeekFineBack), m.effectiveKey(config.KeySeekFineAhead))
 		if tb.dev.Kind == device.KindRoku {
 			fine = fmt.Sprintf("%s/%s <10s no soportado", m.effectiveKey(config.KeySeekFineBack), m.effectiveKey(config.KeySeekFineAhead))
@@ -289,7 +305,7 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	}
 
 	// Next-up / queue line
-	if qline := m.nextUpLine(tb); qline != "" {
+	if qline := m.nextUpLine(tb); qline != "" && m.height >= 18 {
 		tc = append(tc, mutedStyle.Render(m.truncate(qline, max(8, innerW-tileW))))
 	}
 
@@ -312,10 +328,11 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	return strings.Join(lines, "\n")
 }
 
-// playerSubline: path (local) or probe summary — only what we know.
+// playerSubline keeps source details short and local; a private filesystem
+// path is not useful in the main playback hierarchy.
 func (m *Model) playerSubline(tb *tab) string {
 	if tb.filePath != "" && tb.mediaURL != "" {
-		return tb.filePath
+		return "Archivo local"
 	}
 	if s := tb.probeInfo.Summary(); s != "" {
 		return s

@@ -135,7 +135,7 @@ func TestShortTerminalDropsRailAndCompactsFooter(t *testing.T) {
 		t.Fatalf("compact footer missing:\n%s", v)
 	}
 	if n := strings.Count(v, "\n") + 1; n > 14 {
-		t.Fatalf("view has %d lines, taller than the 14-row terminal", n)
+		t.Fatalf("view has %d lines, taller than the 14-row terminal:\n%s", n, v)
 	}
 }
 

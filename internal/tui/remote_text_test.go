@@ -4,9 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/termimage"
 )
 
 // newTextRokuModel is newRokuModel with text/digit/app commands advertised.
@@ -160,6 +162,77 @@ func TestRemoteAppsModeLaunches(t *testing.T) {
 	}
 	if m.remoteAppMode {
 		t.Fatal("app mode should close after launch")
+	}
+}
+
+func TestRemoteAppsViewFitsActualTerminalRows(t *testing.T) {
+	m, _ := newTextRokuModel(t)
+	m.remoteOpen = true
+	m.remoteAppMode, m.remoteAppLoaded = true, true
+	m.remoteAppList = []remote.App{{ID: "1", Name: "Netflix"}, {ID: "2", Name: "Prime Video"}, {ID: "3", Name: "YouTube"}}
+	for _, size := range [][2]int{{40, 18}, {60, 20}, {100, 40}} {
+		m.width, m.height = size[0], size[1]
+		content := m.View().Content
+		lines := strings.Split(content, "\n")
+		t.Logf("%dx%d View.Content has %d rows; last=%q", size[0], size[1], len(lines), lines[len(lines)-1])
+		if len(lines) > size[1] {
+			t.Fatalf("%dx%d emitted %d rows; last row=%q (content=%q)", size[0], size[1], len(lines), lines[len(lines)-1], lines)
+		}
+		if !strings.Contains(stripANSI(content), "Netflix") {
+			t.Fatalf("%dx%d lost visible app row", size[0], size[1])
+		}
+	}
+}
+
+func TestRemoteAppIconsOnlyFetchVisibleRowsAndDropStaleGeneration(t *testing.T) {
+	m, sess := newInlineRemoteModel(t, 40, 18)
+	sess.extra = []remote.Command{remote.CmdLaunchApp}
+	m.remoteAppMode, m.remoteAppLoaded = true, true
+	m.remoteAppList = make([]remote.App, 30)
+	for i := range m.remoteAppList {
+		m.remoteAppList[i] = remote.App{ID: fmt.Sprint(i + 1), Name: fmt.Sprintf("Canal %02d", i+1)}
+	}
+	m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic fixture"}
+	m.cfgAppearance.ImageBackend = "unicode"
+	cmds := m.remoteVisibleAppIconCmds()
+	if len(cmds) != 4 {
+		t.Fatalf("compact viewport scheduled %d icons, want 4", len(cmds))
+	}
+	if again := m.remoteVisibleAppIconCmds(); len(again) != 0 {
+		t.Fatalf("duplicate visible-row work was scheduled: %d", len(again))
+	}
+	for _, cmd := range cmds {
+		update(t, m, cmd())
+	}
+	if len(sess.iconCalls) != 4 || sess.iconCalls[0] != "1" || sess.iconCalls[3] != "4" {
+		t.Fatalf("fetched non-visible rows: %v", sess.iconCalls)
+	}
+	if len(sess.calls) != 0 {
+		t.Fatalf("rendering app icons sent remote commands: %v", sess.calls)
+	}
+	if icon := m.remoteAppIconCell("1"); !strings.Contains(icon, "▀") {
+		t.Fatalf("cached synthetic icon did not render through Unicode backend: %q", icon)
+	}
+	key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), "1", m.remoteGen)
+	if _, ok := m.remoteAppIcons[key]; !ok {
+		t.Fatal("current-generation icon was not cached")
+	}
+	m.remoteAppGen++
+	update(t, m, remoteAppIconMsg{deviceID: m.remoteDeviceID, protocol: m.remoteProvider(), appID: "99", appGen: m.remoteAppGen - 1, remoteGen: m.remoteGen, data: []byte("late")})
+	if _, ok := m.remoteAppIcons[remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), "99", m.remoteGen)]; ok {
+		t.Fatal("late icon from old app generation was cached")
+	}
+	update(t, m, remoteAppIconMsg{deviceID: m.remoteDeviceID, protocol: m.remoteProvider(), endpoint: "192.0.2.99:8060", appID: "100", appGen: m.remoteAppGen, remoteGen: m.remoteGen, data: []byte("late endpoint")})
+	if _, ok := m.remoteAppIcons[remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), "192.0.2.99:8060", "100", m.remoteGen)]; ok {
+		t.Fatal("old endpoint icon was cached")
+	}
+	key = remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), "1", m.remoteGen)
+	entry := m.remoteAppIcons[key]
+	entry.expires = time.Now().Add(-time.Second)
+	m.remoteAppIcons[key] = entry
+	expired := m.remoteVisibleAppIconCmds()
+	if len(expired) == 0 {
+		t.Fatal("expired icon was not eligible for refresh")
 	}
 }
 

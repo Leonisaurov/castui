@@ -2602,3 +2602,96 @@ Physical Roku, actual receiver apps, physical terminal sizing/mouse behavior,
 and Kitty/SIXEL remain NOT TESTED. This phase changes no transport behavior.
 Next step is Eleanor's review of these screenshots; only after that gate,
 continue to the separately authorized reusable-core extraction.
+
+## Phase LXI — responsive F2 polish and verified Roku app icons (in progress)
+
+This slice starts from code `29deb6ca8807c9074ff970b1aa2efdb30f0ecab4` on
+`work/product-maturation-distribution`. The 40x18 app-picker `View().Content`
+stays within its viewport; the reported extra split row was a trailing empty
+line rather than overflow. A regression checks 40x18, 60x20 and 100x40 and
+keeps the selected app visible. Wide F2 allocates more of the 100-column
+viewport to the controller and app column, and D-pad slots expand with
+available width while remaining centered. Compact action labels are short
+Spanish text; focus, capability checks and mouse geometry remain based on
+rendered cells. Full playback had a real overflow at 100x14 because its panel
+kept artwork, seek instructions and next-up detail. It now drops those optional
+rows below 18 terminal rows; the focused regression and full suite pass.
+
+Roku app art is requested only through the official ECP icon route described
+in [Roku External Control API](https://developer.roku.com/dev/docs/external-control-api):
+`GET /query/icon/<APP_ID>`. The app ID is validated as a bounded decimal ID,
+the URL is derived from the connected client's fixed origin, redirects are
+rejected, and response type, bytes and decoded dimensions are capped. The
+devicesvc call requires the exact verified remote endpoint matching the open
+session and checks it again when the response returns. TUI results are also
+discarded if device, protocol, endpoint, app-list generation or remote-session
+generation changed. A small in-memory cache expires after ten minutes and is
+bounded to 48 entries; only visible rows are scheduled. Render failure falls
+back to the app's text initial. No app names or IDs are added to debug logs,
+config or persistent storage. No local icon capability was found for the other
+implemented adapters in this slice, so they remain text-only.
+
+New loopback tests cover the official route, malicious app IDs, redirect,
+corrupt bytes, wrong MIME, oversized body and dimensions. TUI fixtures cover
+visible-row-only work, de-duplication, stale generation/endpoint rejection,
+TTL refresh, text fallback and that icon retrieval does not emit playback or
+remote control commands.
+
+Current-source controlling PTYs were run from the shared Xfce Terminal against
+the locally built test binary. The actual PTY screenshots are attached in the
+checkpoint conversation; they show synthetic fixtures only. Commands and
+returned output:
+
+```text
+$ stty cols 100 rows 40; CASTUI_PTY_REMOTE=1 CASTUI_PTY_REMOTE_APPS=1 CASTUI_PTY_VISUAL_ONLY=1 CASTUI_PTY_EXPECT_SIZE=100x40 ./.pty-testbin -test.run '^TestPTYF2RemoteDesign$' -test.count=1 -test.v
+real F2 PTY visual capture 100x40; synthetic Roku session; app picker fixture=true
+--- PASS: TestPTYF2RemoteDesign
+PASS
+
+$ stty cols 40 rows 18; CASTUI_PTY_REMOTE=1 CASTUI_PTY_REMOTE_APPS=1 CASTUI_PTY_VISUAL_ONLY=1 CASTUI_PTY_EXPECT_SIZE=40x18 ./.pty-testbin -test.run '^TestPTYF2RemoteDesign$' -test.count=1 -test.v
+real F2 PTY visual capture 40x18; synthetic Roku session; app picker fixture=true
+--- PASS: TestPTYF2RemoteDesign
+PASS
+
+$ stty cols 100 rows 40; CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_EXPECT_SIZE=100x40 ./.pty-testbin -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.count=1 -test.v
+real F1 PTY 100x40 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic landscape FFmpeg frame; queue=current "Paisaje de prueba", next "Siguiente muestra"; auto-advance=true
+--- PASS: TestPTYF1SyntheticRokuPlayback
+PASS
+
+$ stty cols 40 rows 18; CASTUI_PTY_PLAYBACK=1 CASTUI_PTY_EXPECT_SIZE=40x18 ./.pty-testbin -test.run '^TestPTYF1SyntheticRokuPlayback$' -test.count=1 -test.v
+real F1 PTY 40x18 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic landscape FFmpeg frame; queue=current "Paisaje de prueba", next "Siguiente muestra"; auto-advance=true
+--- PASS: TestPTYF1SyntheticRokuPlayback
+PASS
+```
+
+Wide F2 also received real Tab and primary mouse input; an app-row click was
+confined to the fake session. F1 received one Right seek in each size. The
+poster comes from FFmpeg decoding a synthetic MP4 with no cover. No app or
+receiver network beyond loopback was used. These runs validate the app PTY and
+fixture input only; owner terminal, physical Roku/app, real receiver behavior
+and Kitty/SIXEL rendering remain NOT TESTED. Hosted workflows remain pending
+for the new code SHA.
+
+After the short-height correction, local qualification ran on Go 1.27.5,
+Linux amd64, serially with a 1 GiB memory cap:
+
+```text
+$ env GOCACHE=/tmp/castui-gocache GOMODCACHE=/tmp/castui-gomodcache GOMAXPROCS=1 GOMEMLIMIT=1GiB /tmp/go1275/go/bin/go test -p=1 -count=1 -timeout=20m ./...
+ok   github.com/leonisauro/castui/internal/tui 58.893s
+ok   github.com/leonisauro/castui/internal/websocket 0.005s
+
+$ env GOCACHE=/tmp/castui-gocache GOMODCACHE=/tmp/castui-gomodcache GOMAXPROCS=1 GOMEMLIMIT=1GiB /tmp/go1275/go/bin/go vet -p=1 ./...
+# exit 0, no diagnostics
+
+$ env GOCACHE=/tmp/castui-gocache GOMODCACHE=/tmp/castui-gomodcache GOMAXPROCS=1 GOMEMLIMIT=1GiB /tmp/go1275/go/bin/go build -p=1 ./...
+# exit 0
+
+$ env GOCACHE=/tmp/castui-gocache GOMODCACHE=/tmp/castui-gomodcache GOMAXPROCS=1 GOMEMLIMIT=1GiB /tmp/go1275/go/bin/go test -race -p=1 -count=1 -timeout=8m ./internal/roku ./internal/devicesvc ./internal/remote/rokuadapter ./internal/tui
+ok   github.com/leonisauro/castui/internal/roku 12.492s
+ok   github.com/leonisauro/castui/internal/devicesvc 1.086s
+ok   github.com/leonisauro/castui/internal/remote/rokuadapter 1.064s
+ok   github.com/leonisauro/castui/internal/tui 66.481s
+```
+
+The exact tested code commit and hosted workflow results will be appended once
+the normal branch push has completed and those runs finish.

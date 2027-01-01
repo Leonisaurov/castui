@@ -32,14 +32,18 @@ merge or release. Leave physical qualification explicitly NOT TESTED.
    responsive layout fixtures remain covered. A deterministic fixture ran in
    a real 40x18 Linux PTY; owner terminal, Kitty/SIXEL and physical mouse
    behavior remain NOT TESTED.
-4. **TUI quality — owner visual review gate in Phase LX.** F2 now uses a
-   controller-shaped layout with a centered D-pad/OK, separated navigation,
-   transport and volume groups, and a capability-gated apps panel. Compact
-   mode deliberately reduces the panel while keeping primary controls visible.
-   Real PTY captures and synthetic input evidence are in
-   `docs/evidence/f2-controller-design.md`. The owner should review the new
-   captures before reusable-core extraction starts; extraction is not part of
-   this phase.
+4. **TUI quality and app gallery — active Phase LXI.** F2 widens its controller
+   and D-pad at wide sizes, translates core action labels, and retains a
+   deliberate compact layout. Roku app icons come only from the official ECP
+   `/query/icon/<APP_ID>` route on the open verified endpoint. Fetch only
+   visible rows asynchronously; bind in-memory cache entries to device,
+   protocol, endpoint, app ID and remote generation; reject redirects,
+   unsupported content, oversized bodies/dimensions and stale replies. Other
+   protocols keep text initials until an implemented local icon capability is
+   verified. Kitty/SIXEL and Unicode output depend on the selected terminal
+   backend; physical rendering is not inferred. Current-code PTY captures and
+   fixture results are recorded in the Phase LXI evidence section of
+   `docs/PROGRESS.md`. Owner visual review still gates reusable-core extraction.
 
 Android credential signer and certificate integration stays separate,
 fail-closed and contingent on a supported provider and consent lifecycle.

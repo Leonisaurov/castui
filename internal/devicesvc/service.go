@@ -1639,6 +1639,56 @@ func (s *Service) RemoteAppsFor(ctx context.Context, deviceID, protocol string) 
 	return out, nil
 }
 
+// RemoteAppIconFor retrieves artwork through the same live, capability-gated
+// remote session that supplied the app list. appID is never interpreted as a
+// URL by devicesvc.
+func (s *Service) RemoteAppIconFor(ctx context.Context, deviceID, protocol, appID string) ([]byte, error) {
+	if protocol == "" || appID == "" {
+		return nil, remote.ErrInvalid
+	}
+	key := remoteKey{deviceID: deviceID, protocol: protocol}
+	s.mu.Lock()
+	sess, ok := s.remotes[key]
+	dev, hasDevice := s.devices[deviceID]
+	endpoint, hasSessionEndpoint := s.remoteEp[key]
+	var deviceCopy *device.PhysicalDevice
+	if hasDevice {
+		copy := cloneDevice(*dev)
+		deviceCopy = &copy
+	}
+	s.mu.Unlock()
+	capability, hasCapability := device.EndpointCapability{}, false
+	if deviceCopy != nil {
+		capability, hasCapability = deviceCopy.RemoteEndpointFor(protocol)
+	}
+	if !ok || sess == nil || sess.DeviceID() != deviceID || !sess.State().Usable() || !sess.Caps().Supported(remote.CmdLaunchApp) ||
+		!hasSessionEndpoint || !hasCapability || !capability.Verified || capability.Endpoint != endpoint {
+		return nil, remote.ErrNotConnected
+	}
+	lister, ok := sess.(remote.AppIconLister)
+	if !ok {
+		return nil, remote.ErrUnsupported
+	}
+	data, err := lister.AppIcon(ctx, appID)
+	if err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	current, stillOpen := s.remotes[key]
+	currentEndpoint, endpointStillOpen := s.remoteEp[key]
+	currentDevice := s.devices[deviceID]
+	currentCapability, capabilityStillPresent := device.EndpointCapability{}, false
+	if currentDevice != nil {
+		currentCapability, capabilityStillPresent = currentDevice.RemoteEndpointFor(protocol)
+	}
+	s.mu.Unlock()
+	if !stillOpen || current != sess || !current.State().Usable() || !endpointStillOpen || currentEndpoint != endpoint ||
+		!capabilityStillPresent || !currentCapability.Verified || currentCapability.Endpoint != endpoint {
+		return nil, remote.ErrNotConnected
+	}
+	return data, nil
+}
+
 // CloseRemote closes every remote session of one device. Streaming
 // sessions for the same device are unaffected.
 func (s *Service) CloseRemote(deviceID string) error {

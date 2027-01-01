@@ -759,3 +759,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Physical Roku, apps and terminal behavior | NOT TESTED | Synthetic PTY and loopback only; no receiver, LAN or physical terminal used. |
 | Owner visual review | PENDING | Eleanor to review current screenshots before reusable-core extraction. |
 | Hosted exact-SHA workflows | PASS | Code SHA `29deb6ca8807c9074ff970b1aa2efdb30f0ecab4`: CI 6/6 ([53208454925](https://github.com/Leonisaurov/castui/actions/runs/53208454925)), Termux Runtime 4/4 ([53208454944](https://github.com/Leonisaurov/castui/actions/runs/53208454944)), and distribution 5/5 ([53208454942](https://github.com/Leonisaurov/castui/actions/runs/53208454942)); each queried by exact code SHA. |
+
+## Phase LXI — responsive F2 and verified app icon gallery
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Compact app-list viewport | PASS — local fixture | `View().Content` is checked against 40x18, 60x20 and 100x40 row budgets; scroll-selected entries and hit geometry remain visible. |
+| F2 hierarchy and labels | PASS — current-source PTY | Wide and compact PTYs show distinct navigation, D-pad/OK, transport, volume and app groups; compact labels are Spanish. |
+| Roku ECP app icon route | PASS — loopback fixture | Official `/query/icon/<APP_ID>` only, verified session endpoint, no redirects, allowlisted image types, 512 KiB/512x512 bounds. |
+| Gallery async/cache/staleness | PASS — local fixtures | Only visible rows schedule work; endpoint and both view generations gate cache acceptance; 10-minute TTL and 48-entry cap. Failed icon falls back to a text initial; icon reads send no playback/control command. |
+| Other protocol icons | NOT IMPLEMENTED / HONEST FALLBACK | No verified local icon source identified for LG/Android TV/Samsung. Apps stay text-only; no external lookup. |
+| Full suite, vet, build and race qualification | PASS — Go 1.27.5 | Full suite plus focused race suites passed serially under a 1 GiB memory limit; commands are in `docs/PROGRESS.md`. |
+| Real PTY screenshots | PASS — current source | F2 apps and F1 playback captured at 40x18 and 100x40 with synthetic session/media fixtures; images are attached in the checkpoint conversation. |
+| Physical Roku/app, LAN and Kitty/SIXEL | NOT TESTED | No physical receiver or network is used; terminal graphics depend on real terminal support. |

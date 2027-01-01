@@ -348,7 +348,7 @@ func (m *Model) progressLabel(tb *tab) string {
 		return "Sin señal · " + receiver + " · " + age
 	}
 	if tb.state.PositionProjected {
-		return "Estimado " + formatDuration(tb.state.Position) + " · " + receiver + " · " + age
+		return "Aprox. " + formatDuration(tb.state.Position) + " · " + receiver + " · " + age
 	}
 	return ""
 }

@@ -39,6 +39,100 @@ import (
 	"github.com/leonisauro/castui/internal/remote"
 )
 
+type remoteAppIconEntry struct {
+	data    []byte
+	expires time.Time
+}
+
+const remoteAppIconTTL = 10 * time.Minute
+const remoteAppIconCacheMax = 48
+
+func remoteAppIconKey(deviceID, protocol, endpoint, appID string, generation uint64) string {
+	return fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%d", deviceID, protocol, endpoint, appID, generation)
+}
+
+func (m *Model) remoteAppEndpoint() string {
+	if m.devicesSvc == nil || m.remoteDeviceID == "" || m.remoteProvider() == "" {
+		return ""
+	}
+	dev, ok := m.devicesSvc.Device(m.remoteDeviceID)
+	if !ok {
+		return ""
+	}
+	ep, ok := dev.RemoteEndpointFor(m.remoteProvider())
+	if !ok || !ep.Verified {
+		return ""
+	}
+	return ep.Endpoint.Addr()
+}
+
+// remoteVisibleAppIndices derives the visible range from the current layout
+// mode. Only this bounded range is ever scheduled for icon retrieval.
+func (m *Model) remoteVisibleAppIndices() []int {
+	if !m.remoteAppMode || len(m.remoteAppList) == 0 {
+		return nil
+	}
+	count := 11
+	if m.height <= 20 || m.currentRemoteLayout() == "compact" {
+		chrome := 0
+		if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
+			chrome = m.workspaceChromeLineCount(tb)
+		}
+		content := min(10, max(9, m.height-chrome-5))
+		count = max(1, content-6)
+	}
+	start := 0
+	if m.remoteAppIdx >= count {
+		start = m.remoteAppIdx - count + 1
+	}
+	end := min(len(m.remoteAppList), start+count)
+	out := make([]int, 0, end-start)
+	for i := start; i < end; i++ {
+		out = append(out, i)
+	}
+	return out
+}
+
+func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
+	if m.devicesSvc == nil || m.remoteDeviceID == "" || !m.remoteAppMode {
+		return nil
+	}
+	endpoint := m.remoteAppEndpoint()
+	if endpoint == "" {
+		return nil
+	}
+	if m.remoteAppIcons == nil {
+		m.remoteAppIcons = make(map[string]remoteAppIconEntry)
+	}
+	if m.remoteAppIconJobs == nil {
+		m.remoteAppIconJobs = make(map[string]bool)
+	}
+	var cmds []tea.Cmd
+	now := time.Now()
+	deviceID, proto, appGen, remoteGen, svc, parent := m.remoteDeviceID, m.remoteProvider(), m.remoteAppGen, m.remoteGen, m.devicesSvc, m.remoteParent()
+	for _, idx := range m.remoteVisibleAppIndices() {
+		if idx < 0 || idx >= len(m.remoteAppList) {
+			continue
+		}
+		appID := m.remoteAppList[idx].ID
+		key := remoteAppIconKey(deviceID, proto, endpoint, appID, remoteGen)
+		if entry, ok := m.remoteAppIcons[key]; ok && now.Before(entry.expires) {
+			continue
+		}
+		if m.remoteAppIconJobs[key] {
+			continue
+		}
+		m.remoteAppIconJobs[key] = true
+		cmds = append(cmds, func() tea.Msg {
+			ctx, cancel := context.WithTimeout(parent, 3*time.Second)
+			defer cancel()
+			data, err := svc.RemoteAppIconFor(ctx, deviceID, proto, appID)
+			return remoteAppIconMsg{deviceID: deviceID, protocol: proto, endpoint: endpoint, appID: appID, appGen: appGen, remoteGen: remoteGen, data: data, err: err}
+		})
+	}
+	return cmds
+}
+
 // remoteButton is one physical control on the remote body. cmd is the
 // universal command it dispatches (empty for non-remote controls such as
 // the seek bar, which is streaming-only and handled outside this path).
@@ -51,9 +145,9 @@ type remoteButton struct {
 }
 
 var remoteButtons = []remoteButton{
-	{id: "back", label: "↩", name: "Back", cmd: remote.CmdBack, row: 0, col: 0},
-	{id: "home", label: "⌂", name: "Home", cmd: remote.CmdHome, row: 0, col: 2},
-	{id: "info", label: "*", name: "Options", cmd: remote.CmdInfo, row: 0, col: 4},
+	{id: "back", label: "↩", name: "Atrás", cmd: remote.CmdBack, row: 0, col: 0},
+	{id: "home", label: "⌂", name: "Inicio", cmd: remote.CmdHome, row: 0, col: 2},
+	{id: "info", label: "*", name: "Opciones", cmd: remote.CmdInfo, row: 0, col: 4},
 
 	{id: "up", label: "▲", name: "Up", cmd: remote.CmdUp, row: 1, col: 2},
 	{id: "left", label: "◀", name: "Left", cmd: remote.CmdLeft, row: 2, col: 1},
@@ -61,18 +155,18 @@ var remoteButtons = []remoteButton{
 	{id: "right", label: "▶", name: "Right", cmd: remote.CmdRight, row: 2, col: 3},
 	{id: "down", label: "▼", name: "Down", cmd: remote.CmdDown, row: 3, col: 2},
 
-	{id: "prev", label: "|◀◀", name: "Previous", cmd: remote.CmdPrev, row: 4, col: 0},
-	{id: "replay", label: "↶", name: "Replay", cmd: remote.CmdReplay, row: 4, col: 0},
-	{id: "rew", label: "◀◀", name: "Rewind", cmd: remote.CmdRewind, row: 4, col: 1},
-	{id: "playpause", label: "▶❚❚", name: "Play / Pause", cmd: remote.CmdPlayPause, row: 4, col: 2},
-	{id: "ff", label: "▶▶", name: "Fast-forward", cmd: remote.CmdFastForward, row: 4, col: 3},
-	{id: "next", label: "▶▶|", name: "Next", cmd: remote.CmdNext, row: 4, col: 4},
+	{id: "prev", label: "|◀◀", name: "Anterior", cmd: remote.CmdPrev, row: 4, col: 0},
+	{id: "replay", label: "↶", name: "Repetir", cmd: remote.CmdReplay, row: 4, col: 0},
+	{id: "rew", label: "◀◀", name: "Rebobinar", cmd: remote.CmdRewind, row: 4, col: 1},
+	{id: "playpause", label: "▶❚❚", name: "Reproducir / Pausar", cmd: remote.CmdPlayPause, row: 4, col: 2},
+	{id: "ff", label: "▶▶", name: "Avanzar", cmd: remote.CmdFastForward, row: 4, col: 3},
+	{id: "next", label: "▶▶|", name: "Siguiente", cmd: remote.CmdNext, row: 4, col: 4},
 
-	{id: "stop", label: "■", name: "Stop", cmd: remote.CmdStop, row: 5, col: 0},
-	{id: "volminus", label: "−", name: "Volume down", cmd: remote.CmdVolDown, row: 5, col: 1},
-	{id: "mute", label: "✕", name: "Mute", cmd: remote.CmdMute, row: 5, col: 2},
-	{id: "volplus", label: "+", name: "Volume up", cmd: remote.CmdVolUp, row: 5, col: 3},
-	{id: "unmute", label: "✓", name: "Unmute", cmd: remote.CmdUnmute, row: 5, col: 4},
+	{id: "stop", label: "■", name: "Detener", cmd: remote.CmdStop, row: 5, col: 0},
+	{id: "volminus", label: "−", name: "Bajar volumen", cmd: remote.CmdVolDown, row: 5, col: 1},
+	{id: "mute", label: "✕", name: "Silencio", cmd: remote.CmdMute, row: 5, col: 2},
+	{id: "volplus", label: "+", name: "Subir volumen", cmd: remote.CmdVolUp, row: 5, col: 3},
+	{id: "unmute", label: "✓", name: "Activar sonido", cmd: remote.CmdUnmute, row: 5, col: 4},
 }
 
 func buttonByID(id string) (remoteButton, bool) {
@@ -792,12 +886,12 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 		if len(m.remoteAppList) > 0 && m.remoteAppIdx > 0 {
 			m.remoteAppIdx--
 		}
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	case "down", "j":
 		if m.remoteAppIdx < len(m.remoteAppList)-1 {
 			m.remoteAppIdx++
 		}
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	case "enter":
 		if len(m.remoteAppList) == 0 || m.remoteAppIdx >= len(m.remoteAppList) {
 			m.setNotice("apps: lista vacía, nada lanzado", noticeWarn)

@@ -162,10 +162,10 @@ func TestRemoteLayoutWidthKeepsDpadsUsable(t *testing.T) {
 		}
 		// The D-pad (3 slots) must be centred: the block starts at mid and
 		// the middle slot starts one full slot later.
-		mid := (l.bodyW - dpadCols*dpadSlotW) / 2
+		mid := (l.bodyW - dpadCols*l.dpadSlot) / 2
 		row := l.rowAt(bodyYDpadMid)
-		if row == nil || row.items[1].x0 != mid+dpadSlotW {
-			t.Errorf("w=%d: D-pad not centred (want middle button at %d, got %v)", w, mid+dpadSlotW, row)
+		if row == nil || row.items[1].x0 != mid+l.dpadSlot {
+			t.Errorf("w=%d: D-pad not centred (want middle button at %d, got %v)", w, mid+l.dpadSlot, row)
 		}
 	}
 }

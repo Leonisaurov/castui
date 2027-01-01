@@ -34,7 +34,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Fatal("real F1 artwork proof requires ffmpeg for its synthetic local video")
 	}
 	mediaPath := filepath.Join(t.TempDir(), "synthetic-frame.mp4")
-	create := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c=red:s=96x54:r=1:d=100", "-t", "100", "-pix_fmt", "yuv420p", mediaPath)
+	create := exec.Command(ffmpeg, "-nostdin", "-hide_banner", "-loglevel", "error", "-threads", "1", "-f", "lavfi", "-i", "color=c=0x3a86a8:s=320x180:r=1:d=100", "-vf", "drawbox=x=0:y=ih*0.58:w=iw:h=ih*0.42:color=0x264653:t=fill,drawbox=x=iw*0.70:y=ih*0.16:w=iw*0.13:h=ih*0.22:color=0xffd166:t=fill,drawbox=x=iw*0.10:y=ih*0.73:w=iw*0.55:h=ih*0.07:color=0x2a9d8f:t=fill", "-t", "100", "-pix_fmt", "yuv420p", mediaPath)
 	if output, err := create.CombinedOutput(); err != nil {
 		t.Fatalf("create synthetic local video: %v: %s", err, output)
 	}
@@ -75,7 +75,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	tb.events = session.Events()
 	tb.mediaURL = "http://fixture.invalid/synthetic.mp4"
 	tb.filePath = mediaPath
-	tb.mediaTitle = "Synthetic red frame"
+	tb.mediaTitle = "Paisaje de prueba"
 	tb.loadGeneration = loadGeneration
 	tb.connected = true
 	tb.acceptSample(observed)
@@ -84,8 +84,8 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic PTY fixture"}
 	tb.artworkGen = 1
 	tb.q.Replace(
-		queue.Item{ID: "synthetic-current", Title: "Synthetic red frame", Source: queue.Source{Path: mediaPath, MIME: "video/mp4"}},
-		queue.Item{ID: "synthetic-next", Title: "Next synthetic clip", Source: queue.Source{Path: mediaPath, MIME: "video/mp4"}},
+		queue.Item{ID: "synthetic-current", Title: "Paisaje de prueba", Source: queue.Source{Path: mediaPath, MIME: "video/mp4"}},
+		queue.Item{ID: "synthetic-next", Title: "Siguiente muestra", Source: queue.Source{Path: mediaPath, MIME: "video/mp4"}},
 	)
 	artMsg, ok := m.artworkCmd(tb, mediaPath, tb.artworkGen)().(artworkResultMsg)
 	if !ok || artMsg.err != nil || len(artMsg.data) == 0 || artMsg.artworkPath != mediaPath {
@@ -144,7 +144,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	if play > 8 {
 		t.Fatalf("F1 recovery sent repeated blind Play commands: %d all=%v", play, keys)
 	}
-	t.Logf("real F1 PTY %dx%d loopback observed finite ECP commands: Fwd=%d Rev=%d Play=%d; artwork=real synthetic ffmpeg frame; queue=current %q, next %q; auto-advance=%v", m.width, m.height, fwd, rev, play, "Synthetic red frame", "Next synthetic clip", m.autoAdvance)
+	t.Logf("real F1 PTY %dx%d loopback observed finite ECP commands: Fwd=%d Rev=%d Play=%d; artwork=real synthetic landscape FFmpeg frame; queue=current %q, next %q; auto-advance=%v", m.width, m.height, fwd, rev, play, "Paisaje de prueba", "Siguiente muestra", m.autoAdvance)
 }
 
 // TestPTYF2RemoteDesign displays the real dedicated remote view in an isolated
@@ -155,6 +155,14 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 		t.Skip("requires an explicitly allocated PTY and synthetic remote session")
 	}
 	m, session := newTextRokuModel(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	opened, openErr := m.devicesSvc.OpenRemoteTransport(ctx, m.remoteDeviceID, "roku-ecp")
+	cancel()
+	if openErr != nil {
+		t.Fatalf("open synthetic app-gallery remote: %v", openErr)
+	}
+	caps := opened.Caps()
+	m.remoteCaps = &caps
 	m.remoteOpen = true
 	m.remoteFocus = "up"
 	m.tab().workspace.mode = workspaceRemote
@@ -163,11 +171,16 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 		m.remoteAppMode = true
 		m.remoteAppLoaded = true
 		m.remoteAppList = []remote.App{
-			{ID: "782875", Name: "Media Player"},
-			{ID: "12", Name: "YouTube"},
-			{ID: "13", Name: "Demo Channel"},
+			{ID: "12", Name: "Películas de ejemplo"},
+			{ID: "13", Name: "Canal de pruebas"},
+			{ID: "14", Name: "Música de muestra"},
 		}
 		m.remoteAppIdx = 1
+		m.cfgAppearance.ImageBackend = "unicode"
+		m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic PTY fixture"}
+		for _, iconCmd := range m.remoteVisibleAppIconCmds() {
+			update(t, m, iconCmd())
+		}
 	}
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {

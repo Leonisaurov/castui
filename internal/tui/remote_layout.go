@@ -24,6 +24,7 @@ import (
 type remoteLayout struct {
 	bodyW     int
 	bodyH     int
+	dpadSlot  int
 	compact   bool
 	screenW   int
 	screenH   int
@@ -303,11 +304,13 @@ func computeRemoteLayoutForSize(leftTime, rightTime string, w, h int, compact bo
 	}
 	// top row: 3 slots of w/3=12
 	row(yTop, []string{"back", "home", "info"}, w/3, 0)
-	// dpad: centred dpadCols*dpadSlotW block (empty slots included so the
+	dpadSlot := min(12, max(dpadSlotW, w/3))
+	l.dpadSlot = dpadSlot
+	// dpad: centred dpadCols*dpadSlot block (empty slots included so the
 	// renderer reproduces the spacer cells from the same description)
-	row(yDpadUp, []string{"", "up", ""}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
-	row(yDpadMid, []string{"left", "ok", "right"}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
-	row(yDpadDown, []string{"", "down", ""}, dpadSlotW, (w-dpadCols*dpadSlotW)/2)
+	row(yDpadUp, []string{"", "up", ""}, dpadSlot, (w-dpadCols*dpadSlot)/2)
+	row(yDpadMid, []string{"left", "ok", "right"}, dpadSlot, (w-dpadCols*dpadSlot)/2)
+	row(yDpadDown, []string{"", "down", ""}, dpadSlot, (w-dpadCols*dpadSlot)/2)
 	// transport + stop rows: 5 slots of w/5=7
 	row(yTransport, []string{"prev", "rew", "playpause", "ff", "next"}, w/5, 0)
 	row(yStopVol, []string{"stop", "volminus", "mute", "volplus", "unmute"}, w/5, 0)

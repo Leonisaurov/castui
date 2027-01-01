@@ -282,6 +282,16 @@ func (s *session) Apps(ctx context.Context) ([]remote.App, error) {
 	return out, nil
 }
 
+// AppIcon returns artwork for an app ID on this verified Roku ECP session.
+func (s *session) AppIcon(ctx context.Context, appID string) ([]byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.state == remote.StateDisconnected {
+		return nil, &remote.KindError{Kind: "not_connected", Protocol: protocol, Err: remote.ErrNotConnected}
+	}
+	return s.client.AppIcon(ctx, appID)
+}
+
 // Close releases only this remote session. ECP has no persistent
 // connection to close; playback position (if any) is untouched.
 func (s *session) Close() error {
@@ -298,3 +308,4 @@ func Physical(d roku.Device) device.PhysicalDevice {
 
 var _ remote.Session = (*session)(nil)
 var _ remote.AppLister = (*session)(nil)
+var _ remote.AppIconLister = (*session)(nil)
