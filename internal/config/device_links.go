@@ -67,12 +67,8 @@ func validDevicePresentationMember(member DevicePresentationMember) bool {
 }
 
 func validDevicePresentationLink(link DevicePresentationLink) bool {
-	if !validDevicePresentationMember(link.First) || !validDevicePresentationMember(link.Second) || link.First.DeviceID == link.Second.DeviceID {
-		return false
-	}
-	// Two records claiming the exact same protocol endpoint are conflicting
-	// observations. A user may link distinct protocols on a shared host.
-	if link.First.Protocol == link.Second.Protocol && link.First.EndpointFingerprint == link.Second.EndpointFingerprint {
+	if !validDevicePresentationMember(link.First) || !validDevicePresentationMember(link.Second) ||
+		link.First.DeviceID == link.Second.DeviceID || link.First.Protocol == link.Second.Protocol {
 		return false
 	}
 	return true

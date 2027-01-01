@@ -105,6 +105,21 @@ func TestPresentationLinkRejectsWeakDuplicateAndConflictingMembers(t *testing.T)
 	}
 }
 
+func TestPresentationLinkRequiresDifferentProtocolsEverywhere(t *testing.T) {
+	first := linkedMember(t, "cast:stable-a", "cast", "192.0.2.10", 8009)
+	second := linkedMember(t, "cast:stable-b", "cast", "192.0.2.11", 8009)
+	link := DevicePresentationLink{First: first, Second: second}
+	if err := (&State{}).LinkPresentationDevices(first, second); err == nil {
+		t.Fatal("same-protocol identities were accepted as a cross-protocol presentation link")
+	}
+	if got := SanitizeDevicePresentationLinks([]DevicePresentationLink{link}); len(got) != 0 {
+		t.Fatalf("legacy same-protocol link survived sanitization: %+v", got)
+	}
+	if link.Matches(first, second) {
+		t.Fatal("same-protocol link matched current observations")
+	}
+}
+
 func TestSanitizePresentationLinksDropsCorruptAndOverlappingPairs(t *testing.T) {
 	a := linkedMember(t, "cast:a", "cast", "192.0.2.10", 8009)
 	b := linkedMember(t, "roku-ecp:b", "roku-ecp", "192.0.2.10", 8060)

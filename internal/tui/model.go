@@ -375,6 +375,7 @@ type Model struct {
 	pickerIdx       int
 	scanning        bool
 	scanGen         int // incremented per scan start; devicesMsg carries it
+	scanStartedAt   time.Time
 	scanCancel      context.CancelFunc
 	scanSource      string
 	scanResults     []device.Device
@@ -1355,7 +1356,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					obs := device.Observation{
 						Source:     source,
 						Device:     d.Physical(),
-						ObservedAt: time.Now(),
+						ObservedAt: m.clockNow(),
 					}
 					if _, err := m.devicesSvc.RegisterObservation(obs); err != nil {
 						m.debugf("RES CAN register device=%s failed: %v", d.String(), err)
@@ -1412,6 +1413,21 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		} else {
 			m.scanning = false
+		}
+		// A clean, complete scan is an authoritative freshness boundary. Drop
+		// only capabilities not observed since its start; interrupted or
+		// partial scans must not age out endpoints. The service defers expiry
+		// for any capability with an active remote session.
+		if msg.err == nil && m.devicesSvc != nil && !m.scanStartedAt.IsZero() {
+			var activeStreaming []device.PhysicalDevice
+			for _, tb := range m.tabs {
+				if tb != nil && tb.connected && tb.session != nil {
+					activeStreaming = append(activeStreaming, tb.dev.Physical())
+				}
+			}
+			m.devicesSvc.ExpireEndpointsOlderThan(m.scanStartedAt, activeStreaming...)
+			m.refreshDiscoveredCapabilities(&m.devices)
+			m.refreshDiscoveredCapabilities(&m.deviceList)
 		}
 		m.lastScanResults = append([]device.Device(nil), m.scanResults...)
 		m.scanSource = ""
@@ -2408,6 +2424,7 @@ func (m *Model) scanCmd(source string) tea.Cmd {
 	// this one and its late result is dropped in Update.
 	m.scanGen++
 	gen := m.scanGen
+	m.scanStartedAt = m.clockNow()
 	if m.scanCancel != nil {
 		m.scanCancel()
 		if m.scanSource == "device" {
@@ -2458,6 +2475,22 @@ func (m *Model) scanCmd(source string) tea.Cmd {
 			close(events)
 		}()
 		return scanResultCmd(ctx, events, source, gen)()
+	}
+}
+
+// refreshDiscoveredCapabilities updates only picker snapshots from the
+// service registry after endpoint expiry. Streaming tabs retain their
+// session-owned device snapshots and are never rebound by discovery cleanup.
+func (m *Model) refreshDiscoveredCapabilities(list *[]device.Device) {
+	if m.devicesSvc == nil || list == nil {
+		return
+	}
+	for i := range *list {
+		current := &(*list)[i]
+		if physical, ok := m.devicesSvc.Device(current.PhysicalID()); ok {
+			clone := physical.Clone()
+			current.PhysicalDevice = &clone
+		}
 	}
 }
 

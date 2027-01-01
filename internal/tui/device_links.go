@@ -38,10 +38,13 @@ func presentationMemberForDevice(dev device.Device) (config.DevicePresentationMe
 }
 
 func (m *Model) presentationDevices() []device.Device {
-	if m.deviceActionFrom == "device" {
-		return m.deviceList
+	// The visible list accumulates prior observations so a device can remain
+	// discoverable for explanation. Associations, however, must be grounded in
+	// the latest scan snapshot; a stale row cannot re-activate a stored link.
+	if m.scanning || m.deviceScanning {
+		return m.scanResults
 	}
-	return m.devices
+	return m.lastScanResults
 }
 
 func uniqueDeviceByID(devices []device.Device, id string) (device.Device, bool) {
@@ -80,7 +83,7 @@ func presentationIdentityConflict(first, second device.Device, a, b config.Devic
 			}
 		}
 	}
-	return a.Protocol == b.Protocol && a.EndpointFingerprint == b.EndpointFingerprint
+	return a.Protocol == b.Protocol
 }
 
 func (m *Model) presentationLinkCandidates(anchor device.Device) []device.Device {
@@ -89,8 +92,13 @@ func (m *Model) presentationLinkCandidates(anchor device.Device) []device.Device
 	for _, candidate := range devices {
 		counts[candidate.Physical().ID]++
 	}
-	anchorMember, err := presentationMemberForDevice(anchor)
-	if err != nil {
+	currentAnchor, unique := uniqueDeviceByID(devices, anchor.Physical().ID)
+	if !unique {
+		return nil
+	}
+	anchorMember, err := presentationMemberForDevice(currentAnchor)
+	requestedAnchor, requestedErr := presentationMemberForDevice(anchor)
+	if err != nil || requestedErr != nil || anchorMember != requestedAnchor {
 		return nil
 	}
 	state := config.State{DeviceLinks: m.cfgDeviceLinks}
@@ -136,16 +144,27 @@ func (m *Model) presentationLinkSummary(dev device.Device) string {
 	if !ok {
 		return ""
 	}
-	other := link.First
-	if other.DeviceID == dev.Physical().ID {
-		other = link.Second
+	self := link.First
+	other := link.Second
+	if self.DeviceID != dev.Physical().ID {
+		self, other = other, self
 	}
-	candidate, unique := uniqueDeviceByID(m.presentationDevices(), other.DeviceID)
-	if !unique {
-		return "vínculo visual pendiente: dispositivo no redescubierto"
+	devices := m.presentationDevices()
+	currentSelf, selfUnique := uniqueDeviceByID(devices, self.DeviceID)
+	if !selfUnique {
+		return "vínculo visual pendiente: dispositivo no redescubierto o identidad duplicada"
 	}
-	current, err := presentationMemberForDevice(candidate)
-	if err != nil || current != other {
+	currentSelfMember, selfErr := presentationMemberForDevice(currentSelf)
+	requestedSelfMember, requestedErr := presentationMemberForDevice(dev)
+	if selfErr != nil || requestedErr != nil || currentSelfMember != self || requestedSelfMember != self {
+		return "vínculo visual pendiente: endpoint cambió o no está verificado"
+	}
+	candidate, otherUnique := uniqueDeviceByID(devices, other.DeviceID)
+	if !otherUnique {
+		return "vínculo visual pendiente: dispositivo no redescubierto o identidad duplicada"
+	}
+	currentOther, otherErr := presentationMemberForDevice(candidate)
+	if otherErr != nil || currentOther != other || !link.Matches(currentSelfMember, currentOther) {
 		return "vínculo visual pendiente: endpoint cambió o no está verificado"
 	}
 	return "vínculo visual con " + deviceDisplayName(candidate) + " (rutas independientes)"

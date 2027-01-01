@@ -2249,3 +2249,89 @@ and distribution 5/5
 all run head SHAs match. Physical renderer behavior remains NOT TESTED;
 same-URI external STOPPED ambiguity remains when the owner enables the DLNA
 near-end policy.
+
+## Phase LVI — link revalidation and safe endpoint freshness
+
+Independent review found two presentation-link gaps: a changed anchor could
+appear active from its own side while the counterpart was pending, and two
+different identities from one protocol could be linked. Both are now
+fail-closed. A link summary checks both stored members against unique current
+scan observations and their exact verified endpoint fingerprints. Candidate
+creation, persisted-state sanitization, and matching all reject same-protocol
+pairs. Missing or duplicated current observations show a pending link.
+
+The discovery TTL recommendation was also applied only to per-endpoint
+capabilities. A successful complete TUI scan expires capabilities not
+observed since that scan began. Failed, partial, or superseded scans do not
+expire anything. Active remote sessions and active streaming tabs pin the
+exact capabilities they use until session close; expiry never closes a
+session. Picker snapshots are refreshed from the registry, while streaming
+tab snapshots are left alone. Stable device
+records, configuration, settings, credential identities, and full-record
+expiry remain unchanged. The scan boundary and capability expiry tests use
+fixed timestamps; no network receiver was contacted.
+
+Focused local qualification (Go 1.27.5, Linux amd64, one worker, 1 GiB limit):
+
+```text
+$ go test -p=1 -count=1 -timeout=120s ./internal/config ./internal/devicesvc ./internal/tui -run 'TestPresentationLink|TestDevicePresentation|TestExpireEndpoints|TestCleanScan|TestFailedScan'
+=== RUN   TestPresentationLinkRequiresDifferentProtocolsEverywhere
+--- PASS: TestPresentationLinkRequiresDifferentProtocolsEverywhere (0.00s)
+PASS
+ok  github.com/leonisauro/castui/internal/config 0.047s
+=== RUN   TestExpireEndpointsDefersActiveTransportAndThenDropsStaleCapability
+--- PASS: TestExpireEndpointsDefersActiveTransportAndThenDropsStaleCapability (0.00s)
+=== RUN   TestExpireEndpointsPinsActiveStreamingCapability
+--- PASS: TestExpireEndpointsPinsActiveStreamingCapability (0.00s)
+PASS
+ok  github.com/leonisauro/castui/internal/devicesvc 0.017s
+=== RUN   TestDevicePresentationSummaryFailsClosedForEitherStaleMember
+--- PASS: TestDevicePresentationSummaryFailsClosedForEitherStaleMember (0.00s)
+=== RUN   TestDevicePresentationRejectsSameProtocolDifferentEndpoints
+--- PASS: TestDevicePresentationRejectsSameProtocolDifferentEndpoints (0.00s)
+=== RUN   TestCleanScanExpiresOnlyStaleCapabilityAndKeepsStableRecord
+--- PASS: TestCleanScanExpiresOnlyStaleCapabilityAndKeepsStableRecord (0.00s)
+=== RUN   TestFailedScanDoesNotExpireCapabilities
+--- PASS: TestFailedScanDoesNotExpireCapabilities (0.00s)
+PASS
+ok  github.com/leonisauro/castui/internal/tui 0.066s
+```
+
+Full local qualification:
+
+```text
+$ go test -p=1 -count=1 -timeout=20m ./...
+ok github.com/leonisauro/castui/cmd/castui
+ok github.com/leonisauro/castui/internal/adb
+ok github.com/leonisauro/castui/internal/cast
+ok github.com/leonisauro/castui/internal/config
+ok github.com/leonisauro/castui/internal/device
+ok github.com/leonisauro/castui/internal/devicesvc
+ok github.com/leonisauro/castui/internal/dlna
+ok github.com/leonisauro/castui/internal/media
+ok github.com/leonisauro/castui/internal/probe
+ok github.com/leonisauro/castui/internal/queue
+ok github.com/leonisauro/castui/internal/remote
+ok github.com/leonisauro/castui/internal/remote/androidtvadapter
+ok github.com/leonisauro/castui/internal/remote/androidtvremote
+ok github.com/leonisauro/castui/internal/remote/credential
+ok github.com/leonisauro/castui/internal/remote/lgadapter
+ok github.com/leonisauro/castui/internal/remote/rokuadapter
+ok github.com/leonisauro/castui/internal/resolve
+ok github.com/leonisauro/castui/internal/roku
+ok github.com/leonisauro/castui/internal/streaming
+ok github.com/leonisauro/castui/internal/termimage
+ok github.com/leonisauro/castui/internal/tui
+ok github.com/leonisauro/castui/internal/websocket
+$ go build -p=1 ./...  # exit 0
+$ go vet -p=1 ./...    # exit 0
+```
+
+Production PTY evidence was rerun at 40x18 (exit 0, 2,546 bytes) and 100x40
+(exit 0, 3,344 bytes), with five real key events and one persisted pair at
+each size. Raw ANSI captures and reproduction notes are in
+[`docs/evidence/device-links/`](evidence/device-links/README.md). The exact
+code SHA and hosted workflow results are recorded in the final checkpoint
+below. Physical devices and LAN behavior remain NOT TESTED. The next product
+step is to audit and implement remaining Cloud-verifiable entries from the
+master plan; stable-record expiry remains a separate owner/product decision.

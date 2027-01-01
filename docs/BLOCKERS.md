@@ -329,21 +329,22 @@ batch. Each item is one of:
 
 ## 1. Discovery TTL policy — REAL PRODUCT DECISION
 
-Mechanism is complete: `devicesvc.ExpireEndpointsOlderThan(cutoff)`
-drops stale per-protocol endpoints (closing affected remote sessions)
-and `ExpireOlderThan(cutoff)` removes stale device records. No
-production caller imposes a cutoff, deliberately.
+`devicesvc.ExpireEndpointsOlderThan(cutoff)` now drops stale per-protocol
+capabilities after a clean, completed TUI scan, using the scan start as the
+cutoff. It preserves stable device records. Capabilities with active remote
+sessions are retained until those sessions close; streaming capabilities in
+active TUI sessions are pinned from their own session snapshot. Expiry never
+closes user-owned sessions. Failed, partial, or superseded scans do not expire
+anything. `ExpireOlderThan(cutoff)` remains unused, so stable records,
+configuration pins, settings, and credential identities are not deleted.
 
-**Recommendation:** run endpoint expiry on every completed scan with a
-cutoff of the scan's own start (i.e. "not seen in the last scan"), and
-record expiry with full-record removal at 30 days. Consequences:
-devices that disappear from the LAN stop advertising dead endpoints
-immediately (honest UI, no phantom remote buttons), while identity
-records survive a month of absence (pinned `LastDeviceID` and config
-pins stay meaningful). The risk is a TV on a flaky subnet briefly
-losing its endpoint — mitigated because identity persists and the next
-scan re-registers. Alternative (no expiry ever) keeps stale endpoints
-forever, which is the defect the mechanism was built to remove.
+The scan-level endpoint behavior is implemented and locally tested with an
+injected clock. Full-record expiry after 30 days remains a separate product
+decision and is not enabled. A scan that misses a device can withdraw its
+inactive endpoint from current picker capability views; a later clean scan
+can register it again. If an endpoint backs an active session, its capability
+is retained until the session closes, then a later clean scan may expire it.
+No physical-network behavior is claimed by synthetic tests.
 
 ## 2. Secure credential store — Linux implemented; other platforms unavailable
 

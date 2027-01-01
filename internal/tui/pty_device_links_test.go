@@ -20,6 +20,7 @@ func TestPTYDevicePresentationLinkFlow(t *testing.T) {
 	m, _ := newTestModel(t)
 	cast, roku := presentationFixtureDevices()
 	m.devices = []device.Device{cast, roku}
+	m.lastScanResults = []device.Device{cast, roku}
 	m.cfgDevices = []config.RegisteredDevice{{ID: cast.PhysicalID(), DisplayName: "Living Room Cast"}, {ID: roku.PhysicalID(), DisplayName: "Living Room Roku"}}
 	m.picker = true
 	m.openDeviceActions(cast, "picker")

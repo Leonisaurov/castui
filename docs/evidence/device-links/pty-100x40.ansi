@@ -1,52 +1,40 @@
 === RUN   TestPTYDevicePresentationLinkFlow
-[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1mcastui[m  elegir dispositivo
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2Jcastui  elegir dispositivo
 
 2 en esta red
 ╭──────────────────────────────────────────────────────────────────────╮
-│ acciones para [1mLiving Room[5;72H[m│
+│ acciones para Living Room[5;72H│
 │[6;72H│
 │   Abrir mando  — este dispositivo no anuncia control remoto[7;72H│
 │   Reproducir en la TV  (abrir pestaña y empezar a transmitir)[8;72H│
 │   Ver información  (identidad, modelo y direcciones)[9;72H│
 │   Ver capacidades  (qué protocolos y controles ofrece)[10;72H│
-│ [1m▸ Vincular para presentación  (solo organiza la vista; no cambia ru…[m │
+│ ▸ Vincular para presentación  (solo organiza la vista; no cambia ru… │
 ╰──────────────────────────────────────────────────────────────────────╯
-↑/↓ elegir · enter ejecutar · esc volver al selector[2A[M[5;3HVINCULAR SOLO EN LA VISTA
-[3GElige otra identidad estable verificada.
-[5G[57X
-[1m▸ Living Room · roku-ecp[44X[m
-[5G[50X
-No se cambian sesiones ni rutas.[22X[12;20Hcontinuar · esc cancelar[K[6;15r[6;1H[4T[1;40r[5;3HCONFIRMAR VÍNCULO VISUAL 
+↑/↓ elegir · enter ejecutar · esc volver al selector[2A[M[5;3HVINCULAR SOLO EN LA VISTA[6;3HElige otra identidad estable verificada.[7;5H                                                         [8;3H▸ Living Room · roku-ecp                                            [9;5H                                                  
+[52DNo se cambian sesiones ni rutas.                      [12;20Hcontinuar · esc cancelar[K[6;15r[6;1HMMMM[1;40r[5;3HCONFIRMAR VÍNCULO VISUAL 
 │[6;72H│
 │ Vincular solo en la vista:[7;72H│
-│ [1mLiving Room[8;72H[m│
+│ Living Room[8;72H│
 │ ↔ Living Room[9;72H│
-[3G[40X
-Identidades, sesiones, rutas, credenciales, cola y ajustes siguen s…
-[3GEl cambio se puede deshacer desde el selector.[22X
+[70D                                        
+[40DIdentidades, sesiones, rutas, credenciales, cola y ajustes siguen s…
+[68DEl cambio se puede deshacer desde el selector.                      [14;3HEnter confirmar · Esc cancelar  
 
-[3GEnter confirmar · Esc cancelar  
+enter confirmar · esc cancelar[6A[3M[5;3Hacciones para Living Room[7;3H  Abrir mando  — este dispositivo no anuncia control remoto[8;3H  Reproducir en la TV  (abrir pestaña y empezar a transmitir)[9;3H  Ver información  (identidad, modelo y direcciones)
+[50DVer capacidades  (qué protocolos y controles ofrece)
+[54D▸ Separar vínculo visual  (conserva sesiones y credenciales)        
 
-enter confirmar · esc cancelar[5;3Hacciones para [1mLiving Room[m[7;3H  Abrir mando  — este dispositivo no anuncia control remoto
-[3G  Reproducir en la TV  (abrir pestaña y empezar a transmitir)
-[3G  Ver información  (identidad, modelo y direcciones)
-[5GVer capacidades  (qué protocolos y controles ofrece)
-[3G[1m▸ Separar vínculo visual  (conserva sesiones y credenciales)        [m
-╰──────────────────────────────────────────────────────────────────────╯
-↑/↓ elegir · enter ejecutar · esc volver al selector[K
-[K
-[K
-[K[5;3H[1m> ▶≈? Living Room[13X[5;33H192.0.2.40:8009 · [cast] · [vinculado][m
-[5G▶↔≈? Living Room[6;29H192.0.2.40:8060 · [roku-ecp] · [vinculado]
+↑/↓ elegir · enter ejecutar · [4hesc volver al selector[4l[5;3H> ▶≈ Living Room              192.0.2.40:8009 · [cast] · [vinculado][6;5H▶↔≈ Living Room[6;29H192.0.2.40:8060 · [roku-ecp] · [vinculado]
 ╰──────────────────────────────────────────────────────────────────────╯
 SELECCIONADO[K
 [K
-[1mLiving Room[m[K
+Living Room[K
 192.0.2.40:8009[K
 streaming: cast[K
 vínculo visual con Living Room (rutas independientes)
 otro endpoint comparte la dirección; identidad no confirmada
-no visto; disponibilidad desconocida
-↑/↓ elegir · enter acciones · i añadir por IP · r reescanear · q salir[>4m[<1u[40d[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_device_links_test.go:47: production selector PTY 100x40; Enter target and confirmation, Esc return, q exit; one presentation pair persisted; protocol identities distinct
---- PASS: TestPTYDevicePresentationLinkFlow (3.95s)
+visto en esta sesión
+↑/↓ elegir · enter acciones · i añadir por IP · r reescanear · q salir[>4m[<1u[24B[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_device_links_test.go:48: production selector PTY 100x40; Enter target and confirmation, Esc return, q exit; one presentation pair persisted; protocol identities distinct
+--- PASS: TestPTYDevicePresentationLinkFlow (1.31s)
 PASS

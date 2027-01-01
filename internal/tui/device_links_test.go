@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"reflect"
 	"strings"
 	"testing"
@@ -9,6 +10,7 @@ import (
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/devicesvc"
 	"github.com/leonisauro/castui/internal/queue"
 )
 
@@ -32,6 +34,7 @@ func TestDevicePresentationLinkExplicitFlowPersistsAndUnlinksOnlyPresentation(t 
 	m, _ := newTestModel(t)
 	fixtureCast, fixtureRoku := presentationFixtureDevices()
 	m.devices = []device.Device{fixtureCast, fixtureRoku}
+	m.lastScanResults = []device.Device{fixtureCast, fixtureRoku}
 	m.picker = true
 	m.cfgDevices = []config.RegisteredDevice{{ID: fixtureCast.PhysicalID(), DisplayName: "Cast fixture"}, {ID: fixtureRoku.PhysicalID(), DisplayName: "Roku fixture"}}
 	m.cfgAdapterSettings = map[string]map[string]string{"roku-ecp": {"fixture": "preserved"}}
@@ -71,6 +74,7 @@ func TestDevicePresentationLinkExplicitFlowPersistsAndUnlinksOnlyPresentation(t 
 	// Rediscovery with the same verified stable identities and endpoints keeps
 	// the presentation association without merging protocol records.
 	m.devices = []device.Device{fixtureCast, fixtureRoku}
+	m.lastScanResults = []device.Device{fixtureCast, fixtureRoku}
 	if summary := m.presentationLinkSummary(fixtureRoku); !strings.Contains(summary, "Living Room") {
 		t.Fatalf("rediscovered counterpart not presented: %q", summary)
 	}
@@ -100,6 +104,7 @@ func TestDevicePresentationConfirmationRejectsChangedEndpoint(t *testing.T) {
 	m, _ := newTestModel(t)
 	cast, roku := presentationFixtureDevices()
 	m.devices = []device.Device{cast, roku}
+	m.lastScanResults = []device.Device{cast, roku}
 	m.picker = true
 	m.openDeviceActions(cast, "picker")
 	m.deviceActionIdx = findActionIndex(m.deviceActionList, DeviceActionPresentationLink)
@@ -119,6 +124,7 @@ func TestDevicePresentationConfirmationRejectsChangedEndpoint(t *testing.T) {
 	}
 	changed.PhysicalDevice = &physical
 	m.devices[1] = changed
+	m.lastScanResults[1] = changed
 	_, _ = m.deviceActionKey("enter")
 	if len(m.cfgDeviceLinks) != 0 {
 		t.Fatalf("stale endpoint was linked: %+v", m.cfgDeviceLinks)
@@ -154,15 +160,124 @@ func TestDevicePresentationRequiresPersistentVerifiedUnconflictedIdentity(t *tes
 	}
 	m, _ := newTestModel(t)
 	m.devices = []device.Device{{PhysicalDevice: &castPhysical}, {PhysicalDevice: &conflictingPhysical}}
+	m.lastScanResults = append([]device.Device(nil), m.devices...)
 	m.picker = true
 	m.openDeviceActions(m.devices[0], "picker")
 	if candidates := m.presentationLinkCandidates(m.deviceActionDev); len(candidates) != 0 {
 		t.Fatalf("conflicting shared hardware identity was offered: %+v", candidates)
 	}
 	m.devices = []device.Device{cast, roku, roku}
+	m.lastScanResults = append([]device.Device(nil), m.devices...)
 	m.deviceActionDev = cast
 	if candidates := m.presentationLinkCandidates(cast); len(candidates) != 0 {
 		t.Fatalf("duplicate runtime stable ID was offered: %+v", candidates)
+	}
+}
+
+func TestDevicePresentationSummaryFailsClosedForEitherStaleMember(t *testing.T) {
+	m, _ := newTestModel(t)
+	castDevice, rokuDevice := presentationFixtureDevices()
+	castMember, err := presentationMemberForDevice(castDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rokuMember, err := presentationMemberForDevice(rokuDevice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	state := config.State{}
+	if err := state.LinkPresentationDevices(castMember, rokuMember); err != nil {
+		t.Fatal(err)
+	}
+	m.cfgDeviceLinks = state.DeviceLinks
+	m.devices = []device.Device{castDevice, rokuDevice}
+	changedCast := castDevice
+	changedCast.Host = "192.0.2.44"
+	changedPhysical := changedCast.Physical()
+	for i := range changedPhysical.Capabilities {
+		changedPhysical.Capabilities[i].Endpoint.Host = changedCast.Host
+	}
+	changedCast.PhysicalDevice = &changedPhysical
+	m.lastScanResults = []device.Device{changedCast, rokuDevice}
+	for name, dev := range map[string]device.Device{"changed anchor": changedCast, "unchanged counterpart": rokuDevice} {
+		if summary := m.presentationLinkSummary(dev); !strings.HasPrefix(summary, "vínculo visual pendiente:") {
+			t.Errorf("%s appeared active after the other member's endpoint changed: %q", name, summary)
+		}
+	}
+
+	m.lastScanResults = []device.Device{castDevice, castDevice, rokuDevice}
+	if summary := m.presentationLinkSummary(castDevice); !strings.HasPrefix(summary, "vínculo visual pendiente:") {
+		t.Fatalf("duplicate anchor appeared active: %q", summary)
+	}
+	m.lastScanResults = []device.Device{rokuDevice}
+	if summary := m.presentationLinkSummary(rokuDevice); !strings.HasPrefix(summary, "vínculo visual pendiente:") {
+		t.Fatalf("missing counterpart appeared active: %q", summary)
+	}
+}
+
+func TestDevicePresentationRejectsSameProtocolDifferentEndpoints(t *testing.T) {
+	m, _ := newTestModel(t)
+	firstPhysical := device.FromCastDevice("Cast A", "192.0.2.51", "Fixture", "cast-stable-a", 8009)
+	secondPhysical := device.FromCastDevice("Cast B", "192.0.2.52", "Fixture", "cast-stable-b", 8009)
+	first := device.Device{Kind: device.KindCast, Name: "Cast A", Host: "192.0.2.51", Port: 8009, PhysicalDevice: &firstPhysical}
+	second := device.Device{Kind: device.KindCast, Name: "Cast B", Host: "192.0.2.52", Port: 8009, PhysicalDevice: &secondPhysical}
+	m.devices = []device.Device{first, second}
+	m.lastScanResults = append([]device.Device(nil), m.devices...)
+	m.picker = true
+	m.openDeviceActions(first, "picker")
+	if candidates := m.presentationLinkCandidates(first); len(candidates) != 0 {
+		t.Fatalf("same-protocol target was offered: %+v", candidates)
+	}
+	if action := actionByKind(t, m.devicePresentationActions(first), DeviceActionPresentationLink); action.Enabled {
+		t.Fatalf("same-protocol link action was enabled: %+v", action)
+	}
+}
+
+func TestCleanScanExpiresOnlyStaleCapabilityAndKeepsStableRecord(t *testing.T) {
+	m, _ := newTestModel(t)
+	svc := devicesvc.New(nil)
+	m.devicesSvc = svc
+	base := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	physical := device.FromCastDevice("Room", "192.0.2.80", "Fixture", "cast-expiry", 8009)
+	physical.Capabilities[0].ObservedAt = base.Add(-time.Hour)
+	if _, err := svc.Register(physical); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := device.Device{Kind: device.KindCast, Name: "Room", Host: "192.0.2.80", Port: 8009, ID: "cast-expiry", PhysicalDevice: &physical}
+	m.devices = []device.Device{wrapper}
+	m.scanStartedAt = base
+	m.scanGen = 1
+	m.scanning = true
+	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true})
+	got, ok := svc.Device(physical.ID)
+	if !ok || got.ID != physical.ID {
+		t.Fatal("clean scan expiry removed stable device identity")
+	}
+	if len(got.Capabilities) != 0 {
+		t.Fatalf("stale capability survived clean scan: %+v", got.Capabilities)
+	}
+	if len(m.devices) != 1 || len(m.devices[0].Physical().Capabilities) != 0 {
+		t.Fatalf("picker still exposes stale capability: %+v", m.devices)
+	}
+}
+
+func TestFailedScanDoesNotExpireCapabilities(t *testing.T) {
+	m, _ := newTestModel(t)
+	svc := devicesvc.New(nil)
+	m.devicesSvc = svc
+	base := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	physical := device.FromCastDevice("Room", "192.0.2.81", "Fixture", "cast-expiry-error", 8009)
+	physical.Capabilities[0].ObservedAt = base.Add(-time.Hour)
+	if _, err := svc.Register(physical); err != nil {
+		t.Fatal(err)
+	}
+	m.scanStartedAt = base
+	m.scanGen = 1
+	m.scanning = true
+	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true, err: context.DeadlineExceeded})
+	got, ok := svc.Device(physical.ID)
+	if !ok || len(got.Capabilities) == 0 {
+		t.Fatal("partial/failed scan expired an endpoint")
 	}
 }
 

@@ -1,53 +1,40 @@
 === RUN   TestPTYDevicePresentationLinkFlow
-[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1mcastui[m  elegir dispositivo
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2Jcastui  elegir dispositivo
 
 2 en esta red
 ╭────────────────────────────────────╮
-│ acciones para [1mLiving Room[38G[m│
-│[38G│
+│ acciones para Living Room[10C│
+│[36C│
 │   Abrir mando  — este dispositivo… │
 │   Reproducir en la TV  (abrir pes… │
 │   Ver información  (identidad, mo… │
 │   Ver capacidades  (qué protocolo… │
-│ [1m▸ Vincular para presentación  (so…[m │
+│ ▸ Vincular para presentación  (so… │
 ╰────────────────────────────────────╯
-↑/↓ elegir · enter ejecutar · esc vol…[5;3HVINCULAR SOLO EN LA VISTA
-[3GElige otra identidad estable
-[3Gverificada.[23X
-[5G[32X
-[1m▸ Living Room · roku-ecp          [m
-[5G[32X
-No se cambian sesiones ni rutas.  [13;20Hcontinuar · esc ca[5;3HCONFIRMAR VÍNCULO VISUAL 
-[3G[28X
-Vincular solo en la vista:
-[3G[1mLiving Room[m
-[3G↔ Living Room[21X
-
-[3GIdentidades, sesiones, rutas, cre…
+↑/↓ elegir · enter ejecutar · esc vol…[5;3HVINCULAR SOLO EN LA VISTA[6;3HElige otra identidad estable[7;3Hverificada.                       [8;5H                                [9;3H▸ Living Room · roku-ecp          
+[32D                                
+[34DNo se cambian sesiones ni rutas.  [13;20Hcontinuar · esc ca[5;3HCONFIRMAR VÍNCULO VISUAL [6;3H                            [7;3HVincular solo en la vista:[8;3HLiving Room[9;3H↔ Living Room                     [11;3HIdentidades, sesiones, rutas, cre…
 │ El cambio se puede deshacer desde  │
-│ el selector.[23X[38G│
-│[38G│
+│ el selector.                       │
+│[36C│
 │ Enter confirmar · Esc cancelar[5C│
 ╰────────────────────────────────────╯
-enter confirmar · esc cancelar[7A[4M[5;3Hacciones para [1mLiving Room[m[7;3H  Abrir mando  — este dispositivo…
-[3G  Reproducir en la TV  (abrir pes…
-[3G  Ver información  (identidad, mo…
-[5GVer capacidades  (qué protocolo…
-[3G[1m▸ Separar vínculo visual  (conser…[m
+enter confirmar · esc cancelar[7A[4M[5;3Hacciones para Living Room[7;3H  Abrir mando  — este dispositivo…[8;3H  Reproducir en la TV  (abrir pes…[9;3H  Ver información  (identidad, mo…
+[32DVer capacidades  (qué protocolo…
+[34D▸ Separar vínculo visual  (conser…
 
-↑/↓ elegir · enter ejecutar · esc vol…[5;3H[1m> ▶≈? Living Room[17X[m
-[5G▶↔≈? Living Room
+↑/↓ elegir · enter ejecutar · esc vol…[5;3H> ▶≈ Living Room                  [6;5H▶↔≈ Living Room
 ╰────────────────────────────────────╯
 SELECCIONADO[K
 [K
-[1mLiving Room[m[K
+Living Room[K
 192.0.2.40:8009[K
 streaming: cast[K
 vínculo visual con Living Room (r…[K
 otro endpoint comparte la direcci…
-no visto; disponibilidad desconoc…
+visto en esta sesión
 ↑/↓ elegir · enter acciones · i añadi…[>4m[<1u
 
-[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_device_links_test.go:47: production selector PTY 40x18; Enter target and confirmation, Esc return, q exit; one presentation pair persisted; protocol identities distinct
---- PASS: TestPTYDevicePresentationLinkFlow (4.05s)
+[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_device_links_test.go:48: production selector PTY 40x18; Enter target and confirmation, Esc return, q exit; one presentation pair persisted; protocol identities distinct
+--- PASS: TestPTYDevicePresentationLinkFlow (1.41s)
 PASS

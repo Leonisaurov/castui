@@ -733,18 +733,18 @@ func TestRemoveReportsCredentialCleanupFailureWithoutDetails(t *testing.T) {
 	}
 }
 
-// TestExpireEndpointsActuallyDropsAndClosesOnlyExpiredTransport pins the
-// expiry contract: capabilities not observed since the cutoff are really
-// removed from the device record, and only the session targeting the
-// dropped endpoint is closed — a fresh sibling transport keeps working.
-func TestExpireEndpointsActuallyDropsAndClosesOnlyExpiredTransport(t *testing.T) {
+// Endpoint expiry is per capability and never interrupts an open session.
+// After that user-owned session is closed, a later pass can drop its stale
+// capability while retaining fresh sibling transports and the device record.
+func TestExpireEndpointsDefersActiveTransportAndThenDropsStaleCapability(t *testing.T) {
 	svc := New(nil)
 	remoteConn := &mtConnector{protocol: "androidtv-remote-v2"}
 	adbConn := &mtConnector{protocol: "androidtv-adb"}
 	_ = svc.RegisterConnector("androidtv-remote-v2", remoteConn)
 	_ = svc.RegisterConnector("androidtv-adb", adbConn)
-	old := time.Now().Add(-2 * time.Hour)
-	fresh := time.Now()
+	base := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	old := base.Add(-2 * time.Hour)
+	fresh := base
 	dev := device.PhysicalDevice{
 		ID:          "physical:expire",
 		DisplayName: "ExpireTV",
@@ -766,29 +766,75 @@ func TestExpireEndpointsActuallyDropsAndClosesOnlyExpiredTransport(t *testing.T)
 	if _, err := svc.OpenRemoteTransport(ctx, dev.ID, "androidtv-adb"); err != nil {
 		t.Fatal(err)
 	}
-	cutoff := time.Now().Add(-time.Hour)
-	if dropped := svc.ExpireEndpointsOlderThan(cutoff); dropped != 1 {
-		t.Fatalf("dropped = %d, want 1", dropped)
+	cutoff := base.Add(-time.Hour)
+	if dropped := svc.ExpireEndpointsOlderThan(cutoff); dropped != 0 {
+		t.Fatalf("dropped = %d while stale remote is active, want 0", dropped)
 	}
 	got, ok := svc.Device(dev.ID)
 	if !ok {
 		t.Fatal("device record lost on endpoint expiry")
 	}
-	if _, has := got.RemoteEndpointFor("androidtv-remote-v2"); has {
-		t.Fatalf("expired capability still present: %+v", got.Capabilities)
+	if _, has := got.RemoteEndpointFor("androidtv-remote-v2"); !has {
+		t.Fatalf("active capability was removed: %+v", got.Capabilities)
 	}
 	if _, has := got.RemoteEndpointFor("androidtv-adb"); !has {
 		t.Fatalf("fresh capability dropped: %+v", got.Capabilities)
 	}
-	if remoteConn.sessions[0].closed != 1 {
-		t.Fatalf("expired-transport session not closed: %d", remoteConn.sessions[0].closed)
+	if remoteConn.sessions[0].closed != 0 {
+		t.Fatalf("active transport session closed by expiry: %d", remoteConn.sessions[0].closed)
 	}
 	if adbConn.sessions[0].closed != 0 {
 		t.Fatalf("fresh-transport session closed by sibling expiry: %d", adbConn.sessions[0].closed)
 	}
-	// The healthy transport still routes commands after the other's expiry.
+	// Neither the active stale transport nor its fresh sibling is interrupted.
 	if err := svc.SendRemoteTransport(ctx, dev.ID, "androidtv-adb", remote.CmdUp, ""); err != nil {
 		t.Fatalf("send on surviving transport: %v", err)
+	}
+	if err := svc.SendRemoteTransport(ctx, dev.ID, "androidtv-remote-v2", remote.CmdUp, ""); err != nil {
+		t.Fatalf("send on active stale transport: %v", err)
+	}
+	if err := svc.CloseRemoteTransport(dev.ID, "androidtv-remote-v2"); err != nil {
+		t.Fatalf("close stale transport: %v", err)
+	}
+	if dropped := svc.ExpireEndpointsOlderThan(cutoff); dropped != 1 {
+		t.Fatalf("dropped after close = %d, want 1", dropped)
+	}
+	got, ok = svc.Device(dev.ID)
+	if !ok {
+		t.Fatal("device record lost after stale capability expiry")
+	}
+	if _, has := got.RemoteEndpointFor("androidtv-remote-v2"); has {
+		t.Fatalf("stale capability remains after inactive expiry: %+v", got.Capabilities)
+	}
+	if _, has := got.RemoteEndpointFor("androidtv-adb"); !has {
+		t.Fatalf("fresh sibling capability was dropped: %+v", got.Capabilities)
+	}
+}
+
+func TestExpireEndpointsPinsActiveStreamingCapability(t *testing.T) {
+	svc := New(nil)
+	base := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	active := device.PhysicalDevice{
+		ID: "physical:active-stream", DisplayName: "Active Stream", Type: device.TypeTelevision,
+		Capabilities: []device.EndpointCapability{{
+			Protocol: "cast-v2", Kind: device.CapCastStreaming,
+			Endpoint: device.Endpoint{Host: "192.0.2.90", Port: 8009}, Verified: true,
+			ObservedAt: base.Add(-time.Hour),
+		}},
+	}
+	if _, err := svc.Register(active); err != nil {
+		t.Fatal(err)
+	}
+	cutoff := base.Add(-30 * time.Minute)
+	if dropped := svc.ExpireEndpointsOlderThan(cutoff, active); dropped != 0 {
+		t.Fatalf("active stream capability dropped = %d, want 0", dropped)
+	}
+	got, ok := svc.Device(active.ID)
+	if !ok || len(got.Capabilities) != 1 {
+		t.Fatalf("active streaming capability disappeared: %+v, found=%v", got, ok)
+	}
+	if dropped := svc.ExpireEndpointsOlderThan(cutoff); dropped != 1 {
+		t.Fatalf("inactive stale capability dropped = %d, want 1", dropped)
 	}
 }
 

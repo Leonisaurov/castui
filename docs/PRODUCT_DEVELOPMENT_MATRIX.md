@@ -193,7 +193,7 @@ resume/restart. It is not part of this stabilization change.
 | Immediate interactive picker | Implemented, not qualified | Interactive startup skips synchronous discovery and schedules a bounded scan from TUI initialization; the timing regression is source-only evidence until its post-fix test runs. No measured first-frame or input-ready latency exists. |
 | Progressive six-source discovery | Implemented, not qualified | Concurrent workers publish per-source batches; shutdown/superseding scans cancel the shared context and stale generations are ignored. Two post-fix targeted TCR attempts ended with exit 137 below the fixed reserve. |
 | One entry where identity is strong | Partially implemented | Equal physical IDs or exact shared advertised hardware IDs merge while name/IP-only peers remain separate. ADB mDNS has no stable cross-protocol identity; Remote v2 `bt`, DLNA UDN and LG SSAP UUID evidence exists only when protocol values actually match. |
-| User-confirmed association and separation | Implemented; local PASS, hosted pending | Explicitly link/unlink exactly two distinct persistent protocol identities in the device selector. Persist stable IDs plus endpoint fingerprints, expose active/pending status, and reject provisional, unverified, duplicate, same-protocol same-endpoint, or shared-hardware-conflict candidates. No identity merge, credential migration, or session routing change. |
+| User-confirmed association and separation | Implemented; local PASS, hosted pending | Explicitly link/unlink exactly two distinct persistent identities from different protocols in the device selector. Persist stable IDs plus endpoint fingerprints, expose active/pending status, and reject provisional, unverified, duplicate, same-protocol, shared-hardware-conflict, changed, duplicated, or undiscovered members. No identity merge, credential migration, or session routing change. |
 | LG ordinary discovery cause | Unknown | Normal discovery includes DLNA MediaRenderer and has no LG filter. The service process is active, but current playback state and current discovery availability were not queried. No physical network operation occurred. |
 | Corrected-source qualification | Historical TCR block, superseded by Phase XXIII | Pre-fix `internal/device` tests passed; the first attempt found a TUI translation compile issue fixed by `50f3cd8`. Two later targeted test attempts were killed by TCR after memory fell below the unchanged 1 GiB reserve. No post-fix test/build or startup measurement is claimed. |
 | Global native installation | Blocked | Existing command still launches the older `e09f480+dirty` binary with `commit unknown`; no unqualified replacement was installed. |
@@ -573,11 +573,21 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Stable protocol identities | Implemented | Link members require a persistent protocol-scoped ID and a verified capability whose persistent metadata derives that exact ID. |
 | Explicit user action | Implemented | Device action menu provides link, target selection, confirmation, and confirmed unlink. Existing single-device action list is unchanged. |
 | Persistence and rediscovery | PASS — local | `TestDevicePresentationLinkPersistsAndRevalidatesRediscovery`, config load, and TUI link/unlink reload tests pass. Names and raw addresses are not stored in the link. |
-| Conflict and stale endpoint refusal | PASS — local | Provisional/unverified, duplicate IDs, exact same-protocol endpoint, shared hardware evidence, and changed endpoint cases are covered. |
+| Conflict and stale endpoint refusal | PASS — local | Provisional/unverified, duplicate IDs, same-protocol identities at distinct endpoints, shared hardware evidence, changed anchor/counterpart endpoints, duplicate current observations, and missing current observations are covered. Both link-member summaries fail closed. |
 | Isolation | PASS — local | Active playback/media URL, queue, registered identities and adapter settings remain intact when linking/unlinking. No session or routing code is changed. |
 | Production PTY | PASS — local | 40x18 and 100x40 real controlling PTYs: explicit target selection, confirmation, persisted link, return to picker, clean quit. Raw ANSI evidence in `docs/evidence/device-links/`. |
 | Full Go, vet, build | PASS — local | Go 1.27.5; `go test -p=1 -count=1 -timeout=20m ./...`, `go vet -p=1 ./...`, and `go build -p=1 ./...`. |
 | Hosted exact-SHA workflows | PASS | Code SHA `9539e14cfd110b1f66326a8ec79269140aada3ba`: CI 6/6 ([53078750523](https://github.com/Leonisaurov/castui/actions/runs/53078750523)), Termux Runtime 4/4 ([53078750546](https://github.com/Leonisaurov/castui/actions/runs/53078750546)), and distribution 5/5 ([53078750490](https://github.com/Leonisaurov/castui/actions/runs/53078750490)); all three exact `head_sha`. |
+
+## Phase LVI — link revalidation and endpoint freshness
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Link scope and revalidation | PASS — local | Only different protocols can be linked. Each side is checked against a unique current scan identity and the stored verified endpoint fingerprint; changed, duplicate, or absent members show pending on both sides. Same-protocol persisted links are rejected by create, sanitize, and match paths. |
+| Isolation | PASS — local | Tests retain the stable device record and do not alter playback/session routing, queue, adapter settings, config identities, or credentials. Link writes remain presentation-only. |
+| Endpoint expiry | PASS — local | Clean completed scans expire only stale inactive endpoint capabilities from the service registry and picker snapshots. Failed/partial scans do not expire. Active remote and streaming sessions pin the exact capabilities they use until close; device records are never expired by this path. Tests use fixed timestamps. |
+| Full-record TTL | Deferred decision | `ExpireOlderThan` remains unused. No age-based deletion of identities, config, settings, or credentials is enabled. |
+| Hosted exact-SHA workflows | Pending | This phase is not qualified until CI, Termux Runtime, and distribution complete on the exact pushed code SHA. |
 | Device / LAN behavior | NOT TESTED | Synthetic identities only; no physical receiver or LAN was accessed. |
 
 ## Phase L — canceled seek query ownership

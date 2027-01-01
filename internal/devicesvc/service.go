@@ -1184,44 +1184,55 @@ func (s *Service) evictRemoteIfUnusable(deviceID string) {
 
 // ExpireEndpointsOlderThan drops capabilities (endpoints) not observed
 // since cutoff — per protocol+kind — while keeping the physical device
-// record. An open remote session targeting a dropped endpoint is closed.
-func (s *Service) ExpireEndpointsOlderThan(cutoff time.Time) int {
+// record. Capabilities used by active remote sessions or supplied active
+// streaming snapshots are retained; expiry never interrupts user work.
+func (s *Service) ExpireEndpointsOlderThan(cutoff time.Time, activeStreaming ...device.PhysicalDevice) int {
 	s.mu.Lock()
 	dropped := 0
-	for _, d := range s.devices {
+	pinned := make(map[string]map[string]map[device.Endpoint]bool)
+	pin := func(deviceID, protocol string, endpoint device.Endpoint) {
+		if pinned[deviceID] == nil {
+			pinned[deviceID] = make(map[string]map[device.Endpoint]bool)
+		}
+		if pinned[deviceID][protocol] == nil {
+			pinned[deviceID][protocol] = make(map[device.Endpoint]bool)
+		}
+		pinned[deviceID][protocol][endpoint] = true
+	}
+	for key, sess := range s.remotes {
+		if sess == nil {
+			continue
+		}
+		endpoint, ok := s.remoteEp[key]
+		if ok {
+			pin(key.deviceID, key.protocol, endpoint)
+		} else {
+			// An active session with no endpoint binding is ambiguous. Keep all
+			// capabilities for its protocol rather than risk interrupting it.
+			pin(key.deviceID, key.protocol, device.Endpoint{})
+		}
+	}
+	for _, physical := range activeStreaming {
+		for _, capability := range physical.Capabilities {
+			if capability.Kind == device.CapStreaming || capability.Kind == device.CapCastStreaming || capability.Kind == device.CapMediaPlayback {
+				pin(physical.ID, capability.Protocol, capability.Endpoint)
+			}
+		}
+	}
+	for id, d := range s.devices {
 		kept := make([]device.EndpointCapability, 0, len(d.Capabilities))
 		for _, c := range d.Capabilities {
-			if c.ObservedAt.IsZero() || !c.ObservedAt.Before(cutoff) {
+			byEndpoint := pinned[id][c.Protocol]
+			isPinned := byEndpoint[c.Endpoint] || byEndpoint[device.Endpoint{}]
+			if c.ObservedAt.IsZero() || !c.ObservedAt.Before(cutoff) || isPinned {
 				kept = append(kept, c)
 				continue
 			}
 			dropped++
 		}
-		// Actually drop the expired capabilities (previously kept was
-		// computed but never assigned, leaving stale endpoints — and the
-		// sessions targeting them — alive forever).
 		d.Capabilities = kept
 	}
-	// Close sessions whose endpoint capability disappeared.
-	var sessions []remote.Session
-	for key, sess := range s.remotes {
-		dev, ok := s.devices[key.deviceID]
-		if !ok {
-			continue
-		}
-		if _, has := dev.RemoteEndpointFor(key.protocol); !has {
-			sessions = append(sessions, sess)
-			delete(s.remotes, key)
-			delete(s.remoteEp, key)
-			if s.selected[key.deviceID] == key.protocol {
-				delete(s.selected, key.deviceID)
-			}
-		}
-	}
 	s.mu.Unlock()
-	for _, sess := range sessions {
-		s.closeSession(sess, "endpoint expiry")
-	}
 	return dropped
 }
 
