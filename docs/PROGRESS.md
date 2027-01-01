@@ -2171,3 +2171,29 @@ The next acceptance gate is owner-authorized physical/app validation of the
 DLNA opt-in policy. No further Cloud code slice is identified in the current
 roadmap before that gate. Any same-plugin/same-duration Roku item identity
 claim remains blocked by ECP's missing item token.
+
+## Phase LIV — invalidate pre-seek DLNA completion proof
+
+While reviewing the current coordination board, an independent loopback
+counterexample showed that a PLAYING sample at 1s, explicit `Seek(10s)`, and
+STOPPED at 10s could reuse the pre-seek PLAYING proof and emit FINISHED. The
+new regression failed on the prior code with `IdleReason=FINISHED` and is
+retained in `internal/dlna/independent_seek_finish_evidence_test.go`.
+
+Starting any seek now consumes the prior observed PLAYING proof. A fresh
+owned PLAYING receiver observation after the seek is required before an
+opt-in near-end STOPPED can qualify. The same loopback regression verifies
+that seek-to-end followed directly by STOPPED emits no finish, then explicit
+Play plus a fresh PLAYING observation still permits one natural finish.
+
+The focused DLNA matrix passed three runs; the full Go suite, selected race
+packages and vet passed locally under the bounded single-worker/1 GiB setup.
+Exact code SHA `083af81701ba4a3b48642ef001cfc3ce11f0097f` passed hosted CI 6/6
+([53075079389](https://github.com/Leonisaurov/castui/actions/runs/53075079389)),
+Termux Runtime 4/4
+([53075079536](https://github.com/Leonisaurov/castui/actions/runs/53075079536)),
+and distribution 5/5
+([53075079442](https://github.com/Leonisaurov/castui/actions/runs/53075079442));
+all run head SHAs match. Physical renderer behavior remains NOT TESTED;
+same-URI external STOPPED ambiguity remains when the owner enables the DLNA
+near-end policy.

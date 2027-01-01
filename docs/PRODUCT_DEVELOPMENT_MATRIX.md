@@ -618,6 +618,16 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Hosted exact-SHA workflows | PASS | Code SHA `7442187bd6d50cf211cf22e8f98cd7b22a4d1a6b`: CI 6/6 ([53073679038](https://github.com/Leonisaurov/castui/actions/runs/53073679038)), Termux Runtime 4/4 ([53073679061](https://github.com/Leonisaurov/castui/actions/runs/53073679061)), distribution 5/5 ([53073679086](https://github.com/Leonisaurov/castui/actions/runs/53073679086)); all exact head SHA. |
 | Physical DLNA renderer | NOT TESTED | No physical receiver or LAN. Same-URI external STOPPED remains ambiguous when opt-in is on. |
 
+## Phase LIV — DLNA seek and finish evidence
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Seek to end invalidates earlier playback proof | PASS — loopback | Prior 1s PLAYING + `Seek(10s)` + STOPPED 10s reproduced FINISHED before fix; now no event/confirmation until a fresh owned PLAYING sample. |
+| Explicit post-seek Play can finish naturally | PASS — loopback | Explicit Play and fresh 9s PLAYING then 10s STOPPED emits one confirmed event. |
+| Focused/full Go, race and vet | PASS | DLNA repro matrix repeated 3×; full suite, selected race packages and `go vet -p=1 ./...` pass locally. |
+| Hosted exact-SHA workflows | PASS | Code SHA `083af81701ba4a3b48642ef001cfc3ce11f0097f`: CI 6/6 ([53075079389](https://github.com/Leonisaurov/castui/actions/runs/53075079389)), Termux Runtime 4/4 ([53075079536](https://github.com/Leonisaurov/castui/actions/runs/53075079536)), distribution 5/5 ([53075079442](https://github.com/Leonisaurov/castui/actions/runs/53075079442)); all exact head SHA. |
+| Physical DLNA renderer | NOT TESTED | Synthetic HTTP UPnP only; same-URI external STOPPED ambiguity remains with opt-in enabled. |
+
 ## Phase XLIII — focused F2 remote activation
 
 | Gate | Status | Evidence / limit |

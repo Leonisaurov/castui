@@ -723,3 +723,20 @@ each run's head SHA matches. No physical receiver or LAN was used. The next
 acceptance gate is owner-authorized physical/app validation of DLNA's opt-in
 policy. The transport cannot separate a same-URI external STOPPED from a
 natural finish, so this limitation remains explicit.
+
+## Phase LIV — require fresh playback proof after seek
+
+An independent loopback test reproduced a false natural finish after
+PLAYING at 1s, an explicit seek to 10s, and STOPPED at 10s. The session had
+reused the old PLAYING observation. Starting a seek now invalidates that
+observation; a fresh receiver-confirmed PLAYING sample is required before
+near-end STOPPED can qualify. The test also verifies that a subsequent
+explicit Play and fresh PLAYING sample can still qualify one natural finish.
+Local full suite, selected race packages and vet pass. Exact code SHA
+`083af81701ba4a3b48642ef001cfc3ce11f0097f` passed hosted CI 6/6
+([53075079389](https://github.com/Leonisaurov/castui/actions/runs/53075079389)),
+Termux Runtime 4/4
+([53075079536](https://github.com/Leonisaurov/castui/actions/runs/53075079536)),
+and distribution 5/5
+([53075079442](https://github.com/Leonisaurov/castui/actions/runs/53075079442));
+all run head SHAs match. Physical DLNA validation remains NOT TESTED.
