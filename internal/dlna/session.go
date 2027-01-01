@@ -459,14 +459,17 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 	}
 	transport, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetTransportInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
 	if err != nil {
+		s.invalidateFinishEvidenceAfterQueryFailure()
 		return streaming.State{}, fmt.Errorf("AVTransport GetTransportInfo: %w", err)
 	}
 	position, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetPositionInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
 	if err != nil {
+		s.invalidateFinishEvidenceAfterQueryFailure()
 		return streaming.State{}, fmt.Errorf("AVTransport GetPositionInfo: %w", err)
 	}
 	mediaInfo, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "GetMediaInfo", []soapArgument{{Name: "InstanceID", Value: "0"}})
 	if err != nil {
+		s.invalidateFinishEvidenceAfterQueryFailure()
 		return streaming.State{}, fmt.Errorf("AVTransport GetMediaInfo: %w", err)
 	}
 	positionValue, positionKnown := parseUPnPTimeKnown(position["RelTime"])
@@ -515,6 +518,8 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 			state.LoadGeneration = s.loadGeneration
 			transportStatus := strings.ToUpper(strings.TrimSpace(transport["CurrentTransportStatus"]))
 			transportState := strings.ToUpper(strings.TrimSpace(transport["CurrentTransportState"]))
+			trackURI := strings.TrimSpace(position["TrackURI"])
+			trackURIContradictory := trackURI != "" && trackURI != s.ownedURI
 			if strings.EqualFold(transportStatus, "ERROR_OCCURRED") {
 				s.startPending = false
 				state.PlayerState = "IDLE"
@@ -527,12 +532,31 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 				state.PlayerState = "IDLE"
 				state.IdleReason = "FINISHED"
 				state.LoadGeneration = s.finishedGeneration
+			} else if transportState == "NO_MEDIA_PRESENT" {
+				// A renderer's explicit no-media state ends the owned run even if
+				// stale GetMediaInfo still echoes CurrentURI.
+				s.ownsPlayback = false
+				s.ownedURI = ""
+				s.startPending = false
+				s.observedPlayingGeneration = 0
+				s.finishEligibleGeneration = 0
+				state.LoadGeneration = 0
+				state.PlayerState = "IDLE"
+				state.IdleReason = "CANCELLED"
+			} else if durationContradictory || trackURIContradictory {
+				// Conflicting duration or track identity is insufficient evidence
+				// to infer completion later in the same run.
+				s.observedPlayingGeneration = 0
+				s.finishEligibleGeneration = 0
 			} else if state.PlayerState == "PLAYING" || state.PlayerState == "PAUSED" {
 				s.startPending = false
 				if state.PlayerState == "PLAYING" && transportStatus == "OK" && s.finishEligibleGeneration == s.loadGeneration {
 					s.observedPlayingGeneration = s.loadGeneration
 				} else {
 					s.observedPlayingGeneration = 0
+					if state.PlayerState == "PAUSED" || transportStatus != "OK" {
+						s.finishEligibleGeneration = 0
+					}
 				}
 				state.ErrorMessage = ""
 			} else if s.assumeNearEndStopIsFinish && transportState == "STOPPED" && transportStatus == "OK" &&
@@ -566,6 +590,10 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 				}
 				state.IdleReason = s.state.IdleReason
 				state.ErrorMessage = s.state.ErrorMessage
+			} else if (transportState == "UNKNOWN" || transportState == "RECORDING") && !s.startPending {
+				// Unknown/non-playback states cannot preserve a prior finish proof.
+				s.observedPlayingGeneration = 0
+				s.finishEligibleGeneration = 0
 			}
 		}
 	} else if state.PlayerState == "IDLE" {
@@ -576,6 +604,15 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 	s.lastDisconnected = false
 	s.mu.Unlock()
 	return state, nil
+}
+
+func (s *Session) invalidateFinishEvidenceAfterQueryFailure() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.loadGeneration != 0 && s.observedPlayingGeneration == s.loadGeneration {
+		s.observedPlayingGeneration = 0
+		s.finishEligibleGeneration = 0
+	}
 }
 
 func (s *Session) Snapshot(now time.Time) streaming.State {

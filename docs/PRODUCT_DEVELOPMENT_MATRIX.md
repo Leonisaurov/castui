@@ -602,8 +602,21 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Session → event pump → queue Load | PASS — loopback HTTP | Production DLNA `Session`, `waitCastEvent` and `Model.Update`: exactly one next URI, opt-out, repeat-one and queue-end scenarios covered. |
 | Full Go suite | PASS | Go 1.27.5, single worker, 1 GiB reserve; `go test -p=1 -count=1 -timeout=20m ./...`. |
 | Selected race tests and vet | PASS | DLNA/TUI/device/remote/Cast/Roku race package set; `go vet -p=1 ./...`. |
-| Hosted exact-SHA workflows | PENDING | Current LII code not yet pushed/qualified. |
+| Hosted exact-SHA workflows | PASS | SHA `e8d84f20d28cd35ed5532923fbbaa8d64ce6460e`: CI 6/6 ([53071528549](https://github.com/Leonisaurov/castui/actions/runs/53071528549)), Termux Runtime 4/4 ([53071528659](https://github.com/Leonisaurov/castui/actions/runs/53071528659)), distribution 5/5 ([53071528448](https://github.com/Leonisaurov/castui/actions/runs/53071528448)). |
 | Physical DLNA renderer | NOT TESTED | Synthetic local HTTP UPnP renderer only; same-URI external STOPPED ambiguity remains for opt-in. |
+
+## Phase LIII — DLNA no-media and contradictory-transition invalidation
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| `NO_MEDIA_PRESENT` after owned PLAYING | PASS — loopback | Exact repro failed on `e8d84f20` (`FINISHED`, one event); now reports CANCELLED, emits none, and a fresh generation can qualify after observed PLAYING. |
+| Unknown/error/query failure | PASS — loopback | UNKNOWN, `ERROR_OCCURRED`, and SOAP query failure after a PLAYING sample consume finish proof. |
+| Track URI / duration contradiction | PASS — loopback | Mismatched TrackURI vs CurrentURI and contradictory durations, including while PLAYING, cannot qualify later without a new Play. Conflicting duration is shown unknown. |
+| Startup transition | PASS — loopback | `TRANSITIONING` with `startPending` remains BUFFERING; a subsequent valid PLAYING and near-end STOPPED can finish. |
+| TUI queue integration | PASS — local HTTP | Production session event pump through Model.Update: one next Load, opt-out, repeat-one, queue end and duplicate suppression. |
+| Full Go suite / race / vet | PASS | Go 1.27.5, single worker, 1 GiB reserve; full suite, selected race package set and `go vet -p=1 ./...`. |
+| Hosted exact-SHA workflows | PENDING | Current LIII code not yet pushed/qualified. |
+| Physical DLNA renderer | NOT TESTED | No physical receiver or LAN. Same-URI external STOPPED remains ambiguous when opt-in is on. |
 
 ## Phase XLIII — focused F2 remote activation
 

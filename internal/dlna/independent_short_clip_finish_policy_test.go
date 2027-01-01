@@ -59,6 +59,131 @@ func TestIndependentDLNAEarlyStopCannotLaterQualifyWithoutPlay(t *testing.T) {
 	}
 }
 
+func TestIndependentDLNANoMediaInvalidatesFinishEvidence(t *testing.T) {
+	s, r := newAmbiguousFinishFixture(t, true)
+	r.set("NO_MEDIA_PRESENT", "OK", "00:00:00.000", "00:00:10.000", "")
+	if st, err := s.Status(context.Background()); err != nil || st.PlayerState != "IDLE" || st.IdleReason == "FINISHED" {
+		t.Fatalf("NO_MEDIA_PRESENT observation=%+v err=%v", st, err)
+	}
+	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+	st, err := s.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	if st.IdleReason == "FINISHED" {
+		count = waitForDLNAFinish(t, s, 73)
+	}
+	t.Logf("no_media_then_terminal_position idle_reason=%s finish_events=%d confirms_generation=%t", st.IdleReason, count, s.ConfirmsFinish(73))
+	if st.IdleReason == "FINISHED" || count != 0 || s.ConfirmsFinish(73) {
+		t.Fatal("NO_MEDIA_PRESENT did not invalidate natural-finish evidence")
+	}
+	if err := s.Load(context.Background(), streaming.Media{URL: "http://127.0.0.1/new.mp4", MIME: "video/mp4", Duration: 10 * time.Second, LoadGeneration: 74}); err != nil {
+		t.Fatal(err)
+	}
+	r.set("PLAYING", "OK", "00:00:09.000", "00:00:10.000", "")
+	if st, err = s.Status(context.Background()); err != nil || st.LoadGeneration != 74 || st.PlayerState != "PLAYING" {
+		t.Fatalf("new owned playback did not restore generation evidence: %+v err=%v", st, err)
+	}
+	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+	if st, err = s.Status(context.Background()); err != nil || st.IdleReason != "FINISHED" {
+		t.Fatalf("new generation could not finish after valid playback: %+v err=%v", st, err)
+	}
+	if got := waitForDLNAFinish(t, s, 74); got != 1 || !s.ConfirmsFinish(74) {
+		t.Fatalf("new generation finish confirmation/events=%d confirms=%t", got, s.ConfirmsFinish(74))
+	}
+}
+
+func TestIndependentDLNAQueryFailureConsumesFinishEvidence(t *testing.T) {
+	s, r := newAmbiguousFinishFixture(t, true)
+	r.failNext("GetPositionInfo")
+	if _, err := s.Status(context.Background()); err == nil {
+		t.Fatal("expected synthetic SOAP query failure")
+	}
+	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+	st, err := s.Status(context.Background())
+	if err != nil || st.IdleReason == "FINISHED" || s.ConfirmsFinish(73) {
+		t.Fatalf("query failure preserved natural-finish evidence: %+v err=%v confirms=%t", st, err, s.ConfirmsFinish(73))
+	}
+	assertNoDLNAFinish(t, s)
+}
+
+func TestIndependentDLNAUnknownOrErrorTransitionConsumesFinishEvidence(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		state  string
+		status string
+	}{
+		{name: "unknown transport", state: "UNKNOWN", status: "OK"},
+		{name: "transport error", state: "PLAYING", status: "ERROR_OCCURRED"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, r := newAmbiguousFinishFixture(t, true)
+			r.set(tc.state, tc.status, "00:00:09.000", "00:00:10.000", "")
+			if _, err := s.Status(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+			st, err := s.Status(context.Background())
+			if err != nil || st.IdleReason == "FINISHED" || s.ConfirmsFinish(73) {
+				t.Fatalf("terminal transition preserved finish evidence: %+v err=%v", st, err)
+			}
+			assertNoDLNAFinish(t, s)
+		})
+	}
+}
+
+func TestIndependentDLNAStartupTransitioningPreservesLegitimateBuffering(t *testing.T) {
+	s, r := newAmbiguousFinishFixture(t, true)
+	if err := s.Load(context.Background(), streaming.Media{URL: "http://127.0.0.1/reload.mp4", MIME: "video/mp4", Duration: 10 * time.Second, LoadGeneration: 74}); err != nil {
+		t.Fatal(err)
+	}
+	r.set("TRANSITIONING", "OK", "00:00:00.000", "00:00:10.000", "")
+	if st, err := s.Status(context.Background()); err != nil || st.PlayerState != "BUFFERING" {
+		t.Fatalf("legitimate startup transition was not kept as buffering: %+v err=%v", st, err)
+	}
+	r.set("PLAYING", "OK", "00:00:09.000", "00:00:10.000", "")
+	if st, err := s.Status(context.Background()); err != nil || st.PlayerState != "PLAYING" || st.LoadGeneration != 74 {
+		t.Fatalf("startup did not become observed playback: %+v err=%v", st, err)
+	}
+	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+	if st, err := s.Status(context.Background()); err != nil || st.IdleReason != "FINISHED" {
+		t.Fatalf("startup buffering blocked valid natural-finish evidence: %+v err=%v", st, err)
+	}
+}
+
+func TestIndependentDLNATrackURIContradictionConsumesFinishEvidence(t *testing.T) {
+	s, r := newAmbiguousFinishFixture(t, true)
+	r.setTrackURI("http://127.0.0.1/other.mp4")
+	r.set("PLAYING", "OK", "00:00:09.000", "00:00:10.000", "")
+	if _, err := s.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	r.setTrackURI("") // the next STOPPED no longer carries contradictory TrackURI
+	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+	st, err := s.Status(context.Background())
+	if err != nil || st.IdleReason == "FINISHED" || s.ConfirmsFinish(73) {
+		t.Fatalf("contradictory TrackURI preserved finish evidence: %+v err=%v", st, err)
+	}
+	assertNoDLNAFinish(t, s)
+}
+
+func TestIndependentDLNADurationContradictionWhilePlayingRequiresNewPlay(t *testing.T) {
+	s, r := newAmbiguousFinishFixture(t, true)
+	r.setMediaDuration("00:00:20.000")
+	r.set("PLAYING", "OK", "00:00:09.000", "00:00:10.000", "")
+	if st, err := s.Status(context.Background()); err != nil || st.Duration != 0 || st.PlayerState != "PLAYING" {
+		t.Fatalf("contradictory PLAYING duration was not rendered unknown: %+v err=%v", st, err)
+	}
+	r.setMediaDuration("00:00:10.000")
+	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+	st, err := s.Status(context.Background())
+	if err != nil || st.IdleReason == "FINISHED" {
+		t.Fatalf("later duration agreement retroactively restored evidence: %+v err=%v", st, err)
+	}
+	assertNoDLNAFinish(t, s)
+}
+
 func TestIndependentDLNAContradictoryDurationAndUnknownPositionDoNotFinish(t *testing.T) {
 	for _, tc := range []struct {
 		name     string

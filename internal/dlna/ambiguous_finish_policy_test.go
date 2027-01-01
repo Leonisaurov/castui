@@ -22,6 +22,8 @@ type ambiguousFinishRenderer struct {
 	position        string
 	duration        string
 	mediaDuration   string
+	trackURI        string
+	failNextAction  string
 	stopCount       int
 }
 
@@ -40,11 +42,28 @@ func (r *ambiguousFinishRenderer) setMediaDuration(duration string) {
 	r.mu.Unlock()
 }
 
+func (r *ambiguousFinishRenderer) setTrackURI(uri string) {
+	r.mu.Lock()
+	r.trackURI = uri
+	r.mu.Unlock()
+}
+
+func (r *ambiguousFinishRenderer) failNext(action string) {
+	r.mu.Lock()
+	r.failNextAction = action
+	r.mu.Unlock()
+}
+
 func (r *ambiguousFinishRenderer) handler(w http.ResponseWriter, req *http.Request) {
 	action := strings.Trim(strings.Trim(req.Header.Get("SOAPACTION"), `"`), " ")
 	action = action[strings.LastIndex(action, "#")+1:]
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.failNextAction == action {
+		r.failNextAction = ""
+		http.Error(w, "synthetic SOAP query failure", http.StatusServiceUnavailable)
+		return
+	}
 	switch action {
 	case "GetProtocolInfo":
 		writeSOAPResponse(w, action, `<Sink>http-get:*:video/mp4:*</Sink>`)
@@ -70,7 +89,11 @@ func (r *ambiguousFinishRenderer) handler(w http.ResponseWriter, req *http.Reque
 	case "GetTransportInfo":
 		writeSOAPResponse(w, action, `<CurrentTransportState>`+r.transport+`</CurrentTransportState><CurrentTransportStatus>`+r.transportStatus+`</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>`)
 	case "GetPositionInfo":
-		writeSOAPResponse(w, action, `<TrackDuration>`+r.duration+`</TrackDuration><RelTime>`+r.position+`</RelTime>`)
+		trackURI := ""
+		if r.trackURI != "" {
+			trackURI = `<TrackURI>` + xmlEscape(r.trackURI) + `</TrackURI>`
+		}
+		writeSOAPResponse(w, action, trackURI+`<TrackDuration>`+r.duration+`</TrackDuration><RelTime>`+r.position+`</RelTime>`)
 	case "GetMediaInfo":
 		mediaDuration := r.mediaDuration
 		if mediaDuration == "" {

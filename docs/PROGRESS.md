@@ -2124,3 +2124,38 @@ extra Load. Full suite `go test -p=1 -count=1 -timeout=20m ./...`, selected
 race packages, and `go vet -p=1 ./...` passed locally. DLNA hardware remains
 NOT TESTED, and same-URI external STOPPED near the end remains ambiguous when
 the opt-in is enabled.
+
+Corrected code SHA `e8d84f20d28cd35ed5532923fbbaa8d64ce6460e` also passed
+hosted CI 6/6 ([53071528549](https://github.com/Leonisaurov/castui/actions/runs/53071528549)),
+Termux Runtime 4/4
+([53071528659](https://github.com/Leonisaurov/castui/actions/runs/53071528659)),
+and distribution 5/5
+([53071528448](https://github.com/Leonisaurov/castui/actions/runs/53071528448)).
+
+## Phase LIII — invalidate DLNA finish proof on contradictory transitions
+
+The next independent audit found a third case: after a valid owned PLAYING
+sample, `NO_MEDIA_PRESENT` followed by a terminal-position STOPPED sample was
+reclassified as FINISHED. On `e8d84f20`, the exact loopback test failed with
+`idle_reason=FINISHED finish_events=1 confirms_generation=true` because the
+prior proof survived the renderer's no-media state.
+
+`NO_MEDIA_PRESENT` now clears URI ownership and finish evidence even when
+stale `GetMediaInfo.CurrentURI` echoes the owned URI. Unknown/error transport
+states, a failed SOAP status query after observed playback, contradictory
+`TrackURI`/`CurrentURI`, and duration disagreement during PLAYING also consume
+the proof. Default remains off; a new Load with fresh PLAYING evidence can
+qualify. Startup `TRANSITIONING` while `startPending` remains BUFFERING and
+does not consume valid start evidence.
+
+The retained no-media test now passes with `idle_reason=CANCELLED
+finish_events=0 confirms_generation=false`, then verifies a fresh generation
+can finish. The finite matrix also covers SOAP query failure, TrackURI
+mismatch, duration conflict while playing, UNKNOWN/ERROR, and startup
+buffering. DLNA→TUI integration still verifies one next Load, opt-out,
+repeat-one, queue end and duplicate terminal suppression.
+
+Local `go test -p=1 -count=1 -timeout=20m ./...`, selected race packages, and
+`go vet -p=1 ./...` passed. Hosted exact-SHA qualification is pending for this
+checkpoint. Physical DLNA renderer remains NOT TESTED; the opt-in's same-URI
+external STOPPED ambiguity cannot be resolved by this protocol fixture.

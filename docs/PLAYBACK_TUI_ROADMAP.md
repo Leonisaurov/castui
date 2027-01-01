@@ -696,5 +696,24 @@ unknown position, policy toggle and bounded overshoot also have coverage. A
 real local HTTP DLNA session now emits its terminal event through the TUI's
 production receive command and `Model.Update`; fixtures verify one next Load,
 opt-out, repeat-one, queue end and duplicate old-generation event suppression.
-The remaining gate is hosted exact-SHA qualification. Keep the protocol-level
-same-URI ambiguity and physical renderer NOT TESTED status visible.
+Exact SHA `e8d84f20d28cd35ed5532923fbbaa8d64ce6460e` passed CI 6/6, distribution
+5/5 and Termux Runtime 4/4. Keep same-URI ambiguity and physical renderer
+NOT TESTED status visible.
+
+## Phase LIII — contradictory terminal transition guard
+
+The independent `NO_MEDIA_PRESENT` repro failed on Phase LII by finishing a
+load after the renderer had already said there was no media. It now clears the
+owned URI/generation finish proof even when stale CurrentURI still echoes the
+last Load. Unknown/error state, a failed SOAP observation after PLAYING,
+contradictory TrackURI/CurrentURI and contradictory duration during PLAYING
+also revoke that proof. Startup TRANSITIONING remains BUFFERING while
+`startPending`; a fresh new Load and PLAYING sample still qualify normally.
+
+The production DLNA session → TUI receive pump → next Load, opt-out, repeat-one
+and queue-end fixture remains part of the gate. Local full suite, selected
+race packages and vet passed. Hosted exact-SHA runs are pending; no physical
+receiver or LAN was used. The next documented acceptance gate after these
+synthetic checks is owner-authorized physical/app validation of DLNA's opt-in
+policy. The transport cannot separate a same-URI external STOPPED from a
+natural finish, so this limitation remains explicit.
