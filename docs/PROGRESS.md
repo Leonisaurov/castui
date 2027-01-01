@@ -2351,6 +2351,17 @@ authoritative position increase while PLAYING before allowing a near-end
 STOPPED to qualify. Projection is not used. Explicit Play resets the barrier
 and the positive natural-finish path remains covered. The targeted reproducer
 passed ten runs under `-race`; the complete DLNA package passed three runs
-under `-race`. A new hosted checkpoint is required before calling
-this correction qualified; prior run 53081360085 contains the reproduced
-failure and must not be reported as green.
+under `-race`. The full local Go suite, build and vet also passed on Go 1.27.5.
+
+The correction is qualified at exact code SHA
+`74aa9c810d593c0d4bd45aa8d0861511a16620d6`: CI 6/6
+([53082861189](https://github.com/Leonisaurov/castui/actions/runs/53082861189)),
+Termux Runtime 4/4
+([53082861199](https://github.com/Leonisaurov/castui/actions/runs/53082861199)),
+and distribution 5/5
+([53082861180](https://github.com/Leonisaurov/castui/actions/runs/53082861180));
+all three run lookups were requested for that exact SHA. The earlier run
+53081360085 on SHA `58f5430ac4e69ec2250f16a15bf4cbc0cc110333` remains a recorded
+failure and is not counted as a pass. No physical DLNA renderer or network was
+used; same-URI external STOPPED remains ambiguous when the opt-in finish policy
+is enabled.

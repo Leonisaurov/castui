@@ -652,6 +652,16 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Hosted exact-SHA workflows | PASS | Code SHA `083af81701ba4a3b48642ef001cfc3ce11f0097f`: CI 6/6 ([53075079389](https://github.com/Leonisaurov/castui/actions/runs/53075079389)), Termux Runtime 4/4 ([53075079536](https://github.com/Leonisaurov/castui/actions/runs/53075079536)), distribution 5/5 ([53075079442](https://github.com/Leonisaurov/castui/actions/runs/53075079442)); all exact head SHA. |
 | Physical DLNA renderer | NOT TESTED | Synthetic HTTP UPnP only; same-URI external STOPPED ambiguity remains with opt-in enabled. |
 
+## Phase LVII — DLNA seek-to-end poll race
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Post-seek completion evidence | PASS — loopback | After Seek, require a target-near raw sample (±1s) and later observed forward position progress while PLAYING. A racing pre-application poll cannot restore finish eligibility. Projection is excluded. |
+| Targeted race regression | PASS | `go test -race -p=1 -count=10 -timeout=180s ./internal/dlna -run '^TestIndependentDLNASeekToEndRequiresFreshPlaybackEvidence$'`; `go test -race -p=1 -count=3 -timeout=180s ./internal/dlna`. |
+| Local full suite/build/vet | PASS | Go 1.27.5 bounded environment; `go test -p=1 -count=1 -timeout=20m ./...`, `go build -p=1 ./...`, and `go vet -p=1 ./...`. |
+| Hosted exact-SHA workflows | PASS | Code SHA `74aa9c810d593c0d4bd45aa8d0861511a16620d6`: CI 6/6 ([53082861189](https://github.com/Leonisaurov/castui/actions/runs/53082861189)), Termux Runtime 4/4 ([53082861199](https://github.com/Leonisaurov/castui/actions/runs/53082861199)), distribution 5/5 ([53082861180](https://github.com/Leonisaurov/castui/actions/runs/53082861180)); all run lookups used this SHA. |
+| Physical DLNA renderer | NOT TESTED | Synthetic loopback UPnP only; ambiguous same-URI external STOPPED still requires opt-in policy. |
+
 ## Phase XLIII — focused F2 remote activation
 
 | Gate | Status | Evidence / limit |
