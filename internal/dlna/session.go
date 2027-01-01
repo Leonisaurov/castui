@@ -436,6 +436,13 @@ func (s *Session) seekLocked(ctx context.Context, position time.Duration) error 
 	if position < 0 {
 		position = 0
 	}
+	// A terminal STOPPED sample immediately after a user seek can describe a
+	// seek-to-end or receiver-side completion from the new position. Do not let
+	// PLAYING evidence from before the seek authorize natural-finish inference;
+	// a fresh owned PLAYING observation after the seek is required.
+	s.mu.Lock()
+	s.observedPlayingGeneration = 0
+	s.mu.Unlock()
 	target := formatUPnPTime(position)
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Seek", []soapArgument{
 		{Name: "InstanceID", Value: "0"},
