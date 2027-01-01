@@ -8,9 +8,13 @@ stable records. An adversarial audit found that a partial discovery fan-in
 could be mistaken for a complete scan; this follow-up separates scan
 completeness from compatibility errors and gates endpoint expiry on an
 explicit all-source-complete result. The current follow-up is locally
-qualified; exact hosted runs are pending until the new checkpoint is pushed.
-Physical device and LAN behavior remain NOT TESTED. See the latest Phase LVI
-record in `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
+qualified. Exact code SHA `0fb5317b6731d27f058f40f99e21214eaf5816df` passed
+CI 6/6 (`53084949257`), Termux Runtime 4/4 (`53084949296`), and distribution
+5/5 (`53084949291`). Physical device and LAN behavior remain NOT TESTED. The
+Cloud-verifiable implementation gates in the current master-plan matrix are
+complete; remaining work is owner-platform validation plus OS-specific secure
+credential providers, which remain fail-closed/unimplemented. See the latest
+Phase LVI record in `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
 
 ## Phase XXIII — stabilization results (2026-12-30)
 

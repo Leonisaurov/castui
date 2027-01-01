@@ -12,9 +12,9 @@
 | Exact-SHA hosted qualification | PASS | Code SHA `bb7f6f82bf1133331051ef730bc27c6acb58d632`: [CI 6/6, including Go 1.26.0](https://github.com/Leonisaurov/castui/actions/runs/52948213435), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52948213461), and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52948213506). |
 | Roku item identity | LIMITED / NOT TESTED | Official ECP `query/media-player` has no stable current-item identifier; same-plugin/same-duration replacement remains ambiguous. No physical Roku or LAN tested. |
 
-Next: continue Roku long-distance seek batches with bounded Fwd/Rev commands,
-receiver re-observation, deadline/no-progress cancellation and explicit
-approximate 10-second granularity. Keep ambiguous Roku identity fail-closed.
+Historical next step completed in Phases XXXIII and XLI: bounded Roku F1
+seek batches with fresh re-observation and cancel limits. Physical Roku/app
+behavior and same-plugin/same-duration item identity remain NOT TESTED.
 
 ## Phase XXXVII — responsive compact TUI (LOCAL VERIFIED)
 
@@ -26,7 +26,7 @@ approximate 10-second granularity. Keep ambiguous Roku identity fail-closed.
 | Model resize with bottom focus | PASS | `volplus` remains visible and clickable across 100x40 → 40x18 `WindowSizeMsg`. |
 | Real PTY keyboard/mouse flow | PASS at 40x18 | Synthetic 40x18 PTY traversed all 18 enabled controls, reached Settings binding 24/24, selected queue item 2, produced one Pause click, and no command on blank-space click. |
 | Real PTY screenshots | PASS as captures | Live terminal PNGs at 40x18 and 100x40 are in `docs/evidence/castui-pty-*-after.png`; the 40x18 remote PNG predates the last D-pad label-only fix, and 100x40 was captured before a later resize. Final labels are covered by fixtures/live PTY observation. |
-| Interactive terminal resize | NOT TESTED | The Cloud window drifted to 134x51; an exact 100x40 assertion then failed. No clean held-focus physical-window resize is claimed. |
+| Interactive terminal resize | PASS — isolated Linux PTY | `docs/evidence/bubbletea-v2-space-settings-resize-mouse-40x18-to-100x40.ansi` records a real 40x18→100x40 PTY resize, Settings keyboard navigation, and injected SGR mouse input. Physical terminal/window-manager resize remains NOT TESTED. |
 | Full local Go suite, vet and build | PASS | `bash /tmp/check test -p=1 ./... -count=1 -timeout=180s`, `bash /tmp/check vet ./...`, `bash /tmp/check build -p=1 ./...`. |
 | Hosted exact-SHA qualification (`a9ed5ce88a8928c9333b30a8c5e586c46a3ab3ca`) | PASS | [CI](https://github.com/Leonisaurov/castui/actions/runs/52957531229), [distribution](https://github.com/Leonisaurov/castui/actions/runs/52957531155), [Termux Runtime](https://github.com/Leonisaurov/castui/actions/runs/52957531209), all successful; Termux 4/4 architectures. |
 
@@ -90,9 +90,9 @@ or hardware qualification.
 | Go 1.27.5 CI / Termux / distribution | PASS | Exact-SHA results are linked in `docs/PROGRESS.md`; Termux Runtime covers aarch64, ARMv7, i686 and x86_64. |
 | Physical terminal, Kitty/SIXEL and devices | NOT TESTED | No owner machine, LAN, receiver or physical mouse was used. Kitty/SIXEL and hardware terminal behavior remain pending. |
 
-Next: bounded/cancelable Roku long-distance seek with confirmed position
-re-observation, followed by additional responsive TUI visual polish. DLNA
-STOPPED remains ambiguous and does not authorize automatic advance.
+Historical next steps were completed in Phases XXXIII, XXXVII, and XLI–XLIX.
+The DLNA STOPPED policy and seek evidence are covered in Phases LI–LVII.
+Physical device, receiver, and terminal validation remains open.
 
 ## Phase XXVIII — receiver-faithful seek confirmation
 
@@ -102,13 +102,12 @@ STOPPED remains ambiguous and does not authorize automatic advance.
 | Adversarial projected-position confirmation | PASS | `TestAuditSeekCannotBeConfirmedByExtrapolatedPosition`: 24s observed projects to 28s while a 30s target remains pending; projection cannot falsely confirm it. |
 | Reorder, unknown/zero, cancellation | PASS | TUI fixtures reject older samples, distinguish missing position from explicit zero, and hold the seek single-flight slot until a canceled transport request settles. |
 | History and full host checks | PASS | History fixture persists 24s observed rather than 29s projected; full Go suite and vet pass under Go 1.27.5/TCR -j1. |
-| Roku farther seek and device behavior | NOT TESTED | ECP Fwd/Rev remains approximate 10s and single gestures capped at 60s; long-distance batching, real Roku/app, LAN and terminal PTY were not tested. |
+| Roku farther seek and device behavior | PASS — loopback / PTY; physical NOT TESTED | Finite long-distance batches, receiver re-observation, progress/cancel boundaries, and F1 PTY are covered in Phases XXXIII and XLI. ECP Fwd/Rev remains approximate 10s; real Roku/app and LAN are not tested. |
 | Hosted exact-SHA gates | PASS | Code SHA `dc10b54b07c7ef3c709c519b2b43d8400a418a07`: [CI 5/5](https://github.com/Leonisaurov/castui/actions/runs/52924514744), [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/52924514655), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/52924514758). |
 
-Next: configurable default-on queue advance, with an owned FINISHED generation
-captured before Roku/TUI ownership cleanup, duplicate suppression, and stop,
-error, external takeover and ambiguous completion excluded. DLNA may advance
-sender-side only after strong evidence that CastUI's own URI ended naturally.
+Historical next step completed in Phase XXIX and DLNA Phases LI–LVII. Current
+limits: physical Roku and DLNA renderer confirmation remains NOT TESTED; the
+DLNA opt-in cannot distinguish same-URI external STOPPED near the end.
 
 ## Phase XXVII — playback clock and seek
 
@@ -123,9 +122,8 @@ exact-SHA hosted CI, Termux Runtime and distribution results are recorded on
 the [coordination board](https://chatgpt.com/space/page_e8fd1a546150819199f4de5dca96dcfd).
 Physical Roku and real terminal PTY capture NOT TESTED.
 
-Next increment: configurable automatic queue advance ON by default, one time
-per confirmed natural FINISHED for owned media, preserving repeat/end-of-queue
-and excluding stop/error/external/replaced playback.
+Historical next increment completed in Phase XXIX and DLNA Phases LI–LVII;
+physical receiver behavior remains NOT TESTED.
 
 ## Phase XXVI — independent remote lifecycle
 
@@ -148,14 +146,15 @@ restart only. An independent controller can race between network requests,
 especially UPnP URI verification and seek. A failed post-load check issues
 no fallback load. Physical playback and device pairing NOT TESTED.
 
-Next: independent remote connection/pairing and per-device state.
+Historical next step completed by the remote lifecycle, F2, and presentation-
+link phases. Physical pairing and remote behavior remain NOT TESTED.
 
 ## Phase XXIV — optional local playlists
 
 Named local playlists implemented and verified with Cloud TUI fixtures
 and isolated config migration (see PROGRESS). No physical receiver tested.
-Next: per-device history and explicit resume/restart. Earlier qualification
-tables below refer to their original checkpoints.
+Historical next step completed in Phase XXV. Earlier qualification tables
+below refer to their original checkpoints.
 
 ## Qualification categories
 
@@ -190,20 +189,21 @@ resume/restart. It is not part of this stabilization change.
 
 | Objective | Status | Evidence / remaining limit |
 |---|---|---|
-| Immediate interactive picker | Implemented, not qualified | Interactive startup skips synchronous discovery and schedules a bounded scan from TUI initialization; the timing regression is source-only evidence until its post-fix test runs. No measured first-frame or input-ready latency exists. |
-| Progressive six-source discovery | Implemented, not qualified | Concurrent workers publish per-source batches; shutdown/superseding scans cancel the shared context and stale generations are ignored. Two post-fix targeted TCR attempts ended with exit 137 below the fixed reserve. |
+| Immediate interactive picker | Implemented; tests PASS | Interactive startup skips synchronous discovery and schedules a bounded scan from TUI initialization. The later full hosted suite covers startup, cancellation, stale generations, and partial-source expiry. First-frame/input-ready latency has not been benchmarked. |
+| Progressive six-source discovery | PASS — exact hosted SHA | Concurrent workers publish per-source batches; shutdown/superseding scans cancel the shared context and stale generations are ignored. Phase LVI follow-up classifies completeness separately and prevents endpoint expiry after partial failure/deadline. Current exact-SHA CI is linked in Phase LVI below. |
 | One entry where identity is strong | Partially implemented | Equal physical IDs or exact shared advertised hardware IDs merge while name/IP-only peers remain separate. ADB mDNS has no stable cross-protocol identity; Remote v2 `bt`, DLNA UDN and LG SSAP UUID evidence exists only when protocol values actually match. |
-| User-confirmed association and separation | Implemented; local PASS, hosted pending | Explicitly link/unlink exactly two distinct persistent identities from different protocols in the device selector. Persist stable IDs plus endpoint fingerprints, expose active/pending status, and reject provisional, unverified, duplicate, same-protocol, shared-hardware-conflict, changed, duplicated, or undiscovered members. No identity merge, credential migration, or session routing change. |
+| User-confirmed association and separation | Implemented; hosted PASS | Explicitly link/unlink exactly two distinct persistent identities from different protocols in the device selector. Persist stable IDs plus endpoint fingerprints, expose active/pending status, and reject provisional, unverified, duplicate, same-protocol, shared-hardware-conflict, changed, duplicated, or undiscovered members. No identity merge, credential migration, or session routing change. Phase LV exact-SHA evidence: CI 6/6 (`53078750523`), Termux 4/4 (`53078750546`), distribution 5/5 (`53078750490`). |
 | LG ordinary discovery cause | Unknown | Normal discovery includes DLNA MediaRenderer and has no LG filter. The service process is active, but current playback state and current discovery availability were not queried. No physical network operation occurred. |
 | Corrected-source qualification | Historical TCR block, superseded by Phase XXIII | Pre-fix `internal/device` tests passed; the first attempt found a TUI translation compile issue fixed by `50f3cd8`. Two later targeted test attempts were killed by TCR after memory fell below the unchanged 1 GiB reserve. No post-fix test/build or startup measurement is claimed. |
-| Global native installation | Blocked | Existing command still launches the older `e09f480+dirty` binary with `commit unknown`; no unqualified replacement was installed. |
-| Publication | Deferred | Three local commits are ahead of the live feature ref. Their metadata needs correction to the repository’s verified `main` no-reply identity before publication; no push or workflow dispatch occurred. |
+| Owner-local installation | NOT TESTED / out of scope | This Cloud work did not inspect or modify an owner machine or installed binary. |
+| Feature-branch publication | PASS — current branch | Authorized checkpoints use the verified noreply identity and normal pushes to `work/product-maturation-distribution`. `main` and release tags remain untouched; no owner-local install was performed. |
 
-At that checkpoint the local source tip was `835baa8fe035cd12cf305e68494183e467902379`; live
-feature ref is `48e1be4d9e8892c2f366b3fd98f1293d473e1616`. `main` and
-`rc/phase-v-8d633663` are unchanged. Current matrix work resumes only after
-this stabilization gate; the existing next queued product items remain
-preview qualification, then optional playlists/history/resume.
+At that historical checkpoint the local source tip was
+`835baa8fe035cd12cf305e68494183e467902379`; live feature ref was
+`48e1be4d9e8892c2f366b3fd98f1293d473e1616`. `main` and
+`rc/phase-v-8d633663` were unchanged. The earlier queued preview, playlists,
+history, and resume work has since been completed or qualified in later
+phases; current status appears in the latest Phase LV–LVII records.
 
 ## Phase XXI — non-blocking device discovery (2026-12-28)
 
@@ -514,8 +514,8 @@ Go tests and vet passed. Exact SHA `35f6ee8ae0b000337b3f6215076e2edfc04b303b` pa
 | Physical Roku | NOT TESTED | No physical receiver, real media or LAN used. |
 | TUI design skill | NOT AVAILABLE | No Bubble Tea/TUI design or mousebot skill appeared in the selected catalog; official Bubble Tea v2 and Roku support references were used. |
 
-Next: F2 remote interaction redesign, capability-gated control groups, configurable
-layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TESTED.
+Historical next step completed in Phase XXXIX and later focused input audits.
+Physical Roku and terminal hardware remain NOT TESTED.
 
 ## Phase XXXIX — F2 remote UX (VERIFIED)
 
@@ -587,7 +587,7 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Isolation | PASS — local | Tests retain the stable device record and do not alter playback/session routing, queue, adapter settings, config identities, or credentials. Link writes remain presentation-only. |
 | Endpoint expiry | PASS — local | Only a scan carrying an explicit all-sources-complete result expires stale inactive endpoint capabilities from registry/picker snapshots. Successful empty sources count as complete; a successful source plus failed/cancelled source, deadline with partial observations, superseded completion, or legacy callback with no completeness signal cannot expire anything. Active remote, streaming, and pairing operations pin relevant capabilities. Device records are never expired by this path. Injected-source tests exercise production fan-in→TUI behavior. |
 | Full-record TTL | Deferred decision | `ExpireOlderThan` remains unused. No age-based deletion of identities, config, settings, or credentials is enabled. |
-| Hosted exact-SHA workflows | Pending | This follow-up is not qualified until CI, Termux Runtime, and distribution complete on the exact pushed code SHA. |
+| Hosted exact-SHA workflows | PASS | Code SHA `0fb5317b6731d27f058f40f99e21214eaf5816df`: CI 6/6 ([53084949257](https://github.com/Leonisaurov/castui/actions/runs/53084949257)), Termux Runtime 4/4 ([53084949296](https://github.com/Leonisaurov/castui/actions/runs/53084949296)), distribution 5/5 ([53084949291](https://github.com/Leonisaurov/castui/actions/runs/53084949291)); all run records were fetched for this commit SHA. |
 | Device / LAN behavior | NOT TESTED | Synthetic identities only; no physical receiver or LAN was accessed. |
 
 ## Phase L — canceled seek query ownership
@@ -685,9 +685,9 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 | Browser preview policy | PASS | Remains global because file previews precede device ownership; F1 playback uses stable-device overrides. No browser behavior changed. |
 | Physical terminal/Roku, Kitty/SIXEL | NOT TESTED | PTYs and generated media are synthetic/local; no physical device, LAN or terminal image protocol was used. PNG export is not claimed. |
 
-Next: fixture-driven improvement of Roku seek uncertainty/recovery messaging;
-same-app/same-duration item replacement remains unidentifiable through ECP,
-and physical Roku behavior remains NOT TESTED.
+Historical next step completed in Phase XLVII and the explicit-refresh follow-
+up. Same-app/same-duration replacement remains unidentifiable through ECP;
+physical Roku behavior remains NOT TESTED.
 
 ## Phase XLVII — safe Roku seek recovery
 

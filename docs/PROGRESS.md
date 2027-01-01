@@ -2343,14 +2343,54 @@ $ go build -p=1 ./...  # exit 0
 $ go vet -p=1 ./...    # exit 0
 ```
 
+Follow-up completeness qualification (Go 1.27.5, Linux amd64, one worker,
+1 GiB memory limit):
+
+```text
+$ go test -race -p=1 -count=3 -timeout=180s ./internal/device ./internal/devicesvc ./internal/tui -run 'TestDiscoverSourcesProgress|TestPartialDiscoveryFanIn|TestCompleteEmptySourceAllowsEndpointExpiry|TestDeadlinePartialFanIn|TestCleanScanExpires|TestFailedScanDoesNotExpire|TestLegacyProgressScanWithoutCompleteness|TestSupersededCompleteScan|TestExpireEndpoints'
+ok   github.com/leonisauro/castui/internal/device 1.151s
+ok   github.com/leonisauro/castui/internal/devicesvc 1.258s
+ok   github.com/leonisauro/castui/internal/tui 1.550s
+$ go test -p=1 -count=1 -timeout=20m ./...
+ok   github.com/leonisauro/castui/internal/tui 60.258s
+$ go build -p=1 ./...
+$ go vet -p=1 ./...
+```
+
+The terminal Go path in this environment is `/tmp/go1275/go/bin/go`; commands
+used `GOCACHE=/tmp/castui-go-build-cache`,
+`GOMODCACHE=/tmp/castui-go-mod-cache`, `GOMAXPROCS=1`, and
+`GOMEMLIMIT=1GiB`. Build and vet exited 0. Exact code SHA
+`0fb5317b6731d27f058f40f99e21214eaf5816df` passed CI 6/6
+([53084949257](https://github.com/Leonisaurov/castui/actions/runs/53084949257)),
+Termux Runtime 4/4
+([53084949296](https://github.com/Leonisaurov/castui/actions/runs/53084949296)),
+and distribution 5/5
+([53084949291](https://github.com/Leonisaurov/castui/actions/runs/53084949291)).
+Each workflow run was fetched by this exact SHA and completed successfully.
+
 Production PTY evidence was rerun at 40x18 (exit 0, 2,546 bytes) and 100x40
 (exit 0, 3,344 bytes), with five real key events and one persisted pair at
 each size. Raw ANSI captures and reproduction notes are in
 [`docs/evidence/device-links/`](evidence/device-links/README.md). The exact
 code SHA and hosted workflow results are recorded in the final checkpoint
-below. Physical devices and LAN behavior remain NOT TESTED. The next product
-step is to audit and implement remaining Cloud-verifiable entries from the
-master plan; stable-record expiry remains a separate owner/product decision.
+below. Physical devices and LAN behavior remain NOT TESTED. This follow-up
+closes the source-completeness Cloud gate; stable-record expiry remains a
+separate owner/product decision.
+
+Current Cloud-gate audit: the master plan's implementation-level Cloud paths
+and deterministic fixture gates are complete for this follow-up. No further
+code-only Cloud change was justified by the current matrix after the source-
+completeness fix. Remaining work requires owner-platform evidence: actual Roku
+F1 seek/progress, F2 controls and owned natural-finish auto-advance; playback
+artwork/terminal image backends; Cast discovery/v2 receiver launch/playback;
+DLNA renderer behavior (including its documented same-URI STOPPED ambiguity);
+and platform credential-store verification. Those exact scenarios are listed
+in `docs/BLOCKERS.md`; physical receiver, LAN, owner terminal, and non-Linux
+credential-store behavior remain NOT TESTED. Android/Termux, macOS, and Windows
+credential backends remain fail-closed/unimplemented until an OS-specific
+secure-provider implementation and its target-platform validation are in
+scope. No AVD or physical receiver was contacted here.
 
 ## Phase LVII — close a seek-to-end race found by hosted race CI
 
