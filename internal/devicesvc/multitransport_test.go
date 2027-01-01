@@ -838,6 +838,39 @@ func TestExpireEndpointsPinsActiveStreamingCapability(t *testing.T) {
 	}
 }
 
+func TestExpireEndpointsPinsPairingProtocolUntilOperationCompletes(t *testing.T) {
+	svc := New(nil)
+	base := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	dev := device.PhysicalDevice{
+		ID: "physical:pairing-expiry", DisplayName: "Pairing TV", Type: device.TypeTelevision,
+		Capabilities: []device.EndpointCapability{{
+			Protocol: "roku-ecp", Kind: device.CapRemoteControl,
+			Endpoint: device.Endpoint{Host: "192.0.2.91", Port: 8060}, Verified: true,
+			ObservedAt: base.Add(-time.Hour),
+		}},
+	}
+	if _, err := svc.Register(dev); err != nil {
+		t.Fatal(err)
+	}
+	op, err := svc.beginPairingOperation(context.Background(), dev.ID, "roku-ecp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		op.cancel()
+		svc.unregisterPairingOperation(op)
+	}()
+	cutoff := base.Add(-30 * time.Minute)
+	if dropped := svc.ExpireEndpointsOlderThan(cutoff); dropped != 0 {
+		t.Fatalf("pairing capability dropped while operation active = %d, want 0", dropped)
+	}
+	op.cancel()
+	svc.unregisterPairingOperation(op)
+	if dropped := svc.ExpireEndpointsOlderThan(cutoff); dropped != 1 {
+		t.Fatalf("pairing capability dropped after operation = %d, want 1", dropped)
+	}
+}
+
 // TestRemoteSessionFallsBackOnlyToUsableSibling pins transport-failure
 // isolation: when the selected transport's session is dead, RemoteSession
 // returns the healthy sibling instead of masking it with the dead one.

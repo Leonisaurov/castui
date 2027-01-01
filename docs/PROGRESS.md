@@ -2271,6 +2271,22 @@ records, configuration, settings, credential identities, and full-record
 expiry remain unchanged. The scan boundary and capability expiry tests use
 fixed timestamps; no network receiver was contacted.
 
+An adversarial fan-in review then found that the compatibility scan API could
+return useful partial observations with a nil error when one discovery source
+failed. The TUI had treated that nil error as a complete scan and could expire
+an endpoint belonging to the failed source. `DiscoverProgressWithCompleteness`
+now returns source completeness separately while preserving the existing
+partial-result/error behavior. The production TUI expires endpoints only when
+all sources report completion, the scan context remains live, and no source
+failed. A successful empty source remains authoritative; partial results,
+deadlines, source errors, superseded scans, and legacy scan callbacks without
+an explicit completeness signal do not expire anything. Active pairing
+operations now pin capabilities for their protocol until completion, alongside
+the existing active remote and streaming pins. Tests drive injected sources
+through fan-in and the production TUI update path, including partial success,
+partial deadline, successful empty-source expiry, rediscovery, and superseded
+completion. No discovery contacted a network.
+
 Focused local qualification (Go 1.27.5, Linux amd64, one worker, 1 GiB limit):
 
 ```text

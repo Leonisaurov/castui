@@ -330,8 +330,8 @@ func run() error {
 		return tui.Target{Session: sess, Media: ms, ServerURL: ms.URL()}, nil
 	}
 	scan := func(ctx context.Context) ([]device.Device, error) { return device.Discover(ctx) }
-	progressScan := func(ctx context.Context, publish func([]device.Device)) error {
-		return device.DiscoverProgress(ctx, publish)
+	progressScanStatus := func(ctx context.Context, publish func([]device.Device)) (bool, error) {
+		return device.DiscoverProgressWithCompleteness(ctx, publish)
 	}
 
 	if !interactive {
@@ -417,7 +417,7 @@ func run() error {
 		StartDir:                   *startDir,
 		Connect:                    connect,
 		Scan:                       scan,
-		ProgressScan:               progressScan,
+		ProgressScanStatus:         progressScanStatus,
 		Debugf:                     debugf,
 		DevicesSvc:                 svc,
 		SetDLNANearEndStopAsFinish: func(enabled bool) { dlnaFinishPolicy.Store(enabled) },

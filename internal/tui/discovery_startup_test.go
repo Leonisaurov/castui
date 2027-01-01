@@ -2,14 +2,32 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/devicesvc"
 	"github.com/leonisauro/castui/internal/dlna"
 )
+
+type completionDiscoverySource struct {
+	name    string
+	devices []device.PhysicalDevice
+	err     error
+	fn      func(context.Context) ([]device.PhysicalDevice, error)
+}
+
+func (s completionDiscoverySource) Name() string { return s.name }
+
+func (s completionDiscoverySource) Discover(ctx context.Context) ([]device.PhysicalDevice, error) {
+	if s.fn != nil {
+		return s.fn(ctx)
+	}
+	return s.devices, s.err
+}
 
 func TestInitialPickerIsReadyBeforeDiscoveryStarts(t *testing.T) {
 	started := false
@@ -108,6 +126,104 @@ func TestProgressScanUpdatesPickerBeforeDiscoveryCompletes(t *testing.T) {
 	m = updated.(*Model)
 	if m.scanning {
 		t.Fatal("picker remained in discovery state after completion")
+	}
+}
+
+func TestPartialDiscoveryFanInDoesNotExpireFailedSourceEndpoint(t *testing.T) {
+	testDiscoveryExpiryCompletion(t, true, false)
+}
+
+func TestCompleteEmptySourceAllowsEndpointExpiry(t *testing.T) {
+	testDiscoveryExpiryCompletion(t, false, false)
+}
+
+func TestDeadlinePartialFanInDoesNotExpireFailedSourceEndpoint(t *testing.T) {
+	testDiscoveryExpiryCompletion(t, true, true)
+}
+
+func testDiscoveryExpiryCompletion(t *testing.T, partial, deadline bool) {
+	t.Helper()
+	base := time.Now().UTC()
+	freshCast := device.FromCastDevice("Fixture TV", "192.0.2.101", "Fixture", "scan-completeness", device.CastPort)
+	id := freshCast.ID
+	staleRoku := device.EndpointCapability{
+		Protocol: "roku-ecp", Kind: device.CapRemoteControl,
+		Endpoint: device.Endpoint{Host: "192.0.2.100", Port: 8060}, Verified: true,
+		ObservedAt: base.Add(-time.Hour), Metadata: map[string]string{"protocol_id": id},
+	}
+	initial := device.PhysicalDevice{ID: id, DisplayName: "Fixture TV", Type: device.TypeTelevision, Capabilities: []device.EndpointCapability{staleRoku}}
+	svc := devicesvc.New(nil)
+	if _, err := svc.Register(initial); err != nil {
+		t.Fatal(err)
+	}
+	sources := []device.DiscoverySource{
+		completionDiscoverySource{name: "cast", devices: []device.PhysicalDevice{freshCast}},
+	}
+	if partial {
+		if deadline {
+			sources = append(sources, completionDiscoverySource{name: "roku", fn: func(ctx context.Context) ([]device.PhysicalDevice, error) {
+				<-ctx.Done()
+				return nil, ctx.Err()
+			}})
+		} else {
+			sources = append(sources, completionDiscoverySource{name: "roku", err: errors.New("synthetic source timeout")})
+		}
+	} else {
+		// A successful empty source is authoritative absence for that source.
+		sources = append(sources, completionDiscoverySource{name: "roku"})
+	}
+	m, _ := newTestModel(t)
+	m.devicesSvc = svc
+	m.now = func() time.Time { return base }
+	m.opts.ProgressScanStatus = func(ctx context.Context, publish func([]device.Device)) (bool, error) {
+		if deadline {
+			child, cancel := context.WithTimeout(ctx, 20*time.Millisecond)
+			defer cancel()
+			return device.DiscoverSourcesProgressWithCompleteness(child, sources, publish)
+		}
+		return device.DiscoverSourcesProgressWithCompleteness(ctx, sources, publish)
+	}
+	drive := func() {
+		t.Helper()
+		for count, cmd := 0, m.scanCmd("picker"); cmd != nil; count++ {
+			if count > 8 {
+				t.Fatal("scan produced too many messages")
+			}
+			msg, ok := cmd().(devicesMsg)
+			if !ok {
+				t.Fatal("fan-in returned a non-device message")
+			}
+			updated, next := m.Update(msg)
+			m = updated.(*Model)
+			cmd = next
+		}
+	}
+	drive()
+	got, ok := svc.Device(id)
+	if !ok {
+		t.Fatal("partial scan removed stable identity")
+	}
+	_, hasRoku := got.RemoteEndpointFor("roku-ecp")
+	_, hasCast := got.StreamingEndpoint()
+	if !hasCast {
+		t.Fatalf("successful source observation was not registered: %+v", got.Capabilities)
+	}
+	if partial && !hasRoku {
+		t.Fatalf("failed source endpoint expired from partial scan: %+v", got.Capabilities)
+	}
+	if !partial && hasRoku {
+		t.Fatalf("stale endpoint from successful empty source did not expire: %+v", got.Capabilities)
+	}
+	if !partial {
+		sources[1] = completionDiscoverySource{name: "roku", devices: []device.PhysicalDevice{initial}}
+		drive()
+		got, ok = svc.Device(id)
+		if !ok {
+			t.Fatal("stable identity disappeared on rediscovery")
+		}
+		if _, has := got.RemoteEndpointFor("roku-ecp"); !has {
+			t.Fatalf("successful rediscovery did not restore endpoint capability: %+v", got.Capabilities)
+		}
 	}
 }
 

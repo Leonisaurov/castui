@@ -1212,6 +1212,15 @@ func (s *Service) ExpireEndpointsOlderThan(cutoff time.Time, activeStreaming ...
 			pin(key.deviceID, key.protocol, device.Endpoint{})
 		}
 	}
+	for _, op := range s.pairingOps {
+		if op == nil {
+			continue
+		}
+		// Pairing operations bind protocol and physical identity before the
+		// adapter call. Preserve that protocol's discovered capabilities until
+		// the operation exits; no credential or routing state is changed here.
+		pin(op.deviceID, op.protocol, device.Endpoint{})
+	}
 	for _, physical := range activeStreaming {
 		for _, capability := range physical.Capabilities {
 			if capability.Kind == device.CapStreaming || capability.Kind == device.CapCastStreaming || capability.Kind == device.CapMediaPlayback {

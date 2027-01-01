@@ -287,9 +287,27 @@ func Discover(ctx context.Context) ([]Device, error) {
 // batches, not cumulative snapshots; callers can update endpoint ownership
 // without refreshing timestamps for sources that have not completed again.
 func DiscoverProgress(ctx context.Context, publish func([]Device)) error {
+	_, err := DiscoverProgressWithCompleteness(ctx, publish)
+	return err
+}
+
+// DiscoverProgressWithCompleteness reports whether every discovery source
+// completed successfully, separately from its compatibility error result.
+// Partial observations remain useful to callers such as the CLI, so a
+// partial scan can return (false, nil) when at least one source found devices.
+func DiscoverProgressWithCompleteness(ctx context.Context, publish func([]Device)) (bool, error) {
+	return DiscoverSourcesProgressWithCompleteness(ctx, discoverySources(), publish)
+}
+
+// DiscoverSourcesProgressWithCompleteness is the injectable-source variant
+// used by deterministic tests and composition roots that need a trustworthy
+// scan-completeness signal for freshness decisions.
+func DiscoverSourcesProgressWithCompleteness(ctx context.Context, sources []DiscoverySource, publish func([]Device)) (bool, error) {
 	var merged []Device
 	var errs []string
-	CollectSourcesProgress(ctx, discoverySources(), func(result SourceResult) {
+	completed := 0
+	CollectSourcesProgress(ctx, sources, func(result SourceResult) {
+		completed++
 		if result.Err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", result.Source, result.Err))
 			return
@@ -306,16 +324,17 @@ func DiscoverProgress(ctx context.Context, publish func([]Device)) error {
 			publish(batch)
 		}
 	})
+	complete := completed == len(sources) && ctx.Err() == nil && len(errs) == 0
 	if ctx.Err() != nil {
 		if len(merged) == 0 {
-			return ctx.Err()
+			return false, ctx.Err()
 		}
-		return nil
+		return false, nil
 	}
 	if len(merged) == 0 && len(errs) > 0 {
-		return fmt.Errorf("descubrir dispositivos: %s", strings.Join(errs, "; "))
+		return complete, fmt.Errorf("descubrir dispositivos: %s", strings.Join(errs, "; "))
 	}
-	return nil
+	return complete, nil
 }
 
 // MergeDiscoveredDevices combines discovery batches only when their physical

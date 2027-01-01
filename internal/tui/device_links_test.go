@@ -248,7 +248,7 @@ func TestCleanScanExpiresOnlyStaleCapabilityAndKeepsStableRecord(t *testing.T) {
 	m.scanStartedAt = base
 	m.scanGen = 1
 	m.scanning = true
-	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true})
+	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true, complete: true})
 	got, ok := svc.Device(physical.ID)
 	if !ok || got.ID != physical.ID {
 		t.Fatal("clean scan expiry removed stable device identity")
@@ -274,10 +274,50 @@ func TestFailedScanDoesNotExpireCapabilities(t *testing.T) {
 	m.scanStartedAt = base
 	m.scanGen = 1
 	m.scanning = true
-	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true, err: context.DeadlineExceeded})
+	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true, err: context.DeadlineExceeded, complete: false})
 	got, ok := svc.Device(physical.ID)
 	if !ok || len(got.Capabilities) == 0 {
 		t.Fatal("partial/failed scan expired an endpoint")
+	}
+}
+
+func TestLegacyProgressScanWithoutCompletenessDoesNotExpireCapabilities(t *testing.T) {
+	m, _ := newTestModel(t)
+	svc := devicesvc.New(nil)
+	m.devicesSvc = svc
+	base := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	physical := device.FromCastDevice("Room", "192.0.2.83", "Fixture", "cast-expiry-legacy", 8009)
+	physical.Capabilities[0].ObservedAt = base.Add(-time.Hour)
+	if _, err := svc.Register(physical); err != nil {
+		t.Fatal(err)
+	}
+	m.scanStartedAt = base
+	m.scanGen = 1
+	m.scanning = true
+	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true})
+	got, ok := svc.Device(physical.ID)
+	if !ok || len(got.Capabilities) == 0 {
+		t.Fatal("legacy scan without a completeness signal expired an endpoint")
+	}
+}
+
+func TestSupersededCompleteScanDoesNotExpireCapabilities(t *testing.T) {
+	m, _ := newTestModel(t)
+	svc := devicesvc.New(nil)
+	m.devicesSvc = svc
+	base := time.Date(2026, 12, 31, 7, 0, 0, 0, time.UTC)
+	physical := device.FromCastDevice("Room", "192.0.2.82", "Fixture", "cast-expiry-stale", 8009)
+	physical.Capabilities[0].ObservedAt = base.Add(-time.Hour)
+	if _, err := svc.Register(physical); err != nil {
+		t.Fatal(err)
+	}
+	m.scanStartedAt = base
+	m.scanGen = 2
+	m.scanning = true
+	_, _ = m.Update(devicesMsg{source: "picker", gen: 1, done: true, complete: true})
+	got, ok := svc.Device(physical.ID)
+	if !ok || len(got.Capabilities) == 0 {
+		t.Fatal("superseded scan expired an endpoint")
 	}
 }
 

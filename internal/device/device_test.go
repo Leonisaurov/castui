@@ -161,6 +161,64 @@ func TestCollectSourcesProgressPublishesFastSourceBeforeSlowSourceFinishes(t *te
 	}
 }
 
+func TestDiscoverSourcesProgressSeparatesPartialFailureFromCompleteness(t *testing.T) {
+	physical := FromCastDevice("Available", "192.0.2.91", "Fixture", "cast-complete-1", CastPort)
+	var published []Device
+	complete, err := DiscoverSourcesProgressWithCompleteness(context.Background(), []DiscoverySource{
+		progressDiscoverySource{name: "cast", fn: func(context.Context) ([]PhysicalDevice, error) {
+			return []PhysicalDevice{physical}, nil
+		}},
+		progressDiscoverySource{name: "roku", fn: func(context.Context) ([]PhysicalDevice, error) {
+			return nil, errors.New("synthetic source failure")
+		}},
+	}, func(batch []Device) { published = append(published, batch...) })
+	if err != nil || complete {
+		t.Fatalf("partial result classification: complete=%t err=%v", complete, err)
+	}
+	if len(published) != 1 || published[0].PhysicalID() != physical.ID {
+		t.Fatalf("successful source observations were not preserved: %+v", published)
+	}
+}
+
+func TestDiscoverSourcesProgressEmptySuccessIsCompleteAndTotalFailureIsNot(t *testing.T) {
+	complete, err := DiscoverSourcesProgressWithCompleteness(context.Background(), []DiscoverySource{
+		progressDiscoverySource{name: "empty-a", fn: func(context.Context) ([]PhysicalDevice, error) { return nil, nil }},
+		progressDiscoverySource{name: "empty-b", fn: func(context.Context) ([]PhysicalDevice, error) { return nil, nil }},
+	}, nil)
+	if err != nil || !complete {
+		t.Fatalf("all-empty successful scan: complete=%t err=%v", complete, err)
+	}
+	complete, err = DiscoverSourcesProgressWithCompleteness(context.Background(), []DiscoverySource{
+		progressDiscoverySource{name: "failed-a", fn: func(context.Context) ([]PhysicalDevice, error) { return nil, errors.New("synthetic a") }},
+		progressDiscoverySource{name: "failed-b", fn: func(context.Context) ([]PhysicalDevice, error) { return nil, errors.New("synthetic b") }},
+	}, nil)
+	if complete || err == nil {
+		t.Fatalf("all-failed scan classification: complete=%t err=%v", complete, err)
+	}
+}
+
+func TestDiscoverSourcesProgressDeadlineAfterPartialObservationIsIncomplete(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	physical := FromCastDevice("Available", "192.0.2.92", "Fixture", "cast-deadline-1", CastPort)
+	var published []Device
+	complete, err := DiscoverSourcesProgressWithCompleteness(ctx, []DiscoverySource{
+		progressDiscoverySource{name: "cast", fn: func(context.Context) ([]PhysicalDevice, error) {
+			return []PhysicalDevice{physical}, nil
+		}},
+		progressDiscoverySource{name: "slow", fn: func(ctx context.Context) ([]PhysicalDevice, error) {
+			<-ctx.Done()
+			return nil, ctx.Err()
+		}},
+	}, func(batch []Device) { published = append(published, batch...) })
+	if err != nil || complete {
+		t.Fatalf("deadline after partial observation: complete=%t err=%v", complete, err)
+	}
+	if len(published) != 1 || published[0].PhysicalID() != physical.ID {
+		t.Fatalf("partial successful observation was lost: %+v", published)
+	}
+}
+
 func TestMergeDiscoveredDevicesRequiresSharedIdentityEvidence(t *testing.T) {
 	makeDevice := func(id, protocol string, kind CapabilityKind, hardwareID string, port int) Device {
 		physical := PhysicalDevice{

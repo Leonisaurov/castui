@@ -585,9 +585,9 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 |---|---|---|
 | Link scope and revalidation | PASS — local | Only different protocols can be linked. Each side is checked against a unique current scan identity and the stored verified endpoint fingerprint; changed, duplicate, or absent members show pending on both sides. Same-protocol persisted links are rejected by create, sanitize, and match paths. |
 | Isolation | PASS — local | Tests retain the stable device record and do not alter playback/session routing, queue, adapter settings, config identities, or credentials. Link writes remain presentation-only. |
-| Endpoint expiry | PASS — local | Clean completed scans expire only stale inactive endpoint capabilities from the service registry and picker snapshots. Failed/partial scans do not expire. Active remote and streaming sessions pin the exact capabilities they use until close; device records are never expired by this path. Tests use fixed timestamps. |
+| Endpoint expiry | PASS — local | Only a scan carrying an explicit all-sources-complete result expires stale inactive endpoint capabilities from registry/picker snapshots. Successful empty sources count as complete; a successful source plus failed/cancelled source, deadline with partial observations, superseded completion, or legacy callback with no completeness signal cannot expire anything. Active remote, streaming, and pairing operations pin relevant capabilities. Device records are never expired by this path. Injected-source tests exercise production fan-in→TUI behavior. |
 | Full-record TTL | Deferred decision | `ExpireOlderThan` remains unused. No age-based deletion of identities, config, settings, or credentials is enabled. |
-| Hosted exact-SHA workflows | Pending | This phase is not qualified until CI, Termux Runtime, and distribution complete on the exact pushed code SHA. |
+| Hosted exact-SHA workflows | Pending | This follow-up is not qualified until CI, Termux Runtime, and distribution complete on the exact pushed code SHA. |
 | Device / LAN behavior | NOT TESTED | Synthetic identities only; no physical receiver or LAN was accessed. |
 
 ## Phase L — canceled seek query ownership

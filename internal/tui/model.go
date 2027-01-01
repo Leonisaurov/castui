@@ -127,6 +127,11 @@ type ScanFunc func(ctx context.Context) ([]device.Device, error)
 // arrives. It must honor ctx and must not open streaming or remote sessions.
 type ProgressScanFunc func(ctx context.Context, publish func([]device.Device)) error
 
+// ProgressScanStatusFunc additionally reports whether every discovery source
+// completed successfully. Partial observations may still be published, but
+// they must not be used as an endpoint-expiry boundary.
+type ProgressScanStatusFunc func(ctx context.Context, publish func([]device.Device)) (complete bool, err error)
+
 // DeviceResolveFunc resolves one explicitly entered device name or address.
 type DeviceResolveFunc func(ctx context.Context, target string) (device.Device, error)
 
@@ -147,13 +152,14 @@ type Options struct {
 	// State overrides the persisted state (tests); nil loads from disk.
 	State *config.State
 
-	Connect       ConnectFunc
-	Scan          ScanFunc
-	ProgressScan  ProgressScanFunc
-	ResolveDevice DeviceResolveFunc
-	Probe         ProbeFunc
-	Resolve       ResolveFunc
-	Debugf        func(format string, args ...any)
+	Connect            ConnectFunc
+	Scan               ScanFunc
+	ProgressScan       ProgressScanFunc
+	ProgressScanStatus ProgressScanStatusFunc
+	ResolveDevice      DeviceResolveFunc
+	Probe              ProbeFunc
+	Resolve            ResolveFunc
+	Debugf             func(format string, args ...any)
 
 	// DevicesSvc is the universal device service (physical devices +
 	// autonomous remote sessions). Nil keeps legacy behaviour.
@@ -252,13 +258,14 @@ type (
 	// reports via remoteResultMsg in remote.go.
 	remoteMsg  = remoteResultMsg
 	devicesMsg struct {
-		source  string // "picker" or "device"
-		gen     int    // scan generation; stale generations are dropped
-		devices []device.Device
-		err     error
-		done    bool
-		ctx     context.Context
-		events  <-chan devicesMsg
+		source   string // "picker" or "device"
+		gen      int    // scan generation; stale generations are dropped
+		devices  []device.Device
+		err      error
+		done     bool
+		complete bool
+		ctx      context.Context
+		events   <-chan devicesMsg
 	}
 	deviceResolvedMsg struct {
 		gen    uint64
@@ -1418,7 +1425,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		// only capabilities not observed since its start; interrupted or
 		// partial scans must not age out endpoints. The service defers expiry
 		// for any capability with an active remote session.
-		if msg.err == nil && m.devicesSvc != nil && !m.scanStartedAt.IsZero() {
+		if msg.done && msg.complete && msg.err == nil && m.devicesSvc != nil && !m.scanStartedAt.IsZero() {
 			var activeStreaming []device.PhysicalDevice
 			for _, tb := range m.tabs {
 				if tb != nil && tb.connected && tb.session != nil {
@@ -2353,7 +2360,7 @@ func (m *Model) connectCmd(tb *tab) tea.Cmd {
 const deviceDiscoveryTimeout = 10 * time.Second
 
 func (m *Model) canScan() bool {
-	return m.opts.ProgressScan != nil || m.opts.Scan != nil
+	return m.opts.ProgressScanStatus != nil || m.opts.ProgressScan != nil || m.opts.Scan != nil
 }
 
 func preserveDeviceIndex(previous []device.Device, previousIndex int, current []device.Device) int {
@@ -2458,7 +2465,10 @@ func (m *Model) scanCmd(source string) tea.Cmd {
 		}
 		go func() {
 			var err error
+			complete := false
 			switch {
+			case m.opts.ProgressScanStatus != nil:
+				complete, err = m.opts.ProgressScanStatus(ctx, publish)
 			case m.opts.ProgressScan != nil:
 				err = m.opts.ProgressScan(ctx, publish)
 			case m.opts.Scan != nil:
@@ -2469,7 +2479,7 @@ func (m *Model) scanCmd(source string) tea.Cmd {
 				err = errors.New("escaneo no disponible")
 			}
 			select {
-			case events <- devicesMsg{source: source, gen: gen, err: err, done: true}:
+			case events <- devicesMsg{source: source, gen: gen, err: err, done: true, complete: complete}:
 			case <-ctx.Done():
 			}
 			close(events)

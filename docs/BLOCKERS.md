@@ -1,18 +1,16 @@
 # CastUI — Remaining blockers reassessed
 
-## Current Phase LV status (2027-01-01)
+## Current Phase LVI status (2027-01-01)
 
-Persistent user-confirmed device association has a local, presentation-only
-implementation on `work/product-maturation-distribution`. Full Go tests, vet,
-build, and production PTYs at 40x18 and 100x40 passed locally. It links two
-explicitly selected persistent protocol identities, pins verified endpoint
-fingerprints, and fails closed on provisional, unverified, duplicate, changed,
-or conflicting identities. It does not merge registry entries or touch
-credentials, sessions, routing, queue, or device settings. Exact code SHA
-`9539e14cfd110b1f66326a8ec79269140aada3ba` passed CI 6/6 (run
-`53078750523`), Termux Runtime 4/4 (`53078750546`), and distribution 5/5
-(`53078750490`). Physical device and LAN behavior remain NOT TESTED.
-See Phase LV in `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
+Persistent user-confirmed device association is hosted-qualified and
+presentation-only. Phase LVI added per-endpoint freshness without deleting
+stable records. An adversarial audit found that a partial discovery fan-in
+could be mistaken for a complete scan; this follow-up separates scan
+completeness from compatibility errors and gates endpoint expiry on an
+explicit all-source-complete result. The current follow-up is locally
+qualified; exact hosted runs are pending until the new checkpoint is pushed.
+Physical device and LAN behavior remain NOT TESTED. See the latest Phase LVI
+record in `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
 
 ## Phase XXIII — stabilization results (2026-12-30)
 
@@ -329,22 +327,26 @@ batch. Each item is one of:
 
 ## 1. Discovery TTL policy — REAL PRODUCT DECISION
 
-`devicesvc.ExpireEndpointsOlderThan(cutoff)` now drops stale per-protocol
-capabilities after a clean, completed TUI scan, using the scan start as the
-cutoff. It preserves stable device records. Capabilities with active remote
-sessions are retained until those sessions close; streaming capabilities in
-active TUI sessions are pinned from their own session snapshot. Expiry never
-closes user-owned sessions. Failed, partial, or superseded scans do not expire
-anything. `ExpireOlderThan(cutoff)` remains unused, so stable records,
+`devicesvc.ExpireEndpointsOlderThan(cutoff)` drops stale per-protocol
+capabilities only after the production TUI receives an explicit all-sources-
+complete scan result, using the scan start as the cutoff. The compatibility
+discovery API still returns useful partial observations as before, so its
+nil-error result alone is not proof of completeness. Failed, partial,
+cancelled/deadline, superseded, and legacy scans without a completeness signal
+do not expire anything. Successful empty sources are authoritative for that
+source. Active remote and streaming sessions pin their exact capabilities;
+in-flight pairing pins the relevant protocol capabilities until completion.
+Expiry never closes user-owned sessions. Stable device records,
 configuration pins, settings, and credential identities are not deleted.
 
 The scan-level endpoint behavior is implemented and locally tested with an
-injected clock. Full-record expiry after 30 days remains a separate product
-decision and is not enabled. A scan that misses a device can withdraw its
-inactive endpoint from current picker capability views; a later clean scan
-can register it again. If an endpoint backs an active session, its capability
-is retained until the session closes, then a later clean scan may expire it.
-No physical-network behavior is claimed by synthetic tests.
+injected clock and discovery sources. Full-record expiry after 30 days remains
+a separate product decision and is not enabled. A complete scan that misses a
+device can withdraw its inactive endpoint from current picker capability
+views; a later clean scan can register it again. If an endpoint backs an
+active operation, its capability is retained until that operation closes,
+then a later complete scan may expire it. No physical-network behavior is
+claimed by synthetic tests.
 
 ## 2. Secure credential store — Linux implemented; other platforms unavailable
 
@@ -628,13 +630,16 @@ Mocks and local fixtures establish only deterministic software behavior.
 
 | Scenario | Reproducible method | Evidence required for PASS |
 | --- | --- | --- |
-| Photo/video preview on a real terminal | Open a local photo and a local video in Files. Repeat at 60, 99 and 120 columns and after terminal resize. With `ffmpeg` absent, select the video; then install/use `ffmpeg` and repeat. Do not press playback controls. Record the media SHA-256 before and after. | Preview/fallback is visible and bounded, resize clears old graphics, playback does not start, and source hashes are unchanged. Test Kitty, SIXEL or Unicode only where the terminal advertises/supports that backend. |
+| Photo/video preview in Files | Open an owner-approved local photo and local video. Repeat at 60, 99 and 120 columns and after terminal resize. With `ffmpeg` absent, select the video; then use the supported optional `ffmpeg` path and repeat. Record media SHA-256 before and after. | Preview/fallback is visible and bounded, resize clears old graphics, playback does not start, and source hashes are unchanged. Test Kitty, SIXEL or Unicode only where the terminal advertises/supports that backend. |
+| Artwork during F1 playback | Load synthetic or owner-approved local video on a real Roku; verify sidecar/embedded precedence, generated-thumbnail fallback, terminal resize, stop/replacement and Auto/off behavior. Test Kitty, SIXEL or Unicode only where advertised. Record source hash before/after. | F1 shows the correct current medium's artwork or honest fallback; late frames do not replace newer media, artwork does not modify source media, and rendering/geometry are legible. |
 | Cast discovery | Put CastUI and a receiver on the same LAN; run the existing device discovery and capture `_googlecast._tcp` PTR/SRV/TXT plus the resolved receiver endpoint. Do not use ADB port forwarding. | An actual Cast service resolves to its receiver endpoint; TV/Google TV features or an open local forwarded port do not count. |
 | Cast v2 receiver session | Against the discovered physical endpoint, run a real Cast v2 TLS connection and `CONNECT`; record receiver status and app session. Then launch Default Media Receiver app ID `CC1AD845`. | TLS/protobuf handshake succeeds, receiver session is reported by the device, and the app launch returns a receiver status. Report each gate separately. |
 | Cast media playback | Serve a small known local MP4 over the LAN, load it into the launched receiver, then query status while checking the TV display. Pause, resume and stop. | The device reports the expected content/state and the display shows the media. An HTTP 200, open port, launch ACK or CastUI mock alone is insufficient. |
 | Android TV Remote v2 | Discover a physical Google/Android TV; verify identity, complete on-screen code pairing, reconnect from a fresh CastUI process, then revoke. Capture visible outcomes for navigation, Back/Home, text, app link and long press where advertised. | Discovery/identity, pairing, persistence, reconnect, revocation and each visible command outcome are independently recorded. Keep Cast streaming separate. |
 | DLNA / UPnP AV | Discover a physical MediaRenderer over IPv4 SSDP, inspect its advertised AVTransport and ConnectionManager URLs, load a known LAN-hosted MP4, then test pause/resume/seek/stop and an external-controller URI change during cleanup. | Renderer advertises compatible sink MIME; playback/status are visible; cleanup does not stop a URI owned by another controller. Record any race limits. |
-| Roku | Discover a physical Roku, verify its ECP identity, run one supported remote command and one supported media path, then stop and check session cleanup. | Device-reported state/display confirms the operations. A mock ECP response remains protocol-fixture evidence only. |
+| Roku F1 seek/progress | With the actual Roku model and Media Assistant/PlayOnRoku version recorded, load a known local video. Test short seek, large drag, repeated/held input, opposite direction, pause/resume, timeout, Stop, replacement and disconnect. Record each visible receiver position/state and command timing. | UI separates target, pending, confirmed and uncertain positions; after release no extra Fwd/Rev continues; progress follows fresh receiver state; no blind Play resumes after Stop/pause/replacement. Record the authentic roughly 10-second ECP granularity and any app-specific limit. |
+| Roku F2 remote | On the same physical model/app, use visible D-pad, Back, Home, Options, Replay, transport and volume/mute controls with keyboard and mouse at compact and wide terminal sizes. Test only controls actually advertised for that model/app. | Each visible enabled control produces the matching single device action; unsupported controls are absent/disabled, focus and clicks match, and no stale action fires after resize or destination change. |
+| Roku queue auto-advance | Run a two-item local queue with default auto-advance, then opt out; separately exercise manual Stop, playback error, external app/content replacement, queue end and repeat mode. | Only a confirmed natural finish of CastUI-owned playback loads exactly one next item; Stop/error/external replacement do not advance. Record app/version and any unobservable finish ambiguity. |
 | Non-Linux credential backend | On each supported target OS, pair once, restart CastUI, verify reconnect, revoke and verify the secret is removed from the OS credential store. | Secret persists only through the OS backend, is not written to config/logs, and removal prevents reconnect. Unsupported platforms must remain fail-closed. |
 
 The Android TV/Google TV API 36 AVD results remain documented on the separate
