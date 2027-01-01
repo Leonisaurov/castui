@@ -2606,10 +2606,11 @@ continue to the separately authorized reusable-core extraction.
 ## Phase LXI — responsive F2 polish and verified Roku app icons (in progress)
 
 This slice starts from code `29deb6ca8807c9074ff970b1aa2efdb30f0ecab4` on
-`work/product-maturation-distribution`. The 40x18 app-picker `View().Content`
-stays within its viewport; the reported extra split row was a trailing empty
-line rather than overflow. A regression checks 40x18, 60x20 and 100x40 and
-keeps the selected app visible. Wide F2 allocates more of the 100-column
+`work/product-maturation-distribution`. The reported 19-row app-picker view
+did not reproduce in the exact candidate: direct `View().Content` splitting
+returned 16 rows at 40x18, and the last row was visible help text, not an empty
+separator. A regression checks 40x18, 60x20 and 100x40 and keeps the selected
+app visible. Wide F2 allocates more of the 100-column
 viewport to the controller and app column, and D-pad slots expand with
 available width while remaining centered. Compact action labels are short
 Spanish text; focus, capability checks and mouse geometry remain based on
@@ -2636,6 +2637,18 @@ corrupt bytes, wrong MIME, oversized body and dimensions. TUI fixtures cover
 visible-row-only work, de-duplication, stale generation/endpoint rejection,
 TTL refresh, text fallback and that icon retrieval does not emit playback or
 remote control commands.
+
+The focused row-count proof was run verbose so the count and final row were
+visible:
+
+```text
+$ env GOCACHE=/tmp/castui-gocache GOMODCACHE=/tmp/castui-gomodcache GOMAXPROCS=1 GOMEMLIMIT=1GiB /tmp/go1275/go/bin/go test -p=1 ./internal/tui -run '^TestRemoteAppsViewFitsActualTerminalRows$' -count=1 -timeout=30s -v
+40x18 View.Content has 16 rows; last="↑/↓ mover · Enter abrir · Esc mando"
+60x20 View.Content has 16 rows; last="↑/↓ mover · Enter abrir · Esc mando"
+100x40 View.Content has 23 rows; last="Tab foco · Enter activar · Flechas navegar · l apps · Esc cerrar"
+--- PASS: TestRemoteAppsViewFitsActualTerminalRows
+PASS
+```
 
 Current-source controlling PTYs were run from the shared Xfce Terminal against
 the locally built test binary. The actual PTY screenshots are attached in the
@@ -2674,8 +2687,8 @@ confined to the fake session. Settings opened with F3 in a separate current
 poster comes from FFmpeg decoding a synthetic MP4 with no cover. No app or
 receiver network beyond loopback was used. These runs validate the app PTY and
 fixture input only; owner terminal, physical Roku/app, real receiver behavior
-and Kitty/SIXEL rendering remain NOT TESTED. Hosted workflows remain pending
-for the new code SHA.
+and Kitty/SIXEL rendering remain NOT TESTED. Hosted workflow links for the
+exact code SHA follow below.
 
 After the short-height correction, local qualification ran on Go 1.27.5,
 Linux amd64, serially with a 1 GiB memory cap:
