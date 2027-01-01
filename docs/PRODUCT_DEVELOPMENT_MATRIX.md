@@ -203,7 +203,7 @@ At that historical checkpoint the local source tip was
 `48e1be4d9e8892c2f366b3fd98f1293d473e1616`. `main` and
 `rc/phase-v-8d633663` were unchanged. The earlier queued preview, playlists,
 history, and resume work has since been completed or qualified in later
-phases; current status appears in the latest Phase LV–LVII records.
+phases; current status appears in the latest Phase LV–LVIII records.
 
 ## Phase XXI — non-blocking device discovery (2026-12-28)
 
@@ -733,3 +733,15 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Local full Go suite | PASS | Go 1.27.5, `GOMAXPROCS=1`, `GOMEMLIMIT=1GiB`, `go test -p=1 -count=1 -timeout=20m ./...`; Roku 10.982s, TUI 59.005s. |
 | Hosted exact-SHA workflows | PASS | Code SHA `acb29be103055a30e91b24ef75991dff6b9cac94`: CI 6/6 ([53064621608](https://github.com/Leonisaurov/castui/actions/runs/53064621608)), distribution 5/5 ([53064621558](https://github.com/Leonisaurov/castui/actions/runs/53064621558)), Termux Runtime 4/4 ([53064621580](https://github.com/Leonisaurov/castui/actions/runs/53064621580)). |
 | Physical Roku / LAN | NOT TESTED | No physical receiver or network used. |
+
+## Phase LVIII — nested discovery coverage and final Cloud matrix
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Roku composed SSDP + bounded ECP sweep | PASS — local fixtures | Partial sweep, announced candidate Identify failure, and incomplete app enumeration all prevent scan completeness; the legacy result shape remains useful. |
+| DLNA advertised renderer descriptions | PASS — loopback HTTP | One delayed/timed-out description plus a valid peer publishes the valid renderer and marks coverage incomplete; response cap and caller deadline are incomplete. |
+| Fan-in and endpoint lifecycle | PASS — local/TUI fixtures | An incomplete source alongside a successful source cannot expire a stale inactive endpoint; a fully completed empty source still can. Stable records/settings/credentials and active pins remain unchanged. |
+| Other source review | PASS — source review | Cast/Android mDNS startup errors remain errors, browse cancellation is incomplete, and successful bounded browse dwell is the completion boundary. LG SSAP now uses classified SSDP response-window results; its best-effort DLNA metadata enrichment does not remove its independently observed remote endpoint. |
+| Physical devices, LAN and terminal backends | NOT TESTED | No receiver, LAN or physical terminal was contacted. See the reproducible owner-platform checklist in `docs/BLOCKERS.md`. |
+| Remaining Cloud-verifiable master-plan work | COMPLETE | No additional independent Cloud gate was found after nested-source coverage; retain physical, app, OS credential-provider and unsupported-terminal validations as explicit open gates. |
+| Hosted exact-SHA workflows | PASS | Final code SHA `5a0f206c98b8d0071589aee39f40b3fc3640c8b0`: CI 6/6 ([53088454557](https://github.com/Leonisaurov/castui/actions/runs/53088454557)), Termux Runtime 4/4 ([53088454545](https://github.com/Leonisaurov/castui/actions/runs/53088454545)), distribution 5/5 ([53088454561](https://github.com/Leonisaurov/castui/actions/runs/53088454561)); each query used the final commit SHA. Main remains `6ca3f74b9a851ec70ed5ebc0144330a1532fbec0`. |

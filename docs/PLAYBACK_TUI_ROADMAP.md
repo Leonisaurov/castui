@@ -740,3 +740,15 @@ Termux Runtime 4/4
 and distribution 5/5
 ([53075079442](https://github.com/Leonisaurov/castui/actions/runs/53075079442));
 all run head SHAs match. Physical DLNA validation remains NOT TESTED.
+
+## Phase LVIII — classify nested discovery coverage before endpoint expiry
+
+Roku ECP sweep timeouts, failed Identify work for announced candidates, and
+partial DLNA description batches now preserve useful listing observations but
+report incomplete coverage to the endpoint lifecycle fan-in. Clean complete
+empty scans remain authoritative; unknown coverage is fail-closed. Exact local
+and hosted qualification is recorded in `docs/PROGRESS.md` and
+`docs/PRODUCT_DEVELOPMENT_MATRIX.md`. This closes the final demonstrated
+Cloud-verifiable master-plan gap. Remaining gates are physical/app/platform
+checks listed in `docs/BLOCKERS.md`; no additional Cloud feature slice is
+scheduled until owner review of that checklist.

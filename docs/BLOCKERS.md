@@ -1,20 +1,21 @@
 # CastUI — Remaining blockers reassessed
 
-## Current Phase LVI status (2027-01-01)
+## Current Phase LVIII status (2027-01-01)
 
-Persistent user-confirmed device association is hosted-qualified and
-presentation-only. Phase LVI added per-endpoint freshness without deleting
-stable records. An adversarial audit found that a partial discovery fan-in
-could be mistaken for a complete scan; this follow-up separates scan
-completeness from compatibility errors and gates endpoint expiry on an
-explicit all-source-complete result. The current follow-up is locally
-qualified. Exact code SHA `0fb5317b6731d27f058f40f99e21214eaf5816df` passed
-CI 6/6 (`53084949257`), Termux Runtime 4/4 (`53084949296`), and distribution
-5/5 (`53084949291`). Physical device and LAN behavior remain NOT TESTED. The
-Cloud-verifiable implementation gates in the current master-plan matrix are
-complete; remaining work is owner-platform validation plus OS-specific secure
-credential providers, which remain fail-closed/unimplemented. See the latest
-Phase LVI record in `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`.
+Persistent user-confirmed device association remains presentation-only.
+Endpoint expiry now requires nested source coverage, not merely a successful
+outer fan-in. Roku bounded-sweep/Identify gaps and DLNA partial description
+failures preserve useful observations while leaving coverage incomplete. A
+fully completed empty source can still expire an inactive endpoint. The
+compatibility discovery APIs, stable records, sessions, settings, credentials
+and routing remain intact. The final Cloud-verifiable master-plan matrix is
+complete after this correction at code SHA
+`5a0f206c98b8d0071589aee39f40b3fc3640c8b0` (CI 6/6, Termux Runtime 4/4,
+distribution 5/5). Physical receiver/app and terminal validation, non-Linux
+secure credential providers and documented unsupported protocol capabilities
+remain NOT TESTED or fail-closed. Exact qualification is in
+Phase LVIII of `docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`;
+the owner-platform checklist remains below.
 
 ## Phase XXIII — stabilization results (2026-12-30)
 
@@ -343,10 +344,12 @@ in-flight pairing pins the relevant protocol capabilities until completion.
 Expiry never closes user-owned sessions. Stable device records,
 configuration pins, settings, and credential identities are not deleted.
 
-The scan-level endpoint behavior is implemented and locally tested with an
-injected clock and discovery sources. Full-record expiry after 30 days remains
-a separate product decision and is not enabled. A complete scan that misses a
-device can withdraw its inactive endpoint from current picker capability
+The scan-level endpoint behavior is locally tested with injected clocks,
+classified sources, nested Roku results, loopback DLNA descriptions and the
+production fan-in/TUI path. Incomplete or unclassified nested coverage never
+expires endpoints; a complete empty scan still can. Full-record expiry after
+30 days remains a separate product decision and is not enabled. A complete
+scan that misses a device can withdraw its inactive endpoint from current picker capability
 views; a later clean scan can register it again. If an endpoint backs an
 active operation, its capability is retained until that operation closes,
 then a later complete scan may expire it. No physical-network behavior is
@@ -629,8 +632,10 @@ with fixture-level changes only — no production behavior changed:
 
 ## 12. Reproducible physical validation checklist — pending
 
-All items below are **NOT TESTED** by the Codex Cloud preview checkpoint.
-Mocks and local fixtures establish only deterministic software behavior.
+The owner-platform items below remain **NOT TESTED** after the Phase LVIII
+Cloud checkpoint. Synthetic and loopback fixtures establish deterministic
+software behavior only; they do not establish receiver, LAN, physical terminal,
+Android secure-store, or other platform behavior.
 
 | Scenario | Reproducible method | Evidence required for PASS |
 | --- | --- | --- |

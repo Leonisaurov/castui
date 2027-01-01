@@ -2421,3 +2421,76 @@ all three run lookups were requested for that exact SHA. The earlier run
 failure and is not counted as a pass. No physical DLNA renderer or network was
 used; same-URI external STOPPED remains ambiguous when the opt-in finish policy
 is enabled.
+
+## Phase LVIII — nested discovery coverage stays conservative
+
+The source-level audit found two coverage gaps beneath the scan fan-in. Roku's
+legacy discovery kept returning useful partial observations with nil error
+when the bounded ECP sweep ended early or an SSDP-announced candidate could
+not be identified. DLNA similarly kept successful descriptions and suppressed
+another advertised description's timeout/error. Both cases could otherwise
+certify a clean scan and expire an endpoint that was never conclusively
+checked.
+
+The compatibility listing APIs still return their useful partial results.
+A separate `DiscoveryCoverageSource` contract now carries an explicit
+complete/partial signal through the fan-in. Unclassified injected sources are
+conservative and cannot authorize expiry. Roku classifies SSDP failure,
+partial local-interface enumeration, the two-second ECP sweep boundary,
+Identify failures, and unknown app enumeration as incomplete. DLNA separates
+its normal full SSDP response window from caller deadlines/response-cap
+truncation and marks any failed/truncated renderer description as incomplete.
+LG SSAP uses the classified SSDP response window as well. Other mDNS sources
+surface browse errors and caller cancellation; their successful full dwell
+remains the coverage boundary. The TUI still expires only on explicit
+all-source completeness. Stable records, sessions, settings, credentials and
+routing are unchanged.
+
+Adversarial tests use injected Roku sources and loopback HTTP DLNA descriptions
+(one delayed/timed-out, one valid), plus fan-in and TUI endpoint-retention
+fixtures. A clean successful empty source still permits inactive endpoint
+expiry. No LAN or physical device was accessed.
+
+Local qualification for Phase LVIII (Go 1.27.5, Linux amd64; `GOMAXPROCS=1`,
+`GOMEMLIMIT=1GiB`, `-p=1`):
+
+```text
+$ /tmp/go1275/go/bin/go test -p=1 -count=1 -timeout=20m ./...
+ok   github.com/leonisauro/castui/internal/device       0.134s
+ok   github.com/leonisauro/castui/internal/dlna         0.928s
+ok   github.com/leonisauro/castui/internal/roku        10.893s
+ok   github.com/leonisauro/castui/internal/tui         60.341s
+$ /tmp/go1275/go/bin/go test -race -p=1 -count=1 -timeout=20m ./internal/roku ./internal/dlna ./internal/device ./internal/tui
+ok   github.com/leonisauro/castui/internal/roku        12.059s
+ok   github.com/leonisauro/castui/internal/dlna         2.199s
+ok   github.com/leonisauro/castui/internal/device       1.190s
+ok   github.com/leonisauro/castui/internal/tui         65.832s
+$ /tmp/go1275/go/bin/go vet ./...     # exit 0, no diagnostics
+$ /tmp/go1275/go/bin/go build -p=1 ./... # exit 0, no diagnostics
+```
+
+The focused regression command passed the Roku source-completeness test, DLNA
+loopback timeout test, actual DLNA parser→source→fan-in test, LG SSAP
+truncation classification, and TUI complete/partial expiry tests. The full suite, race suite and initial implementation were run on code commit
+`acf9ee4f55857a91baaf8784eedce610e0547b69`. A final source review then found
+that Roku SSDP also suppressed unexpected socket-read errors (while preserving
+normal timeout completion); the compatibility path now returns that partial
+result with an error so classified scans cannot certify coverage. The final
+code SHA `5a0f206c98b8d0071589aee39f40b3fc3640c8b0` passed focused Roku/device/TUI
+tests, `go vet ./...`, and `go build -p=1 ./...` locally. Exact-SHA hosted
+qualification: CI 6/6 ([53088454557](https://github.com/Leonisaurov/castui/actions/runs/53088454557)),
+Termux Runtime 4/4 ([53088454545](https://github.com/Leonisaurov/castui/actions/runs/53088454545)),
+and distribution 5/5 ([53088454561](https://github.com/Leonisaurov/castui/actions/runs/53088454561));
+all run lookups were made for the final code SHA. No physical receiver, LAN,
+AVD, owner-local installation, release, or merge was performed.
+
+Focused regression output (same Go/resource settings):
+
+```text
+$ /tmp/go1275/go/bin/go test -p=1 -count=1 ./internal/roku ./internal/dlna ./internal/device -run 'TestDiscoverWithCompleteness|TestDiscoverWithResponsesKeepsUsefulResultButMarksTimedOutDescriptionIncomplete|TestDiscoverSourcesProgressKeepsPartialDLNAObservationButBlocksExpiry|TestLGSSAPDiscoveryCoveragePreservesObservedDeviceButReportsTruncatedSearch'
+ok   github.com/leonisauro/castui/internal/roku    0.018s
+ok   github.com/leonisauro/castui/internal/dlna    0.126s
+ok   github.com/leonisauro/castui/internal/device  0.137s
+$ /tmp/go1275/go/bin/go test -p=1 -count=1 ./internal/tui -run 'TestIncompleteSuccessfulSourceDoesNotExpireEndpoint|TestCompleteEmptySourceAllowsEndpointExpiry|TestPartialDiscoveryFanInDoesNotExpireFailedSourceEndpoint'
+ok   github.com/leonisauro/castui/internal/tui     0.033s
+```
