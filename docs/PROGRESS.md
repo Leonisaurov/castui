@@ -2587,8 +2587,16 @@ All packages passed; the output also listed successful `ok` results for
 `cmd/castui`, adb, cast, config, device, devicesvc, dlna, media, probe, queue,
 remote, the Android TV and LG adapters, resolve, Roku, streaming, and
 termimage. `go vet ./...` and `go build -p=1 ./...` both exited 0 with no
-diagnostics. Hosted CI, Termux Runtime and distribution must be recorded for
-the resulting exact commit before calling this phase qualified.
+diagnostics. Code SHA `29deb6ca8807c9074ff970b1aa2efdb30f0ecab4` passed all
+hosted workflows, each queried by that exact commit: CI 6/6
+([53208454925](https://github.com/Leonisaurov/castui/actions/runs/53208454925)),
+Termux Runtime 4/4
+([53208454944](https://github.com/Leonisaurov/castui/actions/runs/53208454944)),
+and distribution packages 5/5
+([53208454942](https://github.com/Leonisaurov/castui/actions/runs/53208454942)).
+All 15 jobs succeeded, including the declared Go 1.26.0 minimum and all four
+Termux Runtime architectures. Main was not touched; no merge or release was
+made.
 
 Physical Roku, actual receiver apps, physical terminal sizing/mouse behavior,
 and Kitty/SIXEL remain NOT TESTED. This phase changes no transport behavior.

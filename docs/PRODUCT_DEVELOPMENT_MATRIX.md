@@ -758,3 +758,4 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Local Go suite, vet and build | PASS | Full `go test -p=1 ./...`, `go vet ./...`, and `go build -p=1 ./...`; exact command output is in `docs/PROGRESS.md`. |
 | Physical Roku, apps and terminal behavior | NOT TESTED | Synthetic PTY and loopback only; no receiver, LAN or physical terminal used. |
 | Owner visual review | PENDING | Eleanor to review current screenshots before reusable-core extraction. |
+| Hosted exact-SHA workflows | PASS | Code SHA `29deb6ca8807c9074ff970b1aa2efdb30f0ecab4`: CI 6/6 ([53208454925](https://github.com/Leonisaurov/castui/actions/runs/53208454925)), Termux Runtime 4/4 ([53208454944](https://github.com/Leonisaurov/castui/actions/runs/53208454944)), and distribution 5/5 ([53208454942](https://github.com/Leonisaurov/castui/actions/runs/53208454942)); each queried by exact code SHA. |
