@@ -616,6 +616,15 @@ type DiscoverySource interface {
 	Discover(ctx context.Context) ([]PhysicalDevice, error)
 }
 
+// DiscoveryCoverageSource is an optional richer source contract. Discover
+// remains the compatibility API for useful partial results; this method says
+// whether the source actually covered its advertised search scope. Sources
+// that cannot establish coverage must return false even when observations
+// were found.
+type DiscoveryCoverageSource interface {
+	DiscoverWithCoverage(ctx context.Context) ([]PhysicalDevice, bool, error)
+}
+
 // Observation is one source's timestamped view of one physical device:
 // the provenance envelope for fan-in registration. ObservedAt is when
 // the source saw the device (zero = registration time); Source records
@@ -628,12 +637,14 @@ type Observation struct {
 	ObservedAt time.Time
 }
 
-// SourceResult is one source's outcome in a fan-in run: its observations
-// on success, or its error on failure (partial failure is normal).
+// SourceResult is one source's outcome in a fan-in run. Useful partial
+// observations may coexist with Err and Complete=false; the fan-in preserves
+// them for listings while lifecycle code treats coverage conservatively.
 type SourceResult struct {
 	Source       string
 	Observations []Observation
 	Err          error
+	Complete     bool
 }
 
 // CollectSources runs every source concurrently and returns one result
@@ -691,11 +702,17 @@ func discoverSourceResult(ctx context.Context, src DiscoverySource) SourceResult
 		return SourceResult{Err: fmt.Errorf("fuente de descubrimiento nula")}
 	}
 	name := src.Name()
-	devs, err := src.Discover(ctx)
-	res := SourceResult{Source: name, Err: err}
-	if err != nil {
-		return res
+	var devs []PhysicalDevice
+	var complete bool
+	var err error
+	if classified, ok := src.(DiscoveryCoverageSource); ok {
+		devs, complete, err = classified.DiscoverWithCoverage(ctx)
+	} else {
+		devs, err = src.Discover(ctx)
+		// An unclassified source is useful for listings but cannot certify
+		// absence for endpoint lifecycle decisions.
 	}
+	res := SourceResult{Source: name, Err: err, Complete: complete && err == nil && ctx.Err() == nil}
 	now := time.Now()
 	for _, d := range devs {
 		obs := Observation{Source: name, Device: d, ObservedAt: now}

@@ -3,6 +3,8 @@ package device
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -123,6 +125,10 @@ func (s progressDiscoverySource) Name() string { return s.name }
 func (s progressDiscoverySource) Discover(ctx context.Context) ([]PhysicalDevice, error) {
 	return s.fn(ctx)
 }
+func (s progressDiscoverySource) DiscoverWithCoverage(ctx context.Context) ([]PhysicalDevice, bool, error) {
+	devices, err := s.fn(ctx)
+	return devices, err == nil && ctx.Err() == nil, err
+}
 
 func TestCollectSourcesProgressPublishesFastSourceBeforeSlowSourceFinishes(t *testing.T) {
 	releaseSlow := make(chan struct{})
@@ -180,6 +186,40 @@ func TestDiscoverSourcesProgressSeparatesPartialFailureFromCompleteness(t *testi
 	}
 }
 
+func TestDiscoverSourcesProgressKeepsPartialDLNAObservationButBlocksExpiry(t *testing.T) {
+	castDevice := FromCastDevice("Cast fixture", "192.0.2.90", "Fixture", "cast-source-coverage", CastPort)
+	const description = `<root xmlns="urn:schemas-upnp-org:device-1-0"><device><deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType><friendlyName>Partial renderer</friendlyName><UDN>uuid:partial-renderer</UDN><serviceList><service><serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType><controlURL>/avtransport</controlURL></service><service><serviceType>urn:schemas-upnp-org:service:ConnectionManager:1</serviceType><controlURL>/connectionmanager</controlURL></service></serviceList></device></root>`
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
+	defer slow.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(description)) }))
+	defer good.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	partialDLNA := dlnaDiscoverySource{discoverCoverage: func(ctx context.Context) ([]dlna.Device, bool, error) {
+		return dlna.DiscoverWithResponsesCompleteness(ctx, []dlna.SSDPResponse{
+			{Location: slow.URL + "/description.xml", SourceHost: "127.0.0.1"},
+			{Location: good.URL + "/description.xml", SourceHost: "127.0.0.1"},
+		}, &http.Client{Timeout: 100 * time.Millisecond})
+	}}
+	var published []Device
+	complete, err := DiscoverSourcesProgressWithCompleteness(ctx, []DiscoverySource{
+		progressDiscoverySource{name: "cast", fn: func(context.Context) ([]PhysicalDevice, error) { return []PhysicalDevice{castDevice}, nil }},
+		partialDLNA,
+	}, func(batch []Device) { published = append(published, batch...) })
+	if err != nil || complete || len(published) != 2 {
+		t.Fatalf("partial DLNA fan-in: complete=%t err=%v published=%d", complete, err, len(published))
+	}
+	foundDLNA := false
+	for _, got := range published {
+		if got.ProtocolLabel() == dlna.Protocol && got.Physical().ID != "" {
+			foundDLNA = true
+		}
+	}
+	if !foundDLNA {
+		t.Fatalf("useful partial DLNA result was not published: %+v", published)
+	}
+}
+
 func TestDiscoverSourcesProgressEmptySuccessIsCompleteAndTotalFailureIsNot(t *testing.T) {
 	complete, err := DiscoverSourcesProgressWithCompleteness(context.Background(), []DiscoverySource{
 		progressDiscoverySource{name: "empty-a", fn: func(context.Context) ([]PhysicalDevice, error) { return nil, nil }},
@@ -194,6 +234,13 @@ func TestDiscoverSourcesProgressEmptySuccessIsCompleteAndTotalFailureIsNot(t *te
 	}, nil)
 	if complete || err == nil {
 		t.Fatalf("all-failed scan classification: complete=%t err=%v", complete, err)
+	}
+}
+
+func TestDiscoverSourcesProgressWithNoSourcesCannotCertifyAbsence(t *testing.T) {
+	complete, err := DiscoverSourcesProgressWithCompleteness(context.Background(), nil, nil)
+	if err != nil || complete {
+		t.Fatalf("empty source set: complete=%t err=%v", complete, err)
 	}
 }
 

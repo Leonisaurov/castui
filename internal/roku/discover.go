@@ -124,6 +124,61 @@ func Discover(ctx context.Context) ([]Device, error) {
 	return discoverWith(ctx, ssdpSearch, sweepECPDefault, Identify)
 }
 
+// DiscoverWithCompleteness is Discover's lifecycle-safe variant. It preserves
+// partial observations but reports false whenever any discovery mechanism,
+// bounded sweep, or announced candidate could not be fully checked.
+func DiscoverWithCompleteness(ctx context.Context) ([]Device, bool, error) {
+	return discoverWithCompleteness(ctx, ssdpSearch, sweepECPDefaultClassified, Identify)
+}
+
+type sweepResult struct {
+	hosts    []string
+	err      error
+	complete bool
+}
+
+func discoverWithCompleteness(ctx context.Context,
+	ssdpFn func(context.Context, time.Duration) ([]string, error),
+	sweepFn func(context.Context) ([]string, bool, error),
+	identifyFn func(context.Context, string) (Device, error),
+) ([]Device, bool, error) {
+	type ssdpResult struct {
+		hosts []string
+		err   error
+	}
+	ssdpCh := make(chan ssdpResult, 1)
+	sweepCh := make(chan sweepResult, 1)
+	go func() { h, err := ssdpFn(ctx, 3*time.Second); ssdpCh <- ssdpResult{h, err} }()
+	go func() { h, complete, err := sweepFn(ctx); sweepCh <- sweepResult{h, err, complete} }()
+	sd, sw := <-ssdpCh, <-sweepCh
+	hosts := mergeHosts(sd.hosts, sw.hosts)
+	devices := make([]Device, 0, len(hosts))
+	complete := sd.err == nil && sw.err == nil && sw.complete && ctx.Err() == nil
+	for _, host := range hosts {
+		if ctx.Err() != nil {
+			complete = false
+			break
+		}
+		ictx, cancel := context.WithTimeout(ctx, 2*time.Second)
+		d, err := identifyFn(ictx, host)
+		cancel()
+		if err != nil {
+			complete = false
+			logf("discovery host %s: identify failed: %v", host, err)
+			continue
+		}
+		if !d.AppsKnown {
+			complete = false
+		}
+		devices = append(devices, d)
+	}
+	sort.Slice(devices, func(i, j int) bool { return strings.ToLower(devices[i].Name) < strings.ToLower(devices[j].Name) })
+	if len(devices) == 0 && sd.err != nil && sw.err != nil {
+		return nil, false, sd.err
+	}
+	return devices, complete, nil
+}
+
 func discoverWith(ctx context.Context,
 	ssdpFn func(context.Context, time.Duration) ([]string, error),
 	sweepFn func(context.Context) ([]string, error),
@@ -195,18 +250,30 @@ func mergeHosts(ssdp, sweep []string) []string {
 // sweepECPDefault sweeps the local /24s over ECP. Bounded to 2 seconds; hosts
 // that answer HTTP 200 with Roku device-info are returned.
 func sweepECPDefault(ctx context.Context) ([]string, error) {
-	hosts := sweepHosts(localIPv4Ifaces())
+	hosts, _, err := sweepECPDefaultClassified(ctx)
+	return hosts, err
+}
+
+func sweepECPDefaultClassified(ctx context.Context) ([]string, bool, error) {
+	interfaces, interfacesComplete := localIPv4IfacesWithCompleteness()
+	hosts := sweepHosts(interfaces)
 	if len(hosts) == 0 {
-		return nil, errors.New("no IPv4 interfaces to sweep")
+		return nil, false, errors.New("no IPv4 interfaces to sweep")
 	}
 	sctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	return sweepECP(sctx, hosts, probeECP), nil
+	found, complete := sweepECPWithCompleteness(sctx, hosts, probeECP)
+	return found, complete && interfacesComplete && ctx.Err() == nil, nil
 }
 
 // sweepECP queries every candidate host concurrently (bounded worker pool) and
 // returns those whose probe accepted it. It never blocks past ctx.
 func sweepECP(ctx context.Context, hosts []string, probe func(context.Context, string) bool) []string {
+	found, _ := sweepECPWithCompleteness(ctx, hosts, probe)
+	return found
+}
+
+func sweepECPWithCompleteness(ctx context.Context, hosts []string, probe func(context.Context, string) bool) ([]string, bool) {
 	const workers = 64
 	seen := make(map[string]bool, len(hosts))
 	uniq := make([]string, 0, len(hosts))
@@ -236,37 +303,47 @@ func sweepECP(ctx context.Context, hosts []string, probe func(context.Context, s
 			}
 		}()
 	}
-	feedDone := make(chan struct{})
+	feedDone := make(chan bool, 1)
 	go func() {
-		defer close(feedDone)
 		defer close(jobs)
+		allFed := true
 		for _, h := range uniq {
 			select {
 			case jobs <- h:
 			case <-ctx.Done():
+				allFed = false
+				feedDone <- allFed
 				return
 			}
 		}
+		feedDone <- allFed
 	}()
-	<-feedDone
+	allFed := <-feedDone
 	wg.Wait()
 	sort.Strings(found)
-	return found
+	return found, allFed && ctx.Err() == nil
 }
 
 // localIPv4Ifaces returns the IPv4 addresses of up, non-loopback interfaces.
 func localIPv4Ifaces() []net.IP {
+	ips, _ := localIPv4IfacesWithCompleteness()
+	return ips
+}
+
+func localIPv4IfacesWithCompleteness() ([]net.IP, bool) {
 	ifaces, err := net.Interfaces()
 	if err != nil {
-		return nil
+		return nil, false
 	}
 	var ips []net.IP
+	complete := true
 	for _, ifc := range ifaces {
 		if ifc.Flags&net.FlagUp == 0 || ifc.Flags&net.FlagLoopback != 0 {
 			continue
 		}
 		addrs, err := ifc.Addrs()
 		if err != nil {
+			complete = false
 			continue
 		}
 		for _, a := range addrs {
@@ -282,7 +359,7 @@ func localIPv4Ifaces() []net.IP {
 			}
 		}
 	}
-	return ips
+	return ips, complete
 }
 
 // sweepHosts expands the /24 of every local IPv4 into candidate host

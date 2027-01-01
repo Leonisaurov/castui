@@ -45,6 +45,18 @@ func TestLGSSAPDiscoveryAcceptsOnlyTheAdvertisedService(t *testing.T) {
 	}
 }
 
+func TestLGSSAPDiscoveryCoveragePreservesObservedDeviceButReportsTruncatedSearch(t *testing.T) {
+	old := searchLGSSAPSSDPWithCompleteness
+	searchLGSSAPSSDPWithCompleteness = func(context.Context) ([]dlna.SSDPResponse, bool, error) {
+		return []dlna.SSDPResponse{{ServiceType: LGSSAPServiceType, SourceHost: "192.0.2.84", USN: "uuid:lg-coverage"}}, false, nil
+	}
+	defer func() { searchLGSSAPSSDPWithCompleteness = old }()
+	devices, complete, err := (LGSSAPDiscovery{}).DiscoverWithCoverage(context.Background())
+	if err != nil || complete || len(devices) != 1 || devices[0].ID == "" {
+		t.Fatalf("partial LG scan: devices=%+v complete=%t err=%v", devices, complete, err)
+	}
+}
+
 func TestLGSSAPDiscoveryUsesItsOwnDescriptionOnlyWhenUPnPUUIDMatches(t *testing.T) {
 	requests := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

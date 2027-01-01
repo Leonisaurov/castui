@@ -22,6 +22,9 @@ const (
 var searchLGSSAPSSDP = func(ctx context.Context) ([]dlna.SSDPResponse, error) {
 	return dlna.SearchSSDP(ctx, LGSSAPServiceType)
 }
+var searchLGSSAPSSDPWithCompleteness = func(ctx context.Context) ([]dlna.SSDPResponse, bool, error) {
+	return dlna.SearchSSDPWithCompleteness(ctx, LGSSAPServiceType)
+}
 
 // LGSSAPDiscovery locates webOS SSAP endpoints without probing other
 // television protocols. Discovery is not authentication and never marks the
@@ -34,28 +37,61 @@ type LGSSAPDiscovery struct {
 func (LGSSAPDiscovery) Name() string { return LGSSAPDiscoveryName }
 
 func (d LGSSAPDiscovery) Discover(ctx context.Context) ([]PhysicalDevice, error) {
+	responses, targetHost, bctx, cancel, err := d.search(ctx, searchLGSSAPSSDP)
+	if cancel != nil {
+		defer cancel()
+	}
+	if err != nil {
+		return nil, err
+	}
+	return d.devicesFromResponses(bctx, targetHost, responses), nil
+}
+
+func (d LGSSAPDiscovery) DiscoverWithCoverage(ctx context.Context) ([]PhysicalDevice, bool, error) {
 	targetHost := ""
 	if strings.TrimSpace(d.Host) != "" {
 		ip := net.ParseIP(strings.TrimSpace(d.Host))
 		if ip == nil || ip.To4() == nil {
-			return nil, fmt.Errorf("invalid LG SSAP IPv4 target %q", d.Host)
+			return nil, false, fmt.Errorf("invalid LG SSAP IPv4 target %q", d.Host)
+		}
+		targetHost = ip.To4().String()
+	}
+	responses, complete, err := searchLGSSAPSSDPWithCompleteness(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	return d.devicesFromResponses(ctx, targetHost, responses), complete && ctx.Err() == nil, nil
+}
+
+func (d LGSSAPDiscovery) search(ctx context.Context, search func(context.Context) ([]dlna.SSDPResponse, error)) ([]dlna.SSDPResponse, string, context.Context, context.CancelFunc, error) {
+	targetHost := ""
+	if strings.TrimSpace(d.Host) != "" {
+		ip := net.ParseIP(strings.TrimSpace(d.Host))
+		if ip == nil || ip.To4() == nil {
+			return nil, "", ctx, nil, fmt.Errorf("invalid LG SSAP IPv4 target %q", d.Host)
 		}
 		targetHost = ip.To4().String()
 	}
 	bctx := ctx
+	var cancel context.CancelFunc
 	if _, ok := ctx.Deadline(); !ok {
 		timeout := d.Timeout
 		if timeout <= 0 {
 			timeout = lgSSAPDefaultTimeout
 		}
-		var cancel context.CancelFunc
 		bctx, cancel = context.WithTimeout(ctx, timeout)
-		defer cancel()
 	}
-	responses, err := searchLGSSAPSSDP(bctx)
+	responses, err := search(bctx)
 	if err != nil {
-		return nil, err
+		if cancel != nil {
+			cancel()
+		}
+		return nil, "", ctx, nil, err
 	}
+	return responses, targetHost, bctx, cancel, nil
+}
+
+func (d LGSSAPDiscovery) devicesFromResponses(ctx context.Context, targetHost string, responses []dlna.SSDPResponse) []PhysicalDevice {
 	var out []PhysicalDevice
 	seen := make(map[string]bool)
 	responsesByID := make(map[string]dlna.SSDPResponse)
@@ -85,9 +121,9 @@ func (d LGSSAPDiscovery) Discover(ctx context.Context) ([]PhysicalDevice, error)
 		return strings.ToLower(out[i].PreferredName()) < strings.ToLower(out[j].PreferredName())
 	})
 	if len(out) == 1 {
-		out[0] = enrichLGSSAPFromDLNA(bctx, out[0], responsesByID[out[0].ID])
+		out[0] = enrichLGSSAPFromDLNA(ctx, out[0], responsesByID[out[0].ID])
 	}
-	return out, nil
+	return out
 }
 
 func enrichLGSSAPFromDLNA(ctx context.Context, physical PhysicalDevice, response dlna.SSDPResponse) PhysicalDevice {

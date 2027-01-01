@@ -14,10 +14,11 @@ import (
 )
 
 type completionDiscoverySource struct {
-	name    string
-	devices []device.PhysicalDevice
-	err     error
-	fn      func(context.Context) ([]device.PhysicalDevice, error)
+	name             string
+	devices          []device.PhysicalDevice
+	err              error
+	fn               func(context.Context) ([]device.PhysicalDevice, error)
+	coverageComplete *bool
 }
 
 func (s completionDiscoverySource) Name() string { return s.name }
@@ -27,6 +28,15 @@ func (s completionDiscoverySource) Discover(ctx context.Context) ([]device.Physi
 		return s.fn(ctx)
 	}
 	return s.devices, s.err
+}
+
+func (s completionDiscoverySource) DiscoverWithCoverage(ctx context.Context) ([]device.PhysicalDevice, bool, error) {
+	devices, err := s.Discover(ctx)
+	complete := err == nil && ctx.Err() == nil
+	if s.coverageComplete != nil {
+		complete = *s.coverageComplete && complete
+	}
+	return devices, complete, err
 }
 
 func TestInitialPickerIsReadyBeforeDiscoveryStarts(t *testing.T) {
@@ -130,18 +140,22 @@ func TestProgressScanUpdatesPickerBeforeDiscoveryCompletes(t *testing.T) {
 }
 
 func TestPartialDiscoveryFanInDoesNotExpireFailedSourceEndpoint(t *testing.T) {
-	testDiscoveryExpiryCompletion(t, true, false)
+	testDiscoveryExpiryCompletion(t, true, false, false)
 }
 
 func TestCompleteEmptySourceAllowsEndpointExpiry(t *testing.T) {
-	testDiscoveryExpiryCompletion(t, false, false)
+	testDiscoveryExpiryCompletion(t, false, false, false)
 }
 
 func TestDeadlinePartialFanInDoesNotExpireFailedSourceEndpoint(t *testing.T) {
-	testDiscoveryExpiryCompletion(t, true, true)
+	testDiscoveryExpiryCompletion(t, true, true, false)
 }
 
-func testDiscoveryExpiryCompletion(t *testing.T, partial, deadline bool) {
+func TestIncompleteSuccessfulSourceDoesNotExpireEndpoint(t *testing.T) {
+	testDiscoveryExpiryCompletion(t, false, false, true)
+}
+
+func testDiscoveryExpiryCompletion(t *testing.T, partial, deadline, uncertain bool) {
 	t.Helper()
 	base := time.Now().UTC()
 	freshCast := device.FromCastDevice("Fixture TV", "192.0.2.101", "Fixture", "scan-completeness", device.CastPort)
@@ -170,7 +184,8 @@ func testDiscoveryExpiryCompletion(t *testing.T, partial, deadline bool) {
 		}
 	} else {
 		// A successful empty source is authoritative absence for that source.
-		sources = append(sources, completionDiscoverySource{name: "roku"})
+		coverage := !uncertain
+		sources = append(sources, completionDiscoverySource{name: "roku", coverageComplete: &coverage})
 	}
 	m, _ := newTestModel(t)
 	m.devicesSvc = svc
@@ -208,13 +223,13 @@ func testDiscoveryExpiryCompletion(t *testing.T, partial, deadline bool) {
 	if !hasCast {
 		t.Fatalf("successful source observation was not registered: %+v", got.Capabilities)
 	}
-	if partial && !hasRoku {
-		t.Fatalf("failed source endpoint expired from partial scan: %+v", got.Capabilities)
+	if (partial || uncertain) && !hasRoku {
+		t.Fatalf("failed or unclassified source endpoint expired from incomplete scan: %+v", got.Capabilities)
 	}
-	if !partial && hasRoku {
+	if !partial && !uncertain && hasRoku {
 		t.Fatalf("stale endpoint from successful empty source did not expire: %+v", got.Capabilities)
 	}
-	if !partial {
+	if !partial && !uncertain {
 		sources[1] = completionDiscoverySource{name: "roku", devices: []device.PhysicalDevice{initial}}
 		drive()
 		got, ok = svc.Device(id)

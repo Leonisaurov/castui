@@ -145,6 +145,29 @@ func TestDiscoverWithDedupeAndFallback(t *testing.T) {
 	}
 }
 
+func TestDiscoverWithCompletenessRetainsUnverifiedCandidateAndSweepCoverage(t *testing.T) {
+	ctx := context.Background()
+	ssdp := func(context.Context, time.Duration) ([]string, error) { return []string{"192.0.2.83"}, nil }
+	// The legacy contract returns useful partial observations and no fatal
+	// error, but the classified path must not turn this bounded sweep into
+	// evidence that the rest of the network was absent.
+	sweepIncomplete := func(context.Context) ([]string, bool, error) { return nil, false, nil }
+	identifyTimeout := func(context.Context, string) (Device, error) { return Device{}, context.DeadlineExceeded }
+	got, complete, err := discoverWithCompleteness(ctx, ssdp, sweepIncomplete, identifyTimeout)
+	if err != nil || complete || len(got) != 0 {
+		t.Fatalf("incomplete Roku scan: devices=%v complete=%t err=%v", got, complete, err)
+	}
+
+	// A clean, full sweep and successfully identified candidates can certify
+	// absence for the source even when it found no receivers.
+	emptySSDP := func(context.Context, time.Duration) ([]string, error) { return nil, nil }
+	sweepComplete := func(context.Context) ([]string, bool, error) { return nil, true, nil }
+	got, complete, err = discoverWithCompleteness(ctx, emptySSDP, sweepComplete, identifyTimeout)
+	if err != nil || !complete || len(got) != 0 {
+		t.Fatalf("complete empty Roku scan: devices=%v complete=%t err=%v", got, complete, err)
+	}
+}
+
 func TestProbeECPDefaultsHTTP(t *testing.T) {
 	ln, err := net.Listen("tcp", "127.0.0.1:8060")
 	if err != nil {

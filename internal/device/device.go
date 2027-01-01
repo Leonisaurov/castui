@@ -176,14 +176,31 @@ var discoverDLNAAt = func(ctx context.Context, host string) ([]dlna.Device, erro
 // (including protocol-specific display hints, carried in metadata) for
 // the legacy-shaped Discover result. It performs discovery exactly once.
 type legacySource struct {
-	name string
-	fn   func(ctx context.Context) ([]Device, error)
+	name       string
+	fn         func(ctx context.Context) ([]Device, error)
+	coverageFn func(ctx context.Context) ([]Device, bool, error)
+}
+
+// coverageAdapter preserves a legacy source's output while making an
+// unexpired, successful browse explicit to the lifecycle fan-in. Sources with
+// nested mechanisms (Roku and DLNA) provide their own classified method.
+type coverageAdapter struct{ DiscoverySource }
+
+func (s coverageAdapter) DiscoverWithCoverage(ctx context.Context) ([]PhysicalDevice, bool, error) {
+	devices, err := s.DiscoverySource.Discover(ctx)
+	return devices, err == nil && ctx.Err() == nil, err
 }
 
 func (s legacySource) Name() string { return s.name }
 
 func (s legacySource) Discover(ctx context.Context) ([]PhysicalDevice, error) {
-	devs, err := s.fn(ctx)
+	var devs []Device
+	var err error
+	if s.fn != nil {
+		devs, err = s.fn(ctx)
+	} else if s.coverageFn != nil {
+		devs, _, err = s.coverageFn(ctx)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -208,6 +225,23 @@ func (s legacySource) Discover(ctx context.Context) ([]PhysicalDevice, error) {
 	return out, nil
 }
 
+func (s legacySource) DiscoverWithCoverage(ctx context.Context) ([]PhysicalDevice, bool, error) {
+	var devs []Device
+	var complete bool
+	var err error
+	if s.coverageFn != nil {
+		devs, complete, err = s.coverageFn(ctx)
+	} else if s.fn != nil {
+		devs, err = s.fn(ctx)
+		complete = err == nil && ctx.Err() == nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	physical, err := (legacySource{name: s.name, fn: func(context.Context) ([]Device, error) { return devs, nil }}).Discover(ctx)
+	return physical, complete && ctx.Err() == nil, err
+}
+
 // HintMetadataKey carries a legacy protocol display hint (e.g. the Roku
 // "install Media Assistant" instruction) on a PhysicalDevice. Display
 // metadata only: never identity evidence, never routed on.
@@ -229,7 +263,17 @@ func discoverySources() []DiscoverySource {
 			}
 			return out, nil
 		}},
-		legacySource{name: "roku-ssdp+sweep", fn: func(ctx context.Context) ([]Device, error) {
+		legacySource{name: "roku-ssdp+sweep", coverageFn: func(ctx context.Context) ([]Device, bool, error) {
+			raw, complete, err := roku.DiscoverWithCompleteness(ctx)
+			if err != nil {
+				return nil, false, err
+			}
+			out := make([]Device, 0, len(raw))
+			for _, d := range raw {
+				out = append(out, FromRoku(d))
+			}
+			return out, complete, nil
+		}, fn: func(ctx context.Context) ([]Device, error) {
 			raw, err := roku.Discover(ctx)
 			if err != nil {
 				return nil, err
@@ -240,8 +284,8 @@ func discoverySources() []DiscoverySource {
 			}
 			return out, nil
 		}},
-		AndroidTVDiscovery{},
-		AndroidTVRemoteDiscovery{},
+		coverageAdapter{DiscoverySource: AndroidTVDiscovery{}},
+		coverageAdapter{DiscoverySource: AndroidTVRemoteDiscovery{}},
 		dlnaDiscoverySource{},
 		LGSSAPDiscovery{},
 	}
@@ -305,12 +349,16 @@ func DiscoverProgressWithCompleteness(ctx context.Context, publish func([]Device
 func DiscoverSourcesProgressWithCompleteness(ctx context.Context, sources []DiscoverySource, publish func([]Device)) (bool, error) {
 	var merged []Device
 	var errs []string
+	allComplete := true
 	completed := 0
 	CollectSourcesProgress(ctx, sources, func(result SourceResult) {
 		completed++
 		if result.Err != nil {
 			errs = append(errs, fmt.Sprintf("%s: %v", result.Source, result.Err))
-			return
+			allComplete = false
+		}
+		if !result.Complete {
+			allComplete = false
 		}
 		batch := make([]Device, 0, len(result.Observations))
 		for _, obs := range result.Observations {
@@ -324,7 +372,7 @@ func DiscoverSourcesProgressWithCompleteness(ctx context.Context, sources []Disc
 			publish(batch)
 		}
 	})
-	complete := completed == len(sources) && ctx.Err() == nil && len(errs) == 0
+	complete := len(sources) > 0 && completed == len(sources) && ctx.Err() == nil && len(errs) == 0 && allComplete
 	if ctx.Err() != nil {
 		if len(merged) == 0 {
 			return false, ctx.Err()

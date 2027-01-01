@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 const testDescription = `<?xml version="1.0"?>
@@ -65,6 +66,34 @@ func TestDiscoverWithResponsesResolvesRendererServicesAndDeduplicates(t *testing
 	}
 	if d.ConnectionManagerControlURL != "http://127.0.0.1:1400/upnp/control/ConnectionManager" {
 		t.Fatalf("ConnectionManager control URL = %q", d.ConnectionManagerControlURL)
+	}
+}
+
+func TestDiscoverWithResponsesKeepsUsefulResultButMarksTimedOutDescriptionIncomplete(t *testing.T) {
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		<-r.Context().Done()
+	}))
+	defer slow.Close()
+	good := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(testDescription))
+	}))
+	defer good.Close()
+	client := &http.Client{Timeout: 100 * time.Millisecond}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	devices, complete, err := DiscoverWithResponsesCompleteness(ctx, []SSDPResponse{
+		{Location: slow.URL + "/description.xml", SourceHost: "127.0.0.1"},
+		{Location: good.URL + "/description.xml", SourceHost: "127.0.0.1"},
+	}, client)
+	if err != nil || complete || len(devices) != 1 {
+		t.Fatalf("partial DLNA description scan: devices=%d complete=%t err=%v", len(devices), complete, err)
+	}
+	// The legacy API remains useful to list the successfully parsed renderer.
+	legacy, legacyErr := DiscoverWithResponses(ctx, []SSDPResponse{
+		{Location: good.URL + "/description.xml", SourceHost: "127.0.0.1"},
+	}, good.Client())
+	if legacyErr != nil || len(legacy) != 1 {
+		t.Fatalf("legacy DLNA listing changed: devices=%d err=%v", len(legacy), legacyErr)
 	}
 }
 

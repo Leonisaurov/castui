@@ -92,6 +92,18 @@ func Discover(ctx context.Context) ([]Device, error) {
 	return DiscoverWithResponses(ctx, responses, nil)
 }
 
+// DiscoverWithCompleteness retains useful partial results while reporting
+// whether discovery covered the full SSDP window and every advertised
+// description. A partial list is never evidence that omitted devices vanished.
+func DiscoverWithCompleteness(ctx context.Context) ([]Device, bool, error) {
+	responses, searchComplete, err := searchSSDPWithCompleteness(ctx)
+	if err != nil {
+		return nil, false, err
+	}
+	devices, descriptionsComplete, err := DiscoverWithResponsesCompleteness(ctx, responses, nil)
+	return devices, searchComplete && descriptionsComplete, err
+}
+
 // DiscoverAt performs a bounded MediaRenderer search against one explicit
 // IPv4 host, then validates and loads only the descriptions returned by it.
 func DiscoverAt(ctx context.Context, host string) ([]Device, error) {
@@ -108,6 +120,13 @@ func SearchSSDP(ctx context.Context, serviceType string) ([]SSDPResponse, error)
 	return searchSSDPTo(ctx, serviceType, ssdpAddress)
 }
 
+// SearchSSDPWithCompleteness reports whether the entire response window was
+// observed. Reaching the response cap or a caller deadline leaves scope
+// incomplete, even though useful responses remain available.
+func SearchSSDPWithCompleteness(ctx context.Context, serviceType string) ([]SSDPResponse, bool, error) {
+	return searchSSDPToCompleteness(ctx, serviceType, ssdpAddress)
+}
+
 // SearchSSDPAt performs one bounded unicast IPv4 SSDP search against a single
 // explicitly selected target. It never searches an address range or multicast
 // group, and callers must still validate each response before fetching it.
@@ -120,43 +139,50 @@ func SearchSSDPAt(ctx context.Context, host, serviceType string) ([]SSDPResponse
 }
 
 func searchSSDPTo(ctx context.Context, serviceType, destinationHost string) ([]SSDPResponse, error) {
+	responses, _, err := searchSSDPToCompleteness(ctx, serviceType, destinationHost)
+	return responses, err
+}
+
+func searchSSDPToCompleteness(ctx context.Context, serviceType, destinationHost string) ([]SSDPResponse, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	serviceType = strings.TrimSpace(serviceType)
 	message, err := ssdpSearchMessageTo(serviceType, destinationHost)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	conn, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.IPv4zero})
 	if err != nil {
-		return nil, fmt.Errorf("listen for SSDP: %w", err)
+		return nil, false, fmt.Errorf("listen for SSDP: %w", err)
 	}
 	defer conn.Close()
 	deadline := time.Now().Add(ssdpSearchTimeout)
+	fullWindow := true
 	if ctxDeadline, ok := ctx.Deadline(); ok && ctxDeadline.Before(deadline) {
 		deadline = ctxDeadline
+		fullWindow = false
 	}
 	_ = conn.SetDeadline(deadline)
 	destination, err := net.ResolveUDPAddr("udp4", destinationHost)
 	if err != nil {
-		return nil, fmt.Errorf("resolve SSDP destination: %w", err)
+		return nil, false, fmt.Errorf("resolve SSDP destination: %w", err)
 	}
 	if _, err := conn.WriteToUDP([]byte(message), destination); err != nil {
-		return nil, fmt.Errorf("send SSDP M-SEARCH: %w", err)
+		return nil, false, fmt.Errorf("send SSDP M-SEARCH: %w", err)
 	}
 	var responses []SSDPResponse
 	buffer := make([]byte, 8192)
 	for {
 		if err := ctx.Err(); err != nil {
-			return responses, err
+			return responses, false, err
 		}
 		n, source, err := conn.ReadFromUDP(buffer)
 		if err != nil {
 			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
-				return responses, nil
+				return responses, fullWindow && ctx.Err() == nil, nil
 			}
-			return responses, fmt.Errorf("read SSDP response: %w", err)
+			return responses, false, fmt.Errorf("read SSDP response: %w", err)
 		}
 		response, ok := parseSSDPResponse(buffer[:n], source.IP.String())
 		if !ok || (response.ServiceType != "" && !strings.EqualFold(response.ServiceType, serviceType)) {
@@ -164,7 +190,7 @@ func searchSSDPTo(ctx context.Context, serviceType, destinationHost string) ([]S
 		}
 		responses = append(responses, response)
 		if len(responses) >= maxSSDPResponses {
-			return responses, nil
+			return responses, false, nil
 		}
 	}
 }
@@ -172,8 +198,16 @@ func searchSSDPTo(ctx context.Context, serviceType, destinationHost string) ([]S
 // DiscoverWithResponses resolves descriptions from supplied SSDP responses.
 // It is exported for isolated tests and callers that provide their own search.
 func DiscoverWithResponses(ctx context.Context, responses []SSDPResponse, client *http.Client) ([]Device, error) {
+	devices, _, err := DiscoverWithResponsesCompleteness(ctx, responses, client)
+	return devices, err
+}
+
+// DiscoverWithResponsesCompleteness is the classified form of
+// DiscoverWithResponses. Any failed or omitted description means coverage is
+// incomplete even if other advertised renderers resolved successfully.
+func DiscoverWithResponsesCompleteness(ctx context.Context, responses []SSDPResponse, client *http.Client) ([]Device, bool, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, descriptionBudget)
 	defer cancel()
@@ -231,9 +265,9 @@ func DiscoverWithResponses(ctx context.Context, responses []SSDPResponse, client
 		failures = append(failures, fmt.Sprintf("SSDP response limit exceeded (%d)", maxSSDPResponses))
 	}
 	if len(devices) == 0 && len(failures) > 0 {
-		return nil, fmt.Errorf("UPnP discovery: %s", strings.Join(failures, "; "))
+		return nil, false, fmt.Errorf("UPnP discovery: %s", strings.Join(failures, "; "))
 	}
-	return devices, nil
+	return devices, len(failures) == 0 && !truncated && ctx.Err() == nil, nil
 }
 
 func fetchDescription(ctx context.Context, response SSDPResponse, client *http.Client) descriptionResult {
@@ -420,6 +454,10 @@ func effectivePort(u *url.URL) (int, error) {
 
 func searchSSDP(ctx context.Context) ([]SSDPResponse, error) {
 	return SearchSSDP(ctx, MediaRendererDeviceType)
+}
+
+func searchSSDPWithCompleteness(ctx context.Context) ([]SSDPResponse, bool, error) {
+	return searchSSDPToCompleteness(ctx, MediaRendererDeviceType, ssdpAddress)
 }
 
 func ssdpSearchMessage(serviceType string) (string, error) {
