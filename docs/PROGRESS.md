@@ -2335,3 +2335,22 @@ code SHA and hosted workflow results are recorded in the final checkpoint
 below. Physical devices and LAN behavior remain NOT TESTED. The next product
 step is to audit and implement remaining Cloud-verifiable entries from the
 master plan; stable-record expiry remains a separate owner/product decision.
+
+## Phase LVII — close a seek-to-end race found by hosted race CI
+
+The Phase LIV seek-to-end fixture passed repeatedly in ordinary local runs,
+but exact-SHA hosted race job 164371618241 exposed a real interleaving. A
+5 ms DLNA poll could read PLAYING after the SOAP Seek returned but before the
+renderer applied the target, restoring pre-seek finish evidence; an immediate
+STOPPED-at-end sample then appeared FINISHED. The race job log showed
+`IdleReason=FINISHED` and `ConfirmsFinish=false` on the seek-to-end negative.
+
+After Seek, the session now requires a raw position within one second of the
+requested target, records that observed baseline, then requires a later
+authoritative position increase while PLAYING before allowing a near-end
+STOPPED to qualify. Projection is not used. Explicit Play resets the barrier
+and the positive natural-finish path remains covered. The targeted reproducer
+passed ten runs under `-race`; the complete DLNA package passed three runs
+under `-race`. A new hosted checkpoint is required before calling
+this correction qualified; prior run 53081360085 contains the reproduced
+failure and must not be reported as green.

@@ -53,21 +53,25 @@ type Session struct {
 	done   chan struct{}
 	events chan streaming.Event
 
-	opMu                      sync.Mutex
-	mu                        sync.Mutex
-	state                     streaming.State
-	closed                    bool
-	ownedURI                  string
-	ownsPlayback              bool
-	loadGeneration            uint64
-	startPending              bool
-	startDeadline             time.Time
-	lastDisconnected          bool
-	assumeNearEndStopIsFinish bool
-	finishedGeneration        uint64
-	finishEventGeneration     uint64
-	observedPlayingGeneration uint64
-	finishEligibleGeneration  uint64
+	opMu                       sync.Mutex
+	mu                         sync.Mutex
+	state                      streaming.State
+	closed                     bool
+	ownedURI                   string
+	ownsPlayback               bool
+	loadGeneration             uint64
+	startPending               bool
+	startDeadline              time.Time
+	lastDisconnected           bool
+	assumeNearEndStopIsFinish  bool
+	finishedGeneration         uint64
+	finishEventGeneration      uint64
+	observedPlayingGeneration  uint64
+	finishEligibleGeneration   uint64
+	seekFinishAwaitingProgress bool
+	seekFinishBaselineSet      bool
+	seekFinishBaseline         time.Duration
+	seekFinishTarget           time.Duration
 }
 
 type soapArgument struct {
@@ -262,6 +266,8 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 	s.finishEventGeneration = 0
 	s.observedPlayingGeneration = 0
 	s.finishEligibleGeneration = media.LoadGeneration
+	s.seekFinishAwaitingProgress = false
+	s.seekFinishBaselineSet = false
 	s.state = streaming.State{PlayerState: "BUFFERING", Duration: media.Duration, UpdatedAt: time.Now(), LoadGeneration: media.LoadGeneration}
 	s.mu.Unlock()
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Play", []soapArgument{
@@ -365,11 +371,15 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 			s.finishEventGeneration = 0
 			s.observedPlayingGeneration = 0
 			s.finishEligibleGeneration = s.loadGeneration
+			s.seekFinishAwaitingProgress = false
+			s.seekFinishBaselineSet = false
 		}
 	case "Pause", "Stop":
 		s.startPending = false
 		s.observedPlayingGeneration = 0
 		s.finishEligibleGeneration = 0
+		s.seekFinishAwaitingProgress = false
+		s.seekFinishBaselineSet = false
 	}
 	if action == "Stop" {
 		s.ownsPlayback = false
@@ -438,10 +448,14 @@ func (s *Session) seekLocked(ctx context.Context, position time.Duration) error 
 	}
 	// A terminal STOPPED sample immediately after a user seek can describe a
 	// seek-to-end or receiver-side completion from the new position. Do not let
-	// PLAYING evidence from before the seek authorize natural-finish inference;
-	// a fresh owned PLAYING observation after the seek is required.
+	// PLAYING evidence from before the seek, or a poll that races immediately
+	// after the SOAP action while the receiver still reports the old timeline,
+	// authorize natural-finish inference. Require observed forward progress.
 	s.mu.Lock()
 	s.observedPlayingGeneration = 0
+	s.seekFinishAwaitingProgress = true
+	s.seekFinishBaselineSet = false
+	s.seekFinishTarget = position
 	s.mu.Unlock()
 	target := formatUPnPTime(position)
 	if _, err := s.soap(ctx, s.avTransportURL, s.avTransportServiceType, "Seek", []soapArgument{
@@ -558,7 +572,24 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 			} else if state.PlayerState == "PLAYING" || state.PlayerState == "PAUSED" {
 				s.startPending = false
 				if state.PlayerState == "PLAYING" && transportStatus == "OK" && s.finishEligibleGeneration == s.loadGeneration {
-					s.observedPlayingGeneration = s.loadGeneration
+					if s.seekFinishAwaitingProgress {
+						// The first PLAYING poll after Seek may still describe the
+						// pre-seek timeline. Require a later authoritative position
+						// increase before it can authorize natural-finish inference.
+						if positionKnown && s.seekFinishBaselineSet && positionValue > s.seekFinishBaseline {
+							s.seekFinishAwaitingProgress = false
+							s.seekFinishBaselineSet = false
+							s.observedPlayingGeneration = s.loadGeneration
+						} else {
+							if positionKnown && !s.seekFinishBaselineSet && absDuration(positionValue-s.seekFinishTarget) <= time.Second {
+								s.seekFinishBaseline = positionValue
+								s.seekFinishBaselineSet = true
+							}
+							s.observedPlayingGeneration = 0
+						}
+					} else {
+						s.observedPlayingGeneration = s.loadGeneration
+					}
 				} else {
 					s.observedPlayingGeneration = 0
 					if state.PlayerState == "PAUSED" || transportStatus != "OK" {
@@ -611,6 +642,13 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 	s.lastDisconnected = false
 	s.mu.Unlock()
 	return state, nil
+}
+
+func absDuration(value time.Duration) time.Duration {
+	if value < 0 {
+		return -value
+	}
+	return value
 }
 
 func (s *Session) invalidateFinishEvidenceAfterQueryFailure() {

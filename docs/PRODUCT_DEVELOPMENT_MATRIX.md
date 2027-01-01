@@ -646,8 +646,8 @@ layout/shortcuts, and keyboard/mouse PTY evidence. Physical Roku remains NOT TES
 
 | Gate | Status | Evidence / limit |
 |---|---|---|
-| Seek to end invalidates earlier playback proof | PASS — loopback | Prior 1s PLAYING + `Seek(10s)` + STOPPED 10s reproduced FINISHED before fix; now no event/confirmation until a fresh owned PLAYING sample. |
-| Explicit post-seek Play can finish naturally | PASS — loopback | Explicit Play and fresh 9s PLAYING then 10s STOPPED emits one confirmed event. |
+| Seek to end invalidates earlier playback proof | PASS — loopback | Prior 1s PLAYING + `Seek(10s)` + STOPPED 10s reproduced FINISHED before fix. A race run later showed the 5 ms poll could re-authorize on a PLAYING sample before the receiver applied the seek. Now a target-near baseline and later raw authoritative position increase after seek are required; the loopback test passes ten targeted race runs and the DLNA race suite passes 3×. |
+| Explicit post-seek Play can finish naturally | PASS — loopback | Explicit Play resets the seek barrier; fresh 9s PLAYING then 10s STOPPED emits one confirmed event. |
 | Focused/full Go, race and vet | PASS | DLNA repro matrix repeated 3×; full suite, selected race packages and `go vet -p=1 ./...` pass locally. |
 | Hosted exact-SHA workflows | PASS | Code SHA `083af81701ba4a3b48642ef001cfc3ce11f0097f`: CI 6/6 ([53075079389](https://github.com/Leonisaurov/castui/actions/runs/53075079389)), Termux Runtime 4/4 ([53075079536](https://github.com/Leonisaurov/castui/actions/runs/53075079536)), distribution 5/5 ([53075079442](https://github.com/Leonisaurov/castui/actions/runs/53075079442)); all exact head SHA. |
 | Physical DLNA renderer | NOT TESTED | Synthetic HTTP UPnP only; same-URI external STOPPED ambiguity remains with opt-in enabled. |
