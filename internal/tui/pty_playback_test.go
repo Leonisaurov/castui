@@ -165,3 +165,68 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	}
 	t.Logf("real F2 PTY %dx%d; remote layout=%s; keyboard Tab/Enter=left, Ctrl+Down/Enter=down, mouse click=home; commands=%v", m.width, m.height, m.currentRemoteLayout(), session.calls)
 }
+
+// TestPTYF1ExplicitRokuStatusRefresh is driven by a controlling PTY. The
+// fixture starts in uncertain seek recovery, r performs a fresh loopback ECP
+// query, and a subsequent seek key leaves a visible pending target.
+func TestPTYF1ExplicitRokuStatusRefresh(t *testing.T) {
+	if os.Getenv("CASTUI_PTY_STATUS_REFRESH") != "1" {
+		t.Skip("requires a controlling PTY and synthetic Roku input")
+	}
+	receiver := &seekECPFixture{
+		state: "play", position: 10 * time.Second, duration: 100 * time.Second,
+		failSeekKey: "Fwd", failSeekStatus: 502, postOverrideKey: "Fwd",
+		postOverrideAt: 1, postOverridePos: 90 * time.Second, postOverrideState: "pause",
+	}
+	session := newOwnedSeekFixtureSession(t, receiver, 57, 10*time.Second, 100*time.Second)
+	if err := session.Seek(t.Context(), 40*time.Second); err == nil {
+		t.Fatal("fixture did not produce uncertain seek recovery")
+	}
+	if st := session.Snapshot(time.Now()); !st.SeekRecoveryUncertain || st.Position != 90*time.Second {
+		t.Fatalf("unexpected uncertain starting sample: %+v", st)
+	}
+	receiver.mu.Lock()
+	receiver.position = 92 * time.Second
+	receiver.mu.Unlock()
+
+	m, _ := newTestModel(t)
+	tb := m.tab()
+	tb.dev.Kind = device.KindRoku
+	tb.session = session
+	tb.events = session.Events()
+	tb.mediaURL = "http://fixture.invalid/pty-refresh.mp4"
+	tb.mediaTitle = "Synthetic Roku fixture"
+	tb.loadGeneration = 57
+	tb.nextLoadGeneration = 57
+	tb.connected = true
+	tb.acceptSample(session.Snapshot(time.Now()))
+	m.bindSessionCapabilities(tb)
+	queriesBefore := receiver.queryCount()
+	keysBefore := receiver.keys()
+	p := tea.NewProgram(m)
+	if _, err := p.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
+		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
+	}
+	state := tb.observedState()
+	if tb.statusRefreshID != 1 || state.Position != 92*time.Second || state.PositionUnknown || tb.state.SeekRecoveryUncertain {
+		t.Fatalf("explicit PTY refresh did not confirm the fresh position: refreshes=%d state=%+v", tb.statusRefreshID, tb.state)
+	}
+	if receiver.queryCount() <= queriesBefore {
+		t.Fatalf("explicit r did not reach the ECP fixture: before=%d after=%d", queriesBefore, receiver.queryCount())
+	}
+	keysAfter := receiver.keys()
+	var extra []string
+	if len(keysAfter) > len(keysBefore) {
+		extra = keysAfter[len(keysBefore):]
+	}
+	for _, key := range extra {
+		if !strings.EqualFold(key, "Home") {
+			t.Fatalf("read-only refresh or pending seek sent playback command %q; all keys=%v", key, keysAfter)
+		}
+	}
+	t.Logf("real F1 PTY %dx%d; uncertain=90s; explicit_r=1; confirmed=92s; pending_seek_visible=true; ecp_queries=%d; commands_after_refresh=%v",
+		m.width, m.height, receiver.queryCount()-queriesBefore, extra)
+}

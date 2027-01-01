@@ -33,25 +33,28 @@ type Session struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	mu           sync.Mutex
-	loadMu       sync.Mutex
-	commandOnce  sync.Once
-	commandGate  chan struct{} // orders keypresses against Stop and Load
-	state        cast.State
-	lastAt       time.Time
-	active       bool
-	stopping     bool
-	loading      bool
-	loadCancel   context.CancelFunc
-	seeking      bool
-	seekCancel   context.CancelFunc
-	observedPlay bool // an active ECP state was seen since the last Load
-	disconnected bool
-	failures     int
-	duration     time.Duration
-	hint         string
-	muted        bool
-	closed       bool
+	mu                      sync.Mutex
+	loadMu                  sync.Mutex
+	commandOnce             sync.Once
+	commandGate             chan struct{} // orders keypresses against Stop and Load
+	state                   cast.State
+	lastAt                  time.Time
+	active                  bool
+	stopping                bool
+	loading                 bool
+	statusQuerySeq          uint64
+	statusRefreshInFlight   bool
+	seekStatusQueryInFlight bool
+	loadCancel              context.CancelFunc
+	seeking                 bool
+	seekCancel              context.CancelFunc
+	observedPlay            bool // an active ECP state was seen since the last Load
+	disconnected            bool
+	failures                int
+	duration                time.Duration
+	hint                    string
+	muted                   bool
+	closed                  bool
 
 	// Ownership of the current playback: set by Load, cleared when the
 	// receiver is seen playing something else (different plugin or a
@@ -361,6 +364,22 @@ func (s *Session) sendSeekKey(ctx context.Context, key string, epoch, generation
 // observeOwnedSeek queries and applies one receiver observation only when the
 // load token and exact Media Assistant plugin still match after the HTTP call.
 func (s *Session) observeOwnedSeek(ctx context.Context, epoch, generation uint64) (MediaPlayer, bool) {
+	s.mu.Lock()
+	if s.statusRefreshInFlight || s.seekStatusQueryInFlight {
+		s.mu.Unlock()
+		return MediaPlayer{}, false
+	}
+	s.statusQuerySeq++
+	querySeq := s.statusQuerySeq
+	s.seekStatusQueryInFlight = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.statusQuerySeq == querySeq {
+			s.seekStatusQueryInFlight = false
+		}
+		s.mu.Unlock()
+	}()
 	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	mp, err := s.client.GetMediaPlayer(rctx)
 	cancel()
@@ -369,7 +388,7 @@ func (s *Session) observeOwnedSeek(ctx context.Context, epoch, generation uint64
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.seekValidLocked(epoch, generation) {
+	if !s.seekValidLocked(epoch, generation) || querySeq != s.statusQuerySeq {
 		return mp, false
 	}
 	owned, contradiction := s.ownedObservationLocked(mp)
@@ -386,11 +405,10 @@ func (s *Session) observeOwnedSeek(ctx context.Context, epoch, generation uint64
 
 func (s *Session) applyMediaObservationLocked(mp MediaPlayer, now time.Time) {
 	s.state.PositionUnknown = !mp.PositionKnown
-	// A newer receiver sample supersedes any uncertainty recorded by an older
-	// seek attempt. The UI can still retain a notice for the failed gesture.
-	s.state.SeekRecoveryUncertain = false
 	if mp.PositionKnown {
 		s.state.Position = mp.Position
+		// A known receiver position supersedes uncertainty from an older seek.
+		s.state.SeekRecoveryUncertain = false
 	}
 	s.state.UpdatedAt = now
 	s.lastAt = now
@@ -411,7 +429,13 @@ func (s *Session) applyMediaObservationLocked(mp MediaPlayer, now time.Time) {
 
 func (s *Session) pollOnce() {
 	s.mu.Lock()
+	if s.statusRefreshInFlight || s.seekStatusQueryInFlight {
+		s.mu.Unlock()
+		return
+	}
 	pollEpoch := s.loadEpoch
+	s.statusQuerySeq++
+	querySeq := s.statusQuerySeq
 	closed := s.closed
 	loading := s.loading
 	s.mu.Unlock()
@@ -424,7 +448,7 @@ func (s *Session) pollOnce() {
 	now := time.Now()
 
 	s.mu.Lock()
-	if s.closed || pollEpoch != s.loadEpoch {
+	if s.closed || pollEpoch != s.loadEpoch || querySeq != s.statusQuerySeq {
 		s.mu.Unlock()
 		return // response raced a replacement Load; never apply old playback state
 	}
@@ -495,6 +519,7 @@ func (s *Session) pollOnce() {
 
 	prevActive := s.active
 	prevState := s.state.PlayerState
+	seekRecoveryUncertain := s.state.SeekRecoveryUncertain
 	pos := s.state.Position
 	if prevState == "PLAYING" && !s.lastAt.IsZero() && !s.state.PositionUnknown {
 		pos += min(7*time.Second, max(0, now.Sub(s.lastAt)))
@@ -569,7 +594,7 @@ func (s *Session) pollOnce() {
 				generation = s.loadGeneration
 			}
 			s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration,
-				UpdatedAt: now, PositionUnknown: !mp.PositionKnown, LoadGeneration: generation}
+				UpdatedAt: now, PositionUnknown: !mp.PositionKnown, SeekRecoveryUncertain: seekRecoveryUncertain, LoadGeneration: generation}
 			s.active = true
 			s.observedPlay = true
 		}
@@ -770,7 +795,8 @@ func (s *Session) pollOnce() {
 		if owned, _ := s.ownedObservationLocked(mp); owned {
 			generation = s.loadGeneration
 		}
-		s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration, UpdatedAt: now, PositionUnknown: !mp.PositionKnown, LoadGeneration: generation}
+		s.state = cast.State{PlayerState: mapECPState(mp.State), Position: pos, Duration: s.duration, UpdatedAt: now,
+			PositionUnknown: !mp.PositionKnown, SeekRecoveryUncertain: seekRecoveryUncertain, LoadGeneration: generation}
 		st := s.state
 		s.mu.Unlock()
 		s.emit(cast.Event{Type: cast.EventStatus, State: st})
@@ -778,7 +804,12 @@ func (s *Session) pollOnce() {
 	}
 
 	// Unknown state: report it, never synthesize FINISHED.
-	s.state = cast.State{PlayerState: strings.ToUpper(mp.State), Position: pos, Duration: s.duration}
+	generation := uint64(0)
+	if owned, _ := s.ownedObservationLocked(mp); owned {
+		generation = s.loadGeneration
+	}
+	s.state = cast.State{PlayerState: strings.ToUpper(mp.State), Position: pos, Duration: s.duration,
+		PositionUnknown: !mp.PositionKnown, SeekRecoveryUncertain: seekRecoveryUncertain, LoadGeneration: generation}
 	st := s.state
 	s.mu.Unlock()
 	s.emit(cast.Event{Type: cast.EventStatus, State: st})
@@ -793,6 +824,22 @@ func (s *Session) refreshState(ctx context.Context) bool {
 }
 
 func (s *Session) refreshStateAt(ctx context.Context, epoch, generation uint64, requireOwned bool) bool {
+	s.mu.Lock()
+	if s.statusRefreshInFlight || s.seekStatusQueryInFlight {
+		s.mu.Unlock()
+		return false
+	}
+	s.statusQuerySeq++
+	querySeq := s.statusQuerySeq
+	s.seekStatusQueryInFlight = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.statusQuerySeq == querySeq {
+			s.seekStatusQueryInFlight = false
+		}
+		s.mu.Unlock()
+	}()
 	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	mp, err := s.client.GetMediaPlayer(rctx)
 	cancel()
@@ -801,7 +848,7 @@ func (s *Session) refreshStateAt(ctx context.Context, epoch, generation uint64, 
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.closed || s.loading || s.loadEpoch != epoch || s.loadGeneration != generation {
+	if s.closed || s.loading || s.loadEpoch != epoch || s.loadGeneration != generation || querySeq != s.statusQuerySeq {
 		return false
 	}
 	if requireOwned {
@@ -816,6 +863,97 @@ func (s *Session) refreshStateAt(ctx context.Context, epoch, generation uint64, 
 	}
 	s.applyMediaObservationLocked(mp, time.Now())
 	return true
+}
+
+// RefreshStatus performs one explicit, bounded /query/media-player read. It
+// leaves the cached Status path used by routine display polling untouched and
+// only applies a response for the same session generation that issued it.
+func (s *Session) RefreshStatus(ctx context.Context) (cast.State, error) {
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return cast.State{}, errors.New("sesión Roku cerrada")
+	}
+	if s.loading || s.seeking {
+		st := s.state
+		s.mu.Unlock()
+		return st, errors.New("sesión Roku ocupada; no se actualizó el estado")
+	}
+	epoch, generation := s.loadEpoch, s.loadGeneration
+	s.statusQuerySeq++
+	querySeq := s.statusQuerySeq
+	s.statusRefreshInFlight = true
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		if s.statusQuerySeq == querySeq {
+			s.statusRefreshInFlight = false
+		}
+		s.mu.Unlock()
+	}()
+
+	rctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	mp, err := s.client.GetMediaPlayer(rctx)
+	cancel()
+	if err != nil {
+		return s.Snapshot(time.Now()), err
+	}
+
+	now := time.Now()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed || s.loading || s.seeking || s.loadEpoch != epoch ||
+		s.loadGeneration != generation || s.statusQuerySeq != querySeq {
+		return s.state, errors.New("respuesta Roku descartada por cambio de sesión o estado más reciente")
+	}
+	if mp.Error || !isActiveECPState(mp.State) {
+		return s.state, errors.New("Roku no confirmó una reproducción activa")
+	}
+
+	fresh := cast.State{
+		PlayerState: mapECPState(mp.State), Position: mp.Position,
+		Duration: mp.Duration, UpdatedAt: now, PositionUnknown: !mp.PositionKnown,
+	}
+	if s.ownLoaded {
+		owned, contradiction := s.ownedObservationLocked(mp)
+		if owned {
+			s.applyMediaObservationLocked(mp, now)
+			s.state.LoadGeneration = generation
+			s.failures = 0
+			s.disconnected = false
+			return s.state, nil
+		}
+		if !contradiction {
+			// Missing receiver identity is not proof that the same item is still
+			// loaded. Keep the prior sample and its uncertainty marker intact.
+			return s.state, errors.New("Roku no confirmó la identidad del medio cargado")
+		}
+		s.invalidateOwnedObservationLocked(now)
+		// A contradictory but fresh active observation is visible as external
+		// playback, with no owner generation and no autonomous queue event.
+		fresh.SeekRecoveryUncertain = false
+		s.state = fresh
+		s.duration = fresh.Duration
+		s.lastAt = now
+		s.active = true
+		s.observedPlay = true
+		s.failures = 0
+		s.disconnected = false
+		return s.state, nil
+	}
+
+	if s.endLatched {
+		// A refresh is not evidence that a finished item started again.
+		return s.state, nil
+	}
+	s.state = fresh
+	s.duration = fresh.Duration
+	s.lastAt = now
+	s.active = true
+	s.observedPlay = true
+	s.failures = 0
+	s.disconnected = false
+	return s.state, nil
 }
 
 // markSeekUnknown freezes progress after a seek result could not be observed.

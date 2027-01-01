@@ -624,3 +624,17 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Final safe recheck affordance | PASS | SHA `71d147254835824ee74954dfcf61a4659005a263`: CI 6/6 ([53058796730](https://github.com/Leonisaurov/castui/actions/runs/53058796730)), Termux Runtime 4/4 ([53058796709](https://github.com/Leonisaurov/castui/actions/runs/53058796709)), distribution 5/5 ([53058796692](https://github.com/Leonisaurov/castui/actions/runs/53058796692)); uncertainty text offers `r consultar TV` as read-only refresh. |
 | First hosted attempt | PARTIAL — superseded | SHA `4820668eeb9da4da9ab9ebe23c57e654ce72a99e`: distribution 5/5 passed ([53056709320](https://github.com/Leonisaurov/castui/actions/runs/53056709320)); CI/Termux exposed three stale test expectations, corrected and qualified by the follow-up above. |
 | Physical Roku / LAN | NOT TESTED | No hardware or receiver network was contacted. Same-plugin/same-duration replacement remains unidentifiable through ECP. |
+
+## Phase XLIX — explicit Roku refresh and terminal evidence
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| `r` does a fresh ECP query | PASS — local loopback | Independent repro verified: before 4 queries, after 5, displayed 92s, uncertainty cleared only on known owned sample, zero playback commands. |
+| Duplicate `r` coalescing | PASS | Second keypress while the explicit request is pending returns no second status command. |
+| Refresh race with Stop/replacement | PASS | Delayed ECP responses are discarded after Stop or a new Load generation. |
+| Failure, timeout, unknown position | PASS | HTTP status failure and caller cancellation retain the uncertain sample; unknown position does not clear uncertainty. |
+| Older poll versus fresh explicit query | PASS | Older blocked poll cannot overwrite the newer 92s sample. |
+| Compact/wide production F1 PTY | PASS | Real PTYs 40x18 and 100x40; both show uncertain 90s, `r`, confirmed 92s, and pending Right seek. Raw ANSI outputs: `docs/evidence/roku-refresh/`. Synthetic loopback receiver only. |
+| Local full Go suite | PASS | Go 1.27.5, `GOMAXPROCS=1`, `GOMEMLIMIT=1GiB`, `go test -p=1 -count=1 -timeout=20m ./...`; Roku 10.982s, TUI 59.005s. |
+| Hosted exact-SHA workflows | PENDING | New code and PTY evidence are not yet pushed/qualified. |
+| Physical Roku / LAN | NOT TESTED | No physical receiver or network used. |

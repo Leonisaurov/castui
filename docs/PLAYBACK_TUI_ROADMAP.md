@@ -638,3 +638,26 @@ the pending/confirmed/uncertain states using the production F1 fixture and
 deterministic PTY dimensions, without interpreting fixture output as Roku
 hardware accuracy. Any same-plugin/same-duration item identity claim remains
 blocked by the ECP protocol's missing item token.
+
+## Phase XLIX — explicit F1 status refresh and PTY proof
+
+F1 `r` now performs a bounded fresh Roku media-player query through an
+optional explicit-refresh interface. Background `Status` calls remain cached.
+The response is generation-checked, old poll responses are discarded, and
+duplicate manual refreshes are coalesced. Unknown receiver position does not
+clear seek uncertainty. Compact 40-column text shows `r estado`; wide text
+shows `r consultar TV`.
+
+Production Bubble Tea PTY captures at 40x18 and 100x40 demonstrate uncertain
+90s state, explicit refresh to confirmed 92s, and a subsequent visible pending
+seek. Each recorded one ECP query; no Play, Pause, Stop, seek batch, or queue
+mutation was sent by the refresh. `[Home]` occurs on user quit cleanup. Raw
+captures are stored under `docs/evidence/roku-refresh/`; the receiver and
+media are synthetic loopback fixtures.
+
+Next Cloud slice: add an owner-safe opt-in policy for DLNA when the protocol
+cannot distinguish a natural stop from an external/manual stop, with default
+behavior remaining fail-closed and deterministic fixture coverage. Do not
+infer that policy from a `STOPPED` state alone. ECP still cannot identify a
+same-plugin/same-duration replacement, and no fixture establishes physical
+Roku timing.

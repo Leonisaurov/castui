@@ -1,0 +1,32 @@
+=== RUN   TestPTYF1ExplicitRokuStatusRefresh
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ⏸[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2   ·[K
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m  Roku · CastTestReceiverA
+╭───────────────────────────────────────
+│ REPRODUCIENDO
+│           [1mSynthetic Roku fixture[m
+│   [1m( )[m     01:30 / 01:40  ·  -00:10
+│           TV 01:30 · recuperación inci
+│ consultar TV · <1s
+│           ████████████████████████████
+│[12;13Hleft/right ±10s · shift+left
+│[13;13H[◀◀ -10s] [▶ espacio] [▶▶ +1
+│[14;13Hvol sistema ▲▼
+│[15;13Hcola vacía · l archivos para
+╰───────────────────────────────────────[H[2J[1m1 CastTestReceiverA ⏸[m │ +[K
+[1m[Cast  F1][m  ·   Remote Control  F2 [K
+ Settings  F3 [K
+[1m[Files][m  ·   Library   ctrl+b[K
+[1mcastui[m  Roku · CastTestRece… [1m●[m conectado
+REPRODUCIENDO[17X[6;31H[1m PAUSED [m[K[7;9H  [1mSynthetic Roku fixture[m[K
+[3G[1m( )[m     01:30 / 01:40  ·  -00:10[K[9;9H  TV 01:30 · incierto · r estado[10;9H  █████████████████████████░░░[K[11;10H[1K[Cleft/right ±10s · shift+lef…[K[12;10H[1K[C[◀◀ 10] [▶] [▶▶ 10] [■][K[13;10H[1K[Cvol sistema ▲▼[K[14;10H[1K[Ccola vacía · l archivos par…[K
+espacio pausa · ? ayuda · q salir[K
+[K
+[K
+[K[9d[M[8;15H2			08
+[C█░
+[8G[1K[8B[K[9d[L[9;9H  Estimado 01:32 · TV 01:32 · <1[11;10H[1K[9;11HPendiente ~10s 01:40 · TV 01:3
+[37G██[>4m[<1u[8B[?1049l[?25h[?2004l[?1002l[?1003l[?1006l[c    pty_playback_test.go:230: real F1 PTY 40x18; uncertain=90s; explicit_r=1; confirmed=92s; pending_seek_visible=true; ecp_queries=1; commands_after_refresh=[Home]
+--- PASS: TestPTYF1ExplicitRokuStatusRefresh (2.07s)
+PASS

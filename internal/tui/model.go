@@ -48,6 +48,12 @@ type CapabilityReporter interface {
 	Capabilities() streaming.Capabilities
 }
 
+// ExplicitStatusRefresher performs a fresh, bounded read when the user asks
+// for one. Ordinary display refreshes continue to use Session.Status.
+type ExplicitStatusRefresher interface {
+	RefreshStatus(context.Context) (streaming.State, error)
+}
+
 // VolumeController is the optional absolute-volume capability (Cast only).
 type VolumeController interface {
 	SetVolume(ctx context.Context, percent int) error
@@ -187,10 +193,11 @@ type (
 		err    error
 	}
 	statusMsg struct {
-		tabID int
-		gen   uint64 // tab op generation at issue; stale results dropped
-		state cast.State
-		err   error
+		tabID     int
+		gen       uint64 // tab op generation at issue; stale results dropped
+		refreshID uint64 // nonzero only for an explicit, coalesced refresh
+		state     cast.State
+		err       error
 	}
 	volumeMsg struct {
 		tabID int
@@ -336,7 +343,10 @@ type tab struct {
 	// load/status/volume command) and dropped in Update, so a slow
 	// response can never overwrite newer tab state. Zero = unguarded
 	// (legacy fixtures constructing messages directly).
-	opGen uint64
+	opGen                   uint64
+	statusRefreshID         uint64
+	statusRefreshPending    bool
+	statusRefreshLoadIntent uint64
 
 	autoplay   bool
 	hintBanner string
@@ -1002,7 +1012,13 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case statusMsg:
 		tb := m.tabByID(msg.tabID)
-		if tb == nil || (msg.gen != 0 && msg.gen < tb.opGen) {
+		if tb == nil {
+			return m, nil
+		}
+		if msg.refreshID != 0 && tb.statusRefreshID == msg.refreshID {
+			tb.statusRefreshPending = false
+		}
+		if msg.gen != 0 && msg.gen < tb.opGen {
 			return m, nil // tab gone or result superseded by a newer op
 		}
 		if msg.err != nil {
@@ -2022,14 +2038,15 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		want := tb.muted
 		return m, m.opCmd(tb, "mute", func(ctx context.Context) error { return vc.SetMuted(ctx, want) })
 	case "r":
-		tb.lastNetRefresh = time.Now()
+		tb.lastNetRefresh = m.clockNow()
 		if h, ok := tb.session.(Hinter); ok {
 			tb.hintBanner = h.Hint()
 		}
+		status := m.explicitStatusCmd(tb)
 		if tb.relVol != nil || tb.volumeCtl == nil {
-			return m, m.statusCmd(tb)
+			return m, status
 		}
-		return m, tea.Batch(m.statusCmd(tb), m.volumeCmd(tb))
+		return m, tea.Batch(status, m.volumeCmd(tb))
 	case "n":
 		return m, m.nextCmd(tb)
 	case "p":
@@ -2474,6 +2491,35 @@ func (m *Model) statusCmd(tb *tab) tea.Cmd {
 		defer cancel()
 		st, err := sess.Status(ctx)
 		return statusMsg{tabID: id, gen: gen, state: st, err: err}
+	}
+}
+
+func (m *Model) explicitStatusCmd(tb *tab) tea.Cmd {
+	if tb == nil || tb.session == nil {
+		return nil
+	}
+	if tb.statusRefreshPending && tb.statusRefreshLoadIntent == tb.nextLoadGeneration {
+		return nil
+	}
+	tb.statusRefreshID++
+	refreshID := tb.statusRefreshID
+	tb.statusRefreshPending = true
+	tb.statusRefreshLoadIntent = tb.nextLoadGeneration
+	sess := tb.session
+	id := tb.id
+	tb.opGen++
+	gen := tb.opGen
+	return func() tea.Msg {
+		ctx, cancel := m.timeoutCtx(tb, 3*time.Second)
+		defer cancel()
+		var st cast.State
+		var err error
+		if refresher, ok := sess.(ExplicitStatusRefresher); ok {
+			st, err = refresher.RefreshStatus(ctx)
+		} else {
+			st, err = sess.Status(ctx)
+		}
+		return statusMsg{tabID: id, gen: gen, refreshID: refreshID, state: st, err: err}
 	}
 }
 

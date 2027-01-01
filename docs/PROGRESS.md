@@ -1971,3 +1971,54 @@ to acquire its CPU group (`no se pudo adquirir un grupo de CPUs`); per
 `AGENTS.md`, no retry was made. Formatting and `git diff --check` completed.
 The first hosted run on `4820668eeb9da4da9ab9ebe23c57e654ce72a99e` passed
 distribution 5/5 ([53056709320](https://github.com/Leonisaurov/castui/actions/runs/53056709320)) but CI, race, and Termux fixtures exposed three legacy tests still expecting the old unknown-position behavior or error text. Those test expectations now match the known-sample/uncertain contract. Follow-up SHA `3607039222a777957301081cf8c54e11d4427a0a` passed hosted CI 6/6 ([53057866511](https://github.com/Leonisaurov/castui/actions/runs/53057866511)), Termux Runtime 4/4 ([53057866619](https://github.com/Leonisaurov/castui/actions/runs/53057866619)), and distribution 5/5 ([53057866498](https://github.com/Leonisaurov/castui/actions/runs/53057866498)). The final safe-recheck UX refinement is SHA `71d147254835824ee74954dfcf61a4659005a263`; it passed CI 6/6 ([53058796730](https://github.com/Leonisaurov/castui/actions/runs/53058796730)), Termux Runtime 4/4 ([53058796709](https://github.com/Leonisaurov/castui/actions/runs/53058796709)), and distribution 5/5 ([53058796692](https://github.com/Leonisaurov/castui/actions/runs/53058796692)). Go 1.26.0 minimum, full suite, native smoke, protocol fixtures, static checks, and selected race tests all passed on the final SHA. TCR local Go admission remains unavailable as described above. Physical Roku, LAN, and hardware accuracy remain NOT TESTED.
+
+## Phase XLIX — make the F1 `r` action a real safe refresh
+
+The independent archive `castui-71d147-r-status-independent.zip` was
+materialized from Library ID `libfile_a3151942c32c8191a8779a064f0bba47` and
+verified at SHA-256
+`fee3c9e350d21ac9896865cd4854159b10b83d3a9d11da1f28e0a8f79e22abbe`.
+Its 40x18 and 100x40 reproductions proved `r` returned a cached 90s state
+instead of querying the fixture at 92s.
+
+F1 now calls Roku's bounded ECP `/query/media-player` path for an explicit
+refresh. Routine `Status` calls remain cached. The response is accepted only
+for the load epoch and generation that issued it; query sequencing drops older
+poll results. Duplicate `r` requests coalesce while one is pending. Stop,
+replacement, disconnect, timeout, missing receiver identity, or an unknown
+position cannot fabricate a confirmation or send playback commands. The
+background poll preserves the recovery-uncertain marker until a known fresh
+receiver sample arrives. The compact label keeps the action visible as
+`r estado`; wide layouts show `r consultar TV`.
+
+Focused tests passed with Go 1.27.5 and single-worker/1 GiB heap settings:
+
+```text
+go test -p=1 -count=1 -timeout=180s ./internal/roku ./internal/tui \
+  -run 'TestExplicitStatusRefresh|TestRokuPollRetainsSeekRecoveryUncertaintyUntilExplicitRefresh|TestIndependentRokuRConsultsReceiverNotCachedStatus|TestExplicitRokuStatusRefreshCoalescesDuplicateRequests|TestSeekRecoveryActionHintFitsCompactAndWideLayouts' -v
+ok github.com/leonisauro/castui/internal/roku
+ok github.com/leonisauro/castui/internal/tui
+```
+
+The complete local suite also passed after the poll/seek query arbitration and
+unknown-position regression were included:
+
+```text
+GOCACHE=/tmp/castui-go-build-cache GOMODCACHE=/tmp/castui-go-mod-cache \
+GOMAXPROCS=1 GOMEMLIMIT=1GiB go test -p=1 -count=1 -timeout=20m ./...
+ok github.com/leonisauro/castui/internal/roku 10.982s
+ok github.com/leonisauro/castui/internal/tui 59.005s
+ok github.com/leonisauro/castui/internal/websocket 0.012s
+```
+
+The focused refresh, duplicate-coalescing, uncertainty, and finite long-seek
+tests passed again afterward. Static `go vet ./...` was run separately. Hosted
+CI, Termux Runtime, and distribution qualification for this code SHA remains
+pending until the checkpoint push completes.
+
+The production F1 PTY flow passed at 40x18 and 100x40. Each capture shows the
+uncertain sample, explicit `r`, confirmed 92s sample, and pending seek. The
+fixture recorded one ECP query and no command from refresh or seek preview;
+`Home` occurred only when the PTY user quit with `q`. Raw ANSI captures and
+counter output are in `docs/evidence/roku-refresh/`. The test used a synthetic
+loopback receiver; hardware remains NOT TESTED.
