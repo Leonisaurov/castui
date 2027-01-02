@@ -105,14 +105,18 @@ func (r *ambiguousFinishRenderer) handler(w http.ResponseWriter, req *http.Reque
 	}
 }
 
-func newAmbiguousFinishFixture(t *testing.T, optIn bool) (*Session, *ambiguousFinishRenderer) {
+func newAmbiguousFinishFixture(t *testing.T, optIn bool, pollIntervals ...time.Duration) (*Session, *ambiguousFinishRenderer) {
 	t.Helper()
 	renderer := &ambiguousFinishRenderer{transport: "STOPPED", transportStatus: "OK", position: "00:00:00.000", duration: "00:00:10.000"}
+	pollInterval := 5 * time.Millisecond
+	if len(pollIntervals) > 0 && pollIntervals[0] > 0 {
+		pollInterval = pollIntervals[0]
+	}
 	server := httptest.NewServer(http.HandlerFunc(renderer.handler))
 	t.Cleanup(server.Close)
 	s, err := NewSession(context.Background(), SessionConfig{
 		AVTransportControlURL: server.URL + "/avtransport", ConnectionManagerControlURL: server.URL + "/connectionmanager",
-		Client: server.Client(), PollInterval: 5 * time.Millisecond, AssumeNearEndStopIsFinish: optIn,
+		Client: server.Client(), PollInterval: pollInterval, AssumeNearEndStopIsFinish: optIn,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +282,12 @@ func TestDLNAPausedAndReplacedLoadsCannotQualifyAsNaturalFinish(t *testing.T) {
 		assertNoDLNAFinish(t, s)
 	})
 	t.Run("replacement has new generation and no playing evidence", func(t *testing.T) {
-		s, renderer := newAmbiguousFinishFixture(t, true)
+		// Keep the poller out of this specific assertion. Load sends Play; a
+		// background Status sample could otherwise observe the new generation
+		// before the fixture stops it, contradicting the test's stated
+		// "no playing evidence" precondition and making the assertion scheduler
+		// dependent under race instrumentation.
+		s, renderer := newAmbiguousFinishFixture(t, true, time.Hour)
 		if err := s.Load(context.Background(), streaming.Media{URL: "http://127.0.0.1/replacement.mp4", MIME: "video/mp4", Duration: 10 * time.Second, LoadGeneration: 74}); err != nil {
 			t.Fatal(err)
 		}
