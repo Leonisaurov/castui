@@ -3387,5 +3387,18 @@ remain NOT TESTED.
 Fresh controlling-PTY ANSI/log and PNG evidence is in
 [`docs/evidence/castui-lxxvii/README.md`](evidence/castui-lxxvii/README.md); it
 shows the 120x45 modular Apps panel and editor using synthetic fixtures. The
-full local suite and exact hosted CI/Termux/distribution qualification are
-recorded below after completion.
+reproducible local checks completed under Go 1.27.5 with one worker and a
+1-GiB memory cap:
+
+```text
+go test -p=1 ./... -count=1 -timeout=360s       PASS
+go test -race -p=1 ./internal/tui -run '^(TestWorkbench.*|TestModularWorkbench.*)$' -count=1 -timeout=180s  PASS
+go vet -p=1 ./...                              PASS
+go build -p=1 ./...                            PASS
+git diff --check                               PASS
+```
+
+Exact source SHA `f9e34b63566a8d880c1ee34afd038533d1f58014` is pushed to
+`work/product-maturation-distribution`. Hosted CI run `53288530196` passed
+6/6, Termux Runtime run `53288530195` passed 4/4, and distribution run
+`53288530145` passed 5/5 (15/15). The matrix records those exact runs.

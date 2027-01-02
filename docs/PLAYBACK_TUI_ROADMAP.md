@@ -1059,3 +1059,9 @@ Next: review current-source PTY evidence and then improve the Apps module's
 visual presentation with the existing cached icon lifecycle, without adding
 native multi-placement until its cleanup contract is qualified. Free-form
 panel trees, GUI/APK/FFI and device validation remain separate gates.
+
+Exact qualification for Phase LXXVII: source SHA `f9e34b63566a8d880c1ee34afd038533d1f58014`
+passed CI 6/6 (`53288530196`), Termux Runtime 4/4 (`53288530195`), and
+distribution 5/5 (`53288530145`). Full Go tests, the selected TUI race suite,
+vet and build passed locally under a one-worker/1-GiB cap. Physical device,
+terminal and native Kitty/SIXEL app placement remain NOT TESTED.
