@@ -2792,7 +2792,9 @@ has not started.
 
 ## Phase LXIV — first public Go core slice
 
-Checkpoint base: `4741b3fe90e802b80bad8bad2fd131b381c08896` on
+Checkpoint base: `4741b3fe90e802b80bad8bad2fd131b381c08896`; implementation
+code `021c120aed9a0effb38e644360ae9ce6bbbe39f3`; final code checkpoint
+`9fd389a1e3f9ba82ec37b40f4168d8d4369ca21a` on
 `work/product-maturation-distribution`. The public package
 `github.com/leonisauro/castui/pkg/core` now owns an explicit, headless
 composition boundary for discovery, opaque device identities, built-in
@@ -2841,13 +2843,28 @@ $ go vet -p=1 ./...
 
 $ go build -p=1 ./...
 # exit 0
+
+$ go test -race -p=1 ./internal/dlna -run '^TestDLNAPausedAndReplacedLoadsCannotQualifyAsNaturalFinish/replacement' -count=5 -timeout=2m
+ok   github.com/leonisauro/castui/internal/dlna 1.081s
+
+$ go test -race -p=1 ./internal/dlna -count=1 -timeout=5m
+ok   github.com/leonisauro/castui/internal/dlna 2.076s
 ```
 
 No physical receiver, LAN, credential backend, listener or real media was
 used by the consumer example. The synthetic consumer injects discovery and a
 fake playback session; it exercises load/play/status/shutdown and separate
 session state. `go vet` and `go build` exited 0. Hosted qualification is
-pending for the implementation checkpoint; record exact run URLs after its
-pushed code SHA completes. Next: audit the API surface and exact hosted
-result, then continue the staged core boundary with an explicit remote-session
-provider and lifecycle in a separate increment.
+PASS on final code SHA `9fd389a1e3f9ba82ec37b40f4168d8d4369ca21a`: CI 6/6
+([53230191835](https://github.com/Leonisaurov/castui/actions/runs/53230191835)),
+Termux Runtime 4/4
+([53230191838](https://github.com/Leonisaurov/castui/actions/runs/53230191838)),
+and distribution 5/5
+([53230191831](https://github.com/Leonisaurov/castui/actions/runs/53230191831)).
+The first CI attempt on `021c120` exposed scheduler-dependent timing in the
+existing DLNA replacement test. The same job retry passed; the fixture now
+uses a one-hour poll interval for the assertion explicitly requiring no
+post-load PLAYING observation. The final SHA's entire selected race suite
+passed. No production DLNA behavior changed in that follow-up. Next: audit the
+API surface and continue the staged core boundary with an explicit
+remote-session provider and lifecycle in a separate increment.
