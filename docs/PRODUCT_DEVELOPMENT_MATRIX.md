@@ -981,5 +981,6 @@ all 15 jobs have that exact head SHA. A docs-only follow-up records this result.
 | Persistence and no device side effects | PASS — production model/config/PTY | Draft and preview remain local; keyboard confirmation saves/reloads width 34; PTY mouse preview changes 32→40 but persisted width remains 32; device commands=0. |
 | PTY evidence | PASS — synthetic | Before, preview, SGR mouse, save/reload, 60x24 and 160x50 raw ANSI/log and PNG replays are versioned in `docs/evidence/castui-lxxvi/`. Not a physical terminal photo. |
 | Go suite/race/vet/build | PASS — workspace cap | Full suite and focused editor/workbench race; exact commands/output in evidence README. |
+| Exact-SHA hosted qualification | PASS — 15/15 | Code SHA `0ba72f47a0c4d24e58cb41e2e4f8dea02cea3b57`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53282270209), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53282270240), and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53282270227). |
 | Physical devices and terminal graphics | NOT TESTED | No physical Roku/Cast/DLNA, LAN, Kitty/SIXEL, or owner terminal used. |
 | Next slice | NOT STARTED | Add an Apps workbench module with independent visibility/selection; preserve app identity, scroll, selection, and remote target; no launch while editing. Free drag/drop remains separate. |

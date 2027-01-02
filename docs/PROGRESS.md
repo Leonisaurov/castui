@@ -3344,9 +3344,12 @@ remains 32 and remote commands remain zero. A keyboard PTY changes width to
 shows the active editor; a 48x16 PTY confirms the suspended Escape-only path.
 
 Local Go suite, selected race, vet/build and diff checks passed under Go
-1.27.5 with the 1-worker/1-GiB cap. Hosted exact-SHA CI, Termux and distribution
-qualification are pending this checkpoint push. Physical terminal, physical
-mouse, Roku/Cast/DLNA, LAN, Kitty and SIXEL remain NOT TESTED.
+1.27.5 with the 1-worker/1-GiB cap. Exact code SHA
+`0ba72f47a0c4d24e58cb41e2e4f8dea02cea3b57` is pushed to
+`work/product-maturation-distribution`; hosted CI run `53282270209` passed
+6/6, Termux Runtime run `53282270240` passed 4/4, and distribution run
+`53282270227` passed 5/5 (15/15). Physical terminal, physical mouse,
+Roku/Cast/DLNA, LAN, Kitty and SIXEL remain NOT TESTED.
 
 Next: add an Apps panel as a separately selectable, show/hide-able module in
 the same normalized draft and geometry plan. Preserve app identity, selected

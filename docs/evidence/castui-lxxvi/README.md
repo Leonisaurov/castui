@@ -2,6 +2,11 @@
 
 These are actual ANSI streams captured from a controlling PTY running the production Bubble Tea model with synthetic media, a loopback Roku ECP fixture, and an in-memory remote fixture. PNGs are faithful replays of captured ANSI, not photographs of a physical terminal. No LAN or physical receiver was used.
 
+Qualified code SHA: `0ba72f47a0c4d24e58cb41e2e4f8dea02cea3b57` on
+`work/product-maturation-distribution`. Hosted exact-source results: CI
+`53282270209` (6/6), Termux Runtime `53282270240` (4/4), distribution
+`53282270227` (5/5), 15/15 jobs.
+
 ## Frames
 
 - `workbench-before-100x40.png`: modular player, generated synthetic landscape, files panel, and remote before editing.

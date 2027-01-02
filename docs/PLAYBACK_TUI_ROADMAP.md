@@ -1031,3 +1031,7 @@ module while preserving app ID, scroll, selected app, remote identity, and no
 launch during layout editing. Free drag/drop and native Kitty/SIXEL gallery
 placement remain separate lifecycle work. Physical devices and terminals stay
 NOT TESTED.
+
+Exact source qualification: code SHA `0ba72f47a0c4d24e58cb41e2e4f8dea02cea3b57`
+passed hosted CI 6/6 (`53282270209`), Termux Runtime 4/4 (`53282270240`),
+and distribution 5/5 (`53282270227`).
