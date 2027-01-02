@@ -1,9 +1,8 @@
 # Phase LXX — seek routing and navigable files panel
 
-Source baseline: branch `work/product-maturation-distribution`, starting
-checkpoint `d452c9578d3eb297248256e352669006773b72bb` (source code
-`f9243ed93a1fe5c44dfbd5b93229e4be89bd88ca`). Final source SHA and hosted
-workflow links are added after the source checkpoint is pushed.
+Source checkpoint: branch `work/product-maturation-distribution`, based on
+`d452c9578d3eb297248256e352669006773b72bb`, committed as code SHA
+[`725098674de3885666b6b16fd9a5ab57f29aeda5`](https://github.com/LeonisauroV/castui/commit/725098674de3885666b6b16fd9a5ab57f29aeda5).
 
 ## Changes and contracts
 
@@ -99,10 +98,10 @@ in-memory independent remote. No physical device or LAN was contacted.
 
 | View | Size | Capture |
 |---|---:|---|
-| Workbench after `Ctrl+F`, Down, Enter; selected synthetic file loaded once | 100x40 | [PNG](castui-lxx-workbench/workbench-files-100x40.png) · [ANSI](castui-lxx-workbench/workbench-files-100x40.ansi) · [PTY log](castui-lxx-workbench/workbench-files-100x40.ansi.log) |
-| Workbench/player/controller | 120x45 | [PNG](castui-lxx-workbench/workbench-120x45.png) · [ANSI](castui-lxx-workbench/workbench-120x45.ansi) · [PTY log](castui-lxx-workbench/workbench-120x45.ansi.log) |
-| Existing compact fallback | 60x24 | [PNG](castui-lxx-workbench/fallback-60x24.png) · [ANSI](castui-lxx-workbench/fallback-60x24.ansi) · [PTY log](castui-lxx-workbench/fallback-60x24.ansi.log) |
-| Existing compact fallback | 40x18 | [PNG](castui-lxx-workbench/fallback-40x18.png) · [ANSI](castui-lxx-workbench/fallback-40x18.ansi) · [PTY log](castui-lxx-workbench/fallback-40x18.ansi.log) |
+| Workbench after `Ctrl+F`, Down, Enter; selected synthetic file loaded once | 100x40 | [PNG](castui-lxx-workbench/workbench-files-100x40.png) · [ANSI](castui-lxx-workbench/workbench-files-100x40.ansi) |
+| Workbench/player/controller | 120x45 | [PNG](castui-lxx-workbench/workbench-120x45.png) · [ANSI](castui-lxx-workbench/workbench-120x45.ansi) |
+| Existing compact fallback | 60x24 | [PNG](castui-lxx-workbench/fallback-60x24.png) · [ANSI](castui-lxx-workbench/fallback-60x24.ansi) |
+| Existing compact fallback | 40x18 | [PNG](castui-lxx-workbench/fallback-40x18.png) · [ANSI](castui-lxx-workbench/fallback-40x18.ansi) |
 
 Exact PTY command for the interactive wide flow:
 
@@ -112,6 +111,11 @@ captured=docs/evidence/castui-lxx-workbench/workbench-files-100x40.ansi bytes=11
 real F1 workbench PTY file flow 100x40: Ctrl+F, Down, Enter selected and loaded "Siguiente muestra.mp4" exactly once; queue=1
 PASS
 ```
+
+The test binary was built from the same worktree with
+`go test -p=1 -c -o .castui-lxx-tui-pty.test ./internal/tui`. The four `.ansi.log`
+files are local capture output and are not part of the committed evidence;
+the exact result line above is preserved here.
 
 The PTY script injects keyboard events into the controlling terminal. Mouse
 hit behavior is verified by the production `Model.Update` test using the
@@ -138,5 +142,9 @@ d123d63a4279809da56fe570c61adf8972dedce25b67d33a7e46079e78ddde40  workbench-file
 Physical Roku, Cast and DLNA behavior, real app catalog, LAN discovery,
 mouse events from an owner terminal, terminal graphics protocols, Termux
 runtime and release packaging are NOT TESTED by these local fixtures. Hosted
-CI/Termux Runtime/distribution are qualified separately on the final exact
-source SHA after push.
+runs are attached to the exact pushed source SHA. All 15 jobs completed
+successfully; earlier phase runs do not qualify this change:
+
+- CI: 6/6 [run 53254295218](https://github.com/LeonisauroV/castui/actions/runs/53254295218)
+- Termux Runtime: 4/4 [run 53254295219](https://github.com/LeonisauroV/castui/actions/runs/53254295219)
+- Distribution: 5/5 [run 53254295228](https://github.com/LeonisauroV/castui/actions/runs/53254295228)

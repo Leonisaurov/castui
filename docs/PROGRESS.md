@@ -3140,9 +3140,14 @@ PNGs are faithful renderings of captured ANSI bytes, not hardware-terminal
 photos. Mouse routing is verified by production-model input tests, not a
 physical mouse.
 
-Source checkpoint began at `d452c9578d3eb297248256e352669006773b72bb`;
-final source and docs commits are added after pushing and checking the hosted
-workflow results. Physical Roku, Cast and DLNA playback, device mouse,
+Source checkpoint began at `d452c9578d3eb297248256e352669006773b72bb` and
+code `725098674de3885666b6b16fd9a5ab57f29aeda5` passed CI 6/6
+([53254295218](https://github.com/LeonisauroV/castui/actions/runs/53254295218)),
+Termux Runtime 4/4
+([53254295219](https://github.com/LeonisauroV/castui/actions/runs/53254295219)),
+and distribution 5/5
+([53254295228](https://github.com/LeonisauroV/castui/actions/runs/53254295228));
+all 15 jobs match the code SHA. Physical Roku, Cast and DLNA playback, device mouse,
 hardware terminal graphics, and LAN remain NOT TESTED. The next requested
 slice is a separate, reversible panel editor with preview/confirm/cancel/reset
 and no device commands during edit mode; free drag/drop is not part of this

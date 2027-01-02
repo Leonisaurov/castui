@@ -609,8 +609,16 @@ controlling PTY exercised the wide file flow with synthetic video and the
 compact/wide layouts have versioned ANSI/PNG evidence in
 `docs/evidence/castui-lxx-workbench.md`.
 
-After exact-source CI confirmation, continue the already requested next TUI
-slice: a reversible panel editor (preview, confirm, cancel, reset, show/hide,
+Exact code checkpoint `725098674de3885666b6b16fd9a5ab57f29aeda5` passed CI
+6/6 ([53254295218](https://github.com/LeonisauroV/castui/actions/runs/53254295218)),
+Termux Runtime 4/4
+([53254295219](https://github.com/LeonisauroV/castui/actions/runs/53254295219)),
+and distribution 5/5
+([53254295228](https://github.com/LeonisauroV/castui/actions/runs/53254295228));
+all 15 jobs matched that source SHA.
+
+Continue the already requested next TUI slice: a reversible panel editor
+(preview, confirm, cancel, reset, show/hide,
 move/resize) whose edit interactions do not call devices. No free drag/drop,
 GUI, APK or FFI is included yet. Physical device and owner-terminal behavior
 remain NOT TESTED.

@@ -940,3 +940,11 @@ an explicit reversible panel-edit mode with preview/confirm/cancel/reset,
 keyboard-first move/resize and show/hide. The edit model must remain local
 until confirmation and must issue no TV/session operations. Free drag/drop is
 deferred until the editor’s geometry and persistence have their own tests.
+
+Exact code SHA `725098674de3885666b6b16fd9a5ab57f29aeda5` passed CI 6/6
+([53254295218](https://github.com/LeonisauroV/castui/actions/runs/53254295218)),
+Termux Runtime 4/4
+([53254295219](https://github.com/LeonisauroV/castui/actions/runs/53254295219))
+and distribution 5/5
+([53254295228](https://github.com/LeonisauroV/castui/actions/runs/53254295228)).
+All 15 jobs match the exact code SHA.
