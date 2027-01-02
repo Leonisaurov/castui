@@ -418,10 +418,13 @@ all non-v2 transports remain unverified. Bluetooth/CEC research/decisions are in
   endpoint protocol. No unknown protocol defaults to Cast. Existing
   `cast.Media`/state/event names remain source-compatible aliases; the Cast
   and Roku protocol implementations remain in their original packages.
-- `cmd/castui` registers `cast`, `roku-ecp`, and `upnp-avtransport` connectors
-  once and shares that factory between TUI and headless paths. Roku streaming
-  remains Media Assistant plus its existing PlayOnRoku fallback; ECP remote
-  capabilities remain distinct from that playback capability.
+- `internal/playback` registers `cast`, `roku-ecp`, and `upnp-avtransport`
+  connectors once and owns the translation from physical capability snapshots
+  into streaming targets. The TUI's existing headless and interactive paths
+  share that factory through a thin `cmd/castui` wrapper. `pkg/core` uses the
+  same composition for public playback sessions. Roku streaming remains Media
+  Assistant plus its existing PlayOnRoku fallback; ECP remote capabilities
+  remain distinct from that playback capability.
 - `internal/dlna` sends bounded IPv4 SSDP M-SEARCH, validates response/source
   host and same-host HTTP(S) description/control URLs, caps XML/HTTP size and
   description concurrency, disables redirects, and preserves UDN/service
@@ -443,3 +446,27 @@ all non-v2 transports remain unverified. Bluetooth/CEC research/decisions are in
   has not been tested against physical hardware; IPv6 SSDP, GENA subscriptions,
   codec/profile-level probing, remux/transcoding, and a model-specific
   compatibility guarantee remain out of scope.
+
+## 14. First reusable core boundary
+
+`pkg/core` is the first public, presentation-neutral API. It owns a
+`devicesvc.Service` registry, explicit discovery/resolve calls and opened
+streaming sessions. Public values expose generic device kind and capabilities,
+opaque stable IDs, normalized playback state, typed safe errors and
+context-aware operations. They do not expose endpoints, protocol names,
+credential material, media source URLs in state, or TUI/terminal types.
+
+Construction does not discover, connect, start listeners or access credential
+storage. `Discover` distinguishes useful partial results from complete source
+coverage. `OpenPlayback` routes through the stored native discovery record and
+existing streaming service; `Close` cancels core-scoped scans/opens/operations
+and releases owned sessions. Explicit injected discovery/opener functions
+support hosts and tests without importing internal packages. The CLI's
+`--list-devices` now uses this public package; the TUI still uses its existing
+internal device/session model and is not yet fully migrated.
+
+The external consumer under `testdata/core-consumer` is a separate Go module
+using `replace github.com/leonisauro/castui => ../..`; its test exercises only
+the public headless API. Its dependency list excludes Bubble Tea, Lip Gloss and
+`internal/tui`. Detailed staged boundaries and limits are in
+`docs/core-architecture.md`.

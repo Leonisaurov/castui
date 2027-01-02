@@ -798,3 +798,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Physical Roku, actual app icons, physical terminal graphics | NOT TESTED | No LAN or receiver used. Gallery intentionally uses text fallback for Kitty/SIXEL; physical terminal behavior remains unknown. |
 | Hosted exact-SHA workflows | PASS | Code SHA `9b25210dce68a61702a560d8deca0093377324f7`: CI 6/6 ([53223504977](https://github.com/Leonisaurov/castui/actions/runs/53223504977)), Termux Runtime 4/4 ([53223504925](https://github.com/Leonisaurov/castui/actions/runs/53223504925)), distribution 5/5 ([53223504987](https://github.com/Leonisaurov/castui/actions/runs/53223504987)). |
 | Next slice | NOT STARTED | Reusable Go playback/device core extraction after owner review; no extraction in this phase. |
+
+## Phase LXIV — first public Go core slice
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Presentation-neutral public package | PASS — source/API | `pkg/core`: value device/capability/state types; opaque stable IDs; categorized errors without raw adapter text; no endpoint/protocol/credential/TUI fields. |
+| Core lifecycle and partial discovery | PASS — deterministic tests | Constructor performs no injected work; partial results remain `Complete=false`; close is idempotent and cancels discovery, opens and in-flight operations; concurrent sessions close independently. |
+| Real shared composition | PASS — source + CLI test | `internal/playback` owns Cast/Roku/DLNA connector registration and target mapping, shared by public core and current TUI composition. CLI `--list-devices` uses public core. TUI itself is not migrated. |
+| External headless consumer | PASS — separate Go module | `testdata/core-consumer` uses `replace ../..`, imports `pkg/core`, and exercises synthetic discover/load/play/status/shutdown. `go list -deps` returned 231 entries with no Bubble Tea, Lip Gloss or `internal/tui`. No LAN/socket is used. |
+| Local full suite/race/vet/build | PASS — Go 1.27.5 | Full `go test -p=1 ./...`; race for `pkg/core`; `go vet -p=1 ./...`; `go build -p=1 ./...`; one job and 1 GiB memory cap. |
+| Credentials/remote, media server, UI extraction | NOT IN THIS SLICE | Credential provider is not initialized or exported. Remote lifecycle, path/token ownership, queue/events and TUI state remain documented next stages. |
+| Hosted CI, Termux Runtime, distribution | PENDING | Run only after the implementation checkpoint is pushed; report exact SHA and 6/4/5 job results. |
+| Physical Roku/TV and LAN | NOT TESTED | No real receiver or discovery operation was run. |

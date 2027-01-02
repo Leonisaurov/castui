@@ -2789,3 +2789,65 @@ and distribution 5/5
 Each run belongs to code SHA `9b25210dce68a61702a560d8deca0093377324f7`.
 Next: owner review, then the planned reusable Go core extraction; extraction
 has not started.
+
+## Phase LXIV — first public Go core slice
+
+Checkpoint base: `4741b3fe90e802b80bad8bad2fd131b381c08896` on
+`work/product-maturation-distribution`. The public package
+`github.com/leonisauro/castui/pkg/core` now owns an explicit, headless
+composition boundary for discovery, opaque device identities, built-in
+streaming sessions and lifecycle. Its public values omit endpoint and
+protocol details, credentials, media URLs in state, and UI/terminal types.
+Construction only registers in-process factories; discovery, resolution and
+playback are explicit context-bearing calls. Partial scans preserve useful
+observations with `Complete=false`. Errors have stable categories and discard
+adapter strings. Core shutdown cancels in-flight scans, opens and session
+operations, then closes sessions once.
+
+`internal/playback` now owns Cast/Roku/DLNA connector registration and
+physical-capability to streaming-target mapping. The current CLI/TUI path uses
+that same composition through small `cmd/castui` wrappers; `--list-devices`
+uses the public core API. This is not a full TUI migration. Remote service and
+credential-provider injection, media server/token lifecycle, queue/history
+policy, event adaptation and TUI state remain staged boundaries in
+[`docs/core-architecture.md`](core-architecture.md). F1/F2 rendering and
+input were not changed.
+
+Local Go 1.27.5 Linux/amd64, one job, 1 GiB memory cap:
+
+```text
+$ go test -race -p=1 ./pkg/core -count=1 -timeout=2m
+ok   github.com/leonisauro/castui/pkg/core 1.027s
+
+$ go test -p=1 -count=1 -timeout=10m ./...
+ok   github.com/leonisauro/castui/internal/roku 10.965s
+ok   github.com/leonisauro/castui/internal/streaming 0.007s
+ok   github.com/leonisauro/castui/internal/termimage 0.756s
+ok   github.com/leonisauro/castui/internal/tui 60.536s
+ok   github.com/leonisauro/castui/internal/websocket 0.018s
+ok   github.com/leonisauro/castui/pkg/core 0.017s
+# exit 0; cmd/castui and preceding internal packages also passed
+
+$ (cd testdata/core-consumer && go test -p=1 -count=1 -timeout=3m ./...)
+ok   example.invalid/castui-core-consumer 0.011s
+
+$ (cd testdata/core-consumer && go list -deps -f '{{.ImportPath}}' . | rg 'bubbletea|lipgloss|internal/tui')
+# no matches
+$ wc -l /tmp/castui-core-consumer-deps.txt
+231 /tmp/castui-core-consumer-deps.txt
+
+$ go vet -p=1 ./...
+# exit 0
+
+$ go build -p=1 ./...
+# exit 0
+```
+
+No physical receiver, LAN, credential backend, listener or real media was
+used by the consumer example. The synthetic consumer injects discovery and a
+fake playback session; it exercises load/play/status/shutdown and separate
+session state. `go vet` and `go build` exited 0. Hosted qualification is
+pending for the implementation checkpoint; record exact run URLs after its
+pushed code SHA completes. Next: audit the API surface and exact hosted
+result, then continue the staged core boundary with an explicit remote-session
+provider and lifecycle in a separate increment.

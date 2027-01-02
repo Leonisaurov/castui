@@ -25,6 +25,7 @@ import (
 	"github.com/leonisauro/castui/internal/devicesvc"
 	"github.com/leonisauro/castui/internal/dlna"
 	"github.com/leonisauro/castui/internal/media"
+	"github.com/leonisauro/castui/internal/playback"
 	"github.com/leonisauro/castui/internal/remote"
 	"github.com/leonisauro/castui/internal/remote/androidtvadapter"
 	"github.com/leonisauro/castui/internal/remote/androidtvremote"
@@ -35,6 +36,7 @@ import (
 	"github.com/leonisauro/castui/internal/streaming"
 	"github.com/leonisauro/castui/internal/termimage"
 	"github.com/leonisauro/castui/internal/tui"
+	publiccore "github.com/leonisauro/castui/pkg/core"
 )
 
 var (
@@ -200,20 +202,27 @@ func run() error {
 	}
 
 	if *listDevices {
-		devices, err := device.Discover(ctx)
+		app, err := publiccore.New(publiccore.Options{})
+		if err != nil {
+			return fmt.Errorf("configurar núcleo: %w", err)
+		}
+		defer app.Close()
+		discovered, err := app.Discover(ctx)
 		if err != nil {
 			return fmt.Errorf("descubrir dispositivos: %w", err)
 		}
-		debugf("DISCOVER found %d devices", len(devices))
-		for _, d := range devices {
-			debugf("DISCOVER device kind=%s name=%q host=%s model=%q id=%q hint=%q", d.Kind, d.Name, d.Addr(), d.Model, d.ID, d.Hint)
-			line := fmt.Sprintf("[%s] %s", d.Kind, d.String())
-			if d.Hint != "" {
-				line += "  ↳ " + d.Hint
+		debugf("DISCOVER found %d devices complete=%t", len(discovered.Devices), discovered.Complete)
+		for _, d := range discovered.Devices {
+			label := d.Name
+			if d.Model != "" {
+				label += " (" + d.Model + ")"
 			}
-			fmt.Println(line)
+			fmt.Printf("[%s] %s\n", d.Kind, label)
 		}
-		if len(devices) == 0 {
+		if !discovered.Complete {
+			fmt.Fprintln(os.Stderr, "castui: descubrimiento parcial; pueden faltar dispositivos")
+		}
+		if len(discovered.Devices) == 0 {
 			fmt.Fprintln(os.Stderr, "castui: no se encontraron dispositivos multimedia")
 		}
 		return nil
@@ -479,54 +488,22 @@ func newStreamingService(policies ...*atomic.Bool) (*streaming.Service, error) {
 	if len(policies) > 0 {
 		dlnaPolicy = policies[0]
 	}
-	service := streaming.New()
-	registrations := []struct {
-		protocol  string
-		connector streaming.Connector
-	}{
-		{"cast", func(ctx context.Context, target streaming.Target, endpoint streaming.Endpoint) (streaming.Session, error) {
-			return cast.NewSession(ctx, cast.Device{Name: target.Name, Host: endpoint.Host, Port: endpoint.Port})
-		}},
-		{"roku-ecp", func(ctx context.Context, _ streaming.Target, endpoint streaming.Endpoint) (streaming.Session, error) {
-			return roku.NewSessionClient(ctx, roku.NewClient(endpoint.Host, endpoint.Port))
-		}},
-		{dlna.Protocol, func(ctx context.Context, _ streaming.Target, endpoint streaming.Endpoint) (streaming.Session, error) {
-			return dlna.NewSession(ctx, dlna.SessionConfig{
-				AVTransportServiceType:       endpoint.Metadata[dlna.MetadataAVTransportServiceType],
-				AVTransportControlURL:        endpoint.Metadata[dlna.MetadataAVTransportControlURL],
-				ConnectionManagerServiceType: endpoint.Metadata[dlna.MetadataConnectionManagerServiceType],
-				ConnectionManagerControlURL:  endpoint.Metadata[dlna.MetadataConnectionManagerControlURL],
-				AssumeNearEndStopIsFinish:    dlnaPolicy != nil && dlnaPolicy.Load(),
-			})
-		}},
+	var finishPolicy func() bool
+	if dlnaPolicy != nil {
+		finishPolicy = dlnaPolicy.Load
 	}
-	for _, registration := range registrations {
-		if err := service.Register(registration.protocol, registration.connector); err != nil {
-			return nil, err
-		}
-	}
-	return service, nil
+	return playback.NewService(finishPolicy)
 }
 
 func streamingTarget(dev device.Device) streaming.Target {
-	physical := dev.Physical()
-	target := streaming.Target{ID: physical.ID, Name: physical.PreferredName()}
-	for _, capability := range physical.StreamingEndpoints() {
-		target.Endpoints = append(target.Endpoints, streaming.Endpoint{
-			Protocol: capability.Protocol,
-			Host:     capability.Endpoint.Host,
-			Port:     capability.Endpoint.Port,
-			Metadata: capability.Metadata,
-		})
-	}
-	return target
+	return playback.Target(dev)
 }
 
 func openStreamingSession(ctx context.Context, service *streaming.Service, dev device.Device) (streaming.Session, streaming.Endpoint, error) {
 	if service == nil {
 		return nil, streaming.Endpoint{}, fmt.Errorf("streaming service is nil")
 	}
-	return service.Open(ctx, streamingTarget(dev))
+	return playback.Open(ctx, service, dev)
 }
 
 // newStreamingSession is retained for call-site compatibility and focused
