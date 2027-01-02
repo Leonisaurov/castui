@@ -960,3 +960,29 @@ Fresh controlling PTY ANSI/PNG captures for 100x30, 100x40, 120x45, 60x24 and 40
 Local verification: full Go suite, selected race, vet and build pass. Source SHA `153299160c3887bda157443badbec8520a7c4ec5` is pushed on the product branch. Hosted exact-SHA CI 6/6 (run 53258961891), Termux Runtime 4/4 (run 53258961935) and distribution 5/5 (run 53258961914) passed; all 15 jobs match the code SHA. No merge/release or physical validation.
 
 Next: review the editor interaction and evidence, then add any further panel move/resize operations only through the same reversible draft and shared geometry. Free drag/drop remains deferred until keyboard and mouse geometry, persistence failure, cancellation and compact fallback are separately covered. GUI/APK/FFI are out of scope.
+
+## Phase LXXII checkpoint — responsive editor and remote presentation
+
+The editor detects a resize below 48x16 while active, suspends all edit
+controls, renders a visible Escape cancellation instruction, ignores hidden
+actions, and cancels the draft without touching a device. A 120x45 controlling
+PTY was resized to 30x12 and 20x10 while edit mode was open.
+
+The remote panel height is a persisted 14–28-cell preference, default 22.
+F2 caps it to available height after heading and footer. Controller section
+labels and gallery dividers default off and can be toggled in Appearance; the
+remote layout and grid click geometry use the same render plan. Gallery focus
+edges span the icon rows as well as the filled app-name row. F2 app tiles
+continue to use Unicode/text fallback when Kitty or SIXEL is selected, because
+multi-placement cleanup and native terminal behavior have not been qualified.
+
+See [`docs/evidence/castui-lxxii-responsive-editor-and-remote.md`](evidence/castui-lxxii-responsive-editor-and-remote.md) and the versioned current-source ANSI/PNG set in `docs/evidence/castui-lxxii/`. F1/F2, launcher, and tiny editor real controlling-PTY captures use synthetic media, loopback Roku, and in-memory app fixtures. No physical terminal or device validation is claimed.
+
+Next: protocol-gated keyboard text entry/deletion/submit for Roku and Android adapters only when their capabilities support it. Preserve local backspace, no synthetic LG/Samsung controls, and independent remote/playback identity.
+
+
+## Phase LXXII qualification — exact-source checkpoint
+
+Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
+
+The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.

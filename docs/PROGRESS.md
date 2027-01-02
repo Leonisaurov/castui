@@ -3162,3 +3162,39 @@ From the modular preset, `e` opens an edit-only preview. The keyboard editor mov
 The stale status pixels in the prior editor PNG came from the evidence ANSI renderer not honoring CSI erase-display. The actual PTY emitted the clear sequence; the evidence converter now implements it and the fresh editor capture is clean. This was not a reproduced production TUI overlay.
 
 Evidence and exact commands are in [`docs/evidence/castui-lxxi-layout-editor.md`](evidence/castui-lxxi-layout-editor.md), with ANSI and PNG captures under `docs/evidence/castui-lxxi-workbench/`. Full Go suite, focused race, vet and build passed locally under the 1 GiB/one-job cap. Exact-SHA hosted qualification passed: CI 6/6 ([53258961891](https://github.com/LeonisauroV/castui/actions/runs/53258961891)), Termux Runtime 4/4 ([53258961935](https://github.com/LeonisauroV/castui/actions/runs/53258961935)) and distribution 5/5 ([53258961914](https://github.com/LeonisauroV/castui/actions/runs/53258961914)); all 15 jobs passed. Physical devices, LAN and hardware terminal graphics remain NOT TESTED.
+
+## Phase LXXII — small-terminal editor and remote/gallery presentation
+
+The workbench editor remains recoverable when resized below 48x16 while open:
+it suspends draft controls, shows a visible Escape cancellation instruction,
+ignores hidden controls and cancels without device calls. Regression and PTY
+flows enter at 120x45 and resize the active editor to 30x12 and 20x10.
+
+The wide workbench remote height is persisted and adjustable from 14 through
+28 cells, defaulting to 22. Full-screen F2 reserves its chrome and caps body
+height to the terminal. Decorative controller section rows and gallery
+separators default off and can be enabled in Appearance; they are actually
+omitted from the render when off. Gallery focus now marks both sides of the
+icon rows and fills the selected label while retaining the same tile hit box.
+
+Current-source PTYs cover F1 at 100x30, 100x40, 120x45, 160x50, 200x60 and
+40x18; F2 at 100x40, 120x45, 160x50, 200x60 and 40x18; a 20-app launcher at
+100x40 and 40x18; and the active editor after resize to 30x12 and 20x10. They
+use a synthetic FFmpeg MP4, loopback Roku fixture and in-memory remote/app
+fixtures. Raw ANSI, PTY output and faithful PNG renderings are versioned under
+`docs/evidence/castui-lxxii/`; these are not hardware-terminal photos.
+
+The launcher continues to fall back to Unicode/text when a preference asks for
+Kitty or SIXEL. Multi-placement ownership/cleanup is not implemented: Kitty
+cleanup is image-ID-wide and SIXEL lacks portable selective deletion. F1's
+image backend is unchanged. Physical Roku/Cast/DLNA, LAN, physical mouse/font
+behavior and native terminal image protocols remain NOT TESTED. Next requested
+slice: protocol-gated keyboard text entry, deletion and submit for Roku and
+Android only; do not add unsupported LG/Samsung controls.
+
+
+## Phase LXXII qualification — exact-source checkpoint
+
+Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
+
+The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.

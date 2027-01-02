@@ -903,3 +903,23 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Hosted exact-SHA CI / Termux / distribution | PASS — exact SHA `153299160c3887bda157443badbec8520a7c4ec5` | CI 6/6 ([53258961891](https://github.com/LeonisauroV/castui/actions/runs/53258961891)), Termux Runtime 4/4 ([53258961935](https://github.com/LeonisauroV/castui/actions/runs/53258961935)), distribution 5/5 ([53258961914](https://github.com/LeonisauroV/castui/actions/runs/53258961914)); all 15 jobs passed with matching exact run head. |
 | Physical Roku/Cast/DLNA, LAN, hardware terminal graphics | NOT TESTED | Synthetic fixtures and controlling PTY only. |
 | Free drag/drop | NOT STARTED | The keyboard-first editor is reversible; arbitrary drag/drop and further per-panel geometry remain future work. |
+
+## Phase LXXII — responsive editor and remote presentation
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Editor resized to tiny terminal | PASS — TUI + controlling PTY | At 30x12 and 20x10, the active draft suspends its unavailable controls, visibly shows Escape cancellation, ignores arrow edits and cancels with zero remote commands. |
+| Remote height | PASS — config/settings/TUI | Persisted 14–28 cells, default 22; F2 reserves chrome and bounds height to viewport. Home, D-pad, transport, stop/volume, seek and footer stay within computed geometry. |
+| Decorative section rows | PASS — setting + rendered geometry | Controller grouping labels default off and Appearance can enable them; optional rows render only when enabled. |
+| Gallery spacing and focus | PASS — production view/input test | Dividers default off and are optional. Selected tile has visible side frame on icon lines and a filled label; click targets stay on shared tile geometry. |
+| F1/F2/launcher PTY | PASS — visual and fixture interaction | Current-source ANSI/PNG at F1 100x30,100x40,120x45,160x50,200x60,40x18; F2 controller 100x40,120x45,160x50,200x60,40x18; launcher 100x40 and 40x18 with 20 synthetic apps including duplicate names and a called 404 fallback. Tiny editor resize captures 30x12 and 20x10. Artifacts: `docs/evidence/castui-lxxii/`. |
+| Kitty/SIXEL gallery placements | NOT TESTED / fallback retained | F2 uses Unicode/text to avoid shared Kitty ID deletion or nonselective SIXEL cleanup. F1 backend is unchanged. No physical graphics protocol claim. |
+| Physical device/terminal, LAN | NOT TESTED | Only synthetic FFmpeg, loopback Roku, in-memory remote and controlling PTY. |
+| Next slice | NOT STARTED | Protocol-gated remote text entry, deletion and submit for Roku/Android where advertised; no unsupported LG/Samsung controls. |
+
+
+## Phase LXXII qualification — exact-source checkpoint
+
+Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
+
+The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.

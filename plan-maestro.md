@@ -632,3 +632,26 @@ The editor is launched with `e` from the modular workbench. Its local draft prev
 Production-model regressions, full Go suite, selected race, vet/build and current-source controlling PTY evidence are recorded in `docs/evidence/castui-lxxi-layout-editor.md`. The old PNG status overlap was caused by the evidence converter omitting CSI J erase-display semantics; a fresh raw PTY capture and corrected PNG show a clean editor frame.
 
 Hosted qualification of exact source SHA passed: CI run 53258961891 (6/6), Termux Runtime run 53258961935 (4/4), distribution run 53258961914 (5/5); all 15 jobs passed. Physical TV, Roku/DLNA/Cast, LAN and hardware terminal graphics remain NOT TESTED. The exact-SHA workflows were read back green; next product phase may extend the reversible editor using the same shared geometry, then separately qualify free drag/drop. No GUI/APK/FFI in this phase.
+
+## Phase LXXII — responsive edit viewport and remote hierarchy
+
+Tiny live resize does not leave the layout editor trapped: below 48x16, the
+draft controls suspend, Escape stays visible and cancels without device
+commands. Remote height is adjustable/persisted within 14–28 cells, default
+22; F2 bounds its available body to terminal geometry. Decorative remote rows
+and gallery separators are optional and off by default. The grid selection
+frame surrounds icon rows as well as the filled label, with hit/focus/scheduler
+geometry shared. Evidence is in
+`docs/evidence/castui-lxxii-responsive-editor-and-remote.md` and the attached
+current-source raw ANSI/PNG captures. The app gallery remains Unicode/text
+under Kitty/SIXEL preferences pending safe multi-placement cleanup; physical
+graphics and hardware remain NOT TESTED. Next: protocol-gated keyboard text
+entry/delete/submit for Roku and Android only, followed by further panel
+editing only through the reversible local draft model.
+
+
+## Phase LXXII qualification — exact-source checkpoint
+
+Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
+
+The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.
