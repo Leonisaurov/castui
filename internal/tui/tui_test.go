@@ -63,10 +63,81 @@ func (f *fakeRemoteSession) AppIcon(_ context.Context, appID string) ([]byte, er
 	}
 	for y := 0; y < 24; y++ {
 		for x := 0; x < 24; x++ {
-			if x < 12 || y < 12 {
+			img.Set(x, y, c)
+		}
+	}
+	// Distinct original category pictograms make PTY/gallery fixtures readable
+	// without copying a streaming brand's logo or depending on real app assets.
+	ink := color.RGBA{R: 248, G: 245, B: 226, A: 255}
+	shade := color.RGBA{R: 18, G: 28, B: 44, A: 255}
+	switch appID {
+	case "12", "13", "14": // generic newspaper
+		for y := 4; y < 21; y++ {
+			for x := 5; x < 19; x++ {
+				img.Set(x, y, ink)
+			}
+		}
+		for y := 6; y < 12; y++ {
+			for x := 7; x < 11; x++ {
 				img.Set(x, y, c)
-			} else {
-				img.Set(x, y, color.RGBA{R: 245, G: 190, B: 65, A: 255})
+			}
+		}
+		for _, y := range []int{6, 9, 12, 15, 18} {
+			for x := 12; x < 17; x++ {
+				img.Set(x, y, shade)
+			}
+		}
+	case "15": // ball with three simple seams
+		for y := 4; y < 20; y++ {
+			for x := 4; x < 20; x++ {
+				dx, dy := x-12, y-12
+				if dx*dx+dy*dy <= 56 {
+					img.Set(x, y, ink)
+					if dx*dx+dy*dy >= 44 || dx == 0 || dy == 0 || dx == dy || dx == -dy {
+						img.Set(x, y, shade)
+					}
+				}
+			}
+		}
+	case "16": // film frame
+		for y := 5; y < 19; y++ {
+			for x := 4; x < 20; x++ {
+				if y < 8 || y > 16 || x < 7 || x > 16 {
+					img.Set(x, y, ink)
+				} else {
+					img.Set(x, y, shade)
+				}
+			}
+		}
+		for y := 7; y < 17; y += 4 {
+			for x := 5; x < 7; x++ {
+				img.Set(x, y, shade)
+				img.Set(17+x-5, y, shade)
+			}
+		}
+	case "17": // music note
+		for y := 5; y < 19; y++ {
+			img.Set(15, y, ink)
+			if y < 8 {
+				img.Set(14, y, ink)
+				img.Set(16, y, ink)
+			}
+		}
+		for y := 16; y < 20; y++ {
+			for x := 7; x < 12; x++ {
+				if (x-9)*(x-9)+(y-18)*(y-18) <= 7 {
+					img.Set(x, y, ink)
+				}
+			}
+		}
+	default: // four-petal generic discovery tile
+		for _, center := range [][2]int{{8, 8}, {16, 8}, {8, 16}, {16, 16}} {
+			for y := center[1] - 2; y <= center[1]+2; y++ {
+				for x := center[0] - 2; x <= center[0]+2; x++ {
+					if (x-center[0])*(x-center[0])+(y-center[1])*(y-center[1]) <= 4 {
+						img.Set(x, y, ink)
+					}
+				}
 			}
 		}
 	}
