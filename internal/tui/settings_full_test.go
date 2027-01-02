@@ -174,6 +174,36 @@ func TestFullSettingsRemoteAppsViewPersistsAndRestores(t *testing.T) {
 	}
 }
 
+func TestFullSettingsWorkbenchLayoutPersistsAndRestores(t *testing.T) {
+	m, _ := newTestModel(t)
+	if got := m.currentWorkbenchLayout(); got != "classic" {
+		t.Fatalf("legacy/default workbench layout = %q, want classic", got)
+	}
+	m.fullSettingsOpen = true
+	m.fullSettingsTab = fullTabAppearance
+	m.fullSettingsIdx = 6
+	cmd := m.fullSettingsAdjust(1)
+	if cmd != nil || m.currentWorkbenchLayout() != "modular" {
+		t.Fatalf("layout switch should persist without starting a command: layout=%q cmd=%t", m.currentWorkbenchLayout(), cmd != nil)
+	}
+	state, err := config.Load()
+	if err != nil || state.Appearance.WorkbenchLayout != "modular" {
+		t.Fatalf("workbench setting did not persist: layout=%q err=%v", state.Appearance.WorkbenchLayout, err)
+	}
+	restored := New(context.Background(), Options{State: &state})
+	defer restored.Shutdown()
+	if got := restored.currentWorkbenchLayout(); got != "modular" {
+		t.Fatalf("reloaded layout = %q, want modular", got)
+	}
+	restored.fullSettingsTab = fullTabAppearance
+	restored.fullSettingsIdx = 6
+	restored.fullSettingsAdjust(-1)
+	state, err = config.Load()
+	if err != nil || state.Appearance.WorkbenchLayout != "classic" {
+		t.Fatalf("classic preset restore failed: layout=%q err=%v", state.Appearance.WorkbenchLayout, err)
+	}
+}
+
 func TestFullSettingsKeybindingCaptureConflictAndReset(t *testing.T) {
 	m, _ := newTestModel(t)
 	update(t, m, key("C"))

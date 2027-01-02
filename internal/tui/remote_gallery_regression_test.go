@@ -445,6 +445,59 @@ func TestRemoteGalleryClickCoordinatesAcrossCompactAndGridFrames(t *testing.T) {
 	}
 }
 
+func TestRemoteGalleryGridSeparatorIsNotClickable(t *testing.T) {
+	newModel := func(t *testing.T) (*Model, *fakeRemoteSession, int, int, int) {
+		t.Helper()
+		m, sess := newInlineRemoteModel(t, 100, 40)
+		sess.extra = append(sess.extra, remote.CmdLaunchApp)
+		m.tab().workspace.mode = workspaceRemote
+		m.remoteOpen, m.remoteAppMode, m.remoteAppLoaded = true, true, true
+		m.cfgAppearance.RemoteAppsView = "grid"
+		m.cfgAppearance.ImageBackend = "none"
+		m.remoteAppList = []remote.App{
+			{ID: "11", Name: "AlphaApp"},
+			{ID: "13", Name: "BetaApp"},
+			{ID: "14", Name: "GammaApp"},
+			{ID: "15", Name: "DeltaApp"},
+			{ID: "16", Name: "EpsilonApp"},
+		}
+		m.remoteAppIdx = 1
+		plain := stripANSI(m.View().Content)
+		lines := strings.Split(plain, "\n")
+		for y, line := range lines {
+			if strings.Contains(line, "BetaApp") {
+				x := strings.Index(line, "BetaApp")
+				if y+1 >= len(lines) || x >= len([]rune(lines[y+1])) || []rune(lines[y+1])[x] != ' ' {
+					t.Fatalf("expected a blank cell separator below BetaApp at x=%d y=%d: %q", x, y+1, lines)
+				}
+				return m, sess, x, y, y + 1
+			}
+		}
+		t.Fatalf("BetaApp is not visible in rendered frame: %q", plain)
+		return nil, nil, 0, 0, 0
+	}
+
+	t.Run("visible app label still launches exact ID once", func(t *testing.T) {
+		m, sess, x, y, _ := newModel(t)
+		_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+		if cmd == nil {
+			t.Fatalf("visible BetaApp click missed: hits=%+v", m.layout().appHits)
+		}
+		update(t, m, cmd())
+		if len(sess.calls) != 1 || sess.calls[0] != string(remote.CmdLaunchApp) || len(sess.args) != 1 || sess.args[0] != "13" {
+			t.Fatalf("visible BetaApp click dispatched calls=%v args=%v", sess.calls, sess.args)
+		}
+	})
+
+	t.Run("blank row separator does not launch", func(t *testing.T) {
+		m, sess, x, _, separatorY := newModel(t)
+		_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: x, Y: separatorY, Action: tuiMousePress, Button: tuiMouseLeft})
+		if cmd != nil || len(sess.calls) != 0 {
+			t.Fatalf("blank separator click launched app: cmd=%t calls=%v args=%v hits=%+v", cmd != nil, sess.calls, sess.args, m.layout().appHits)
+		}
+	})
+}
+
 func TestRemoteGalleryMissingIconUsesCenteredFullSizeFallback(t *testing.T) {
 	m, _ := newInlineRemoteModel(t, 100, 40)
 	m.tab().workspace.mode = workspaceRemote

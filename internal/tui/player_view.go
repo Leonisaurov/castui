@@ -202,6 +202,11 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	if innerW >= 72 {
 		tileCells = 16
 	}
+	if m.modularWorkbenchEnabled() && innerW >= 60 {
+		// The wide workbench reserves a generous media area; retain the
+		// artwork's aspect ratio while using that space more intentionally.
+		tileCells = 24
+	}
 	tileW := tileCells + 2 // artwork plus a deliberate text gutter
 	// Under 18 rows, the player shares the screen with four lines of
 	// workspace chrome. Favor the title, confirmed time and controls over

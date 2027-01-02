@@ -144,6 +144,23 @@ func (m *Model) currentRemoteAppsView() string {
 	return config.NormalizeRemoteAppsView(m.cfgAppearance.RemoteAppsView)
 }
 
+func (m *Model) currentWorkbenchLayout() string {
+	return config.NormalizeWorkbenchLayout(m.cfgAppearance.WorkbenchLayout)
+}
+
+func cycleWorkbenchLayout(cur string, delta int) string {
+	values := []string{"classic", "modular"}
+	idx := 0
+	for i, value := range values {
+		if value == config.NormalizeWorkbenchLayout(cur) {
+			idx = i
+			break
+		}
+	}
+	idx = ((idx+delta)%len(values) + len(values)) % len(values)
+	return values[idx]
+}
+
 func (m *Model) activeVisualDeviceID() string {
 	if tb := m.tab(); tb != nil {
 		physical := tb.dev.Physical()
@@ -356,7 +373,7 @@ func (m *Model) fullSettingsAdjust(delta int) tea.Cmd {
 				m.fullSettingsMsg = "fotograma de este dispositivo: " + next
 				cmd = m.reloadActiveVideoArtwork()
 			}
-		} else {
+		} else if m.fullSettingsIdx == 5 {
 			next := cycleSetting(m.currentDeviceImageBackend(), []string{"global", "auto", "none", "unicode", "sixel", "kitty"}, delta)
 			value := next
 			if next == "global" {
@@ -364,6 +381,14 @@ func (m *Model) fullSettingsAdjust(delta int) tea.Cmd {
 			}
 			if m.setActiveDeviceAppearance("image_backend", value) {
 				m.fullSettingsMsg = "backend de este dispositivo: " + next
+			}
+		} else if m.fullSettingsIdx == 6 {
+			next := cycleWorkbenchLayout(m.currentWorkbenchLayout(), delta)
+			m.cfgAppearance.WorkbenchLayout = next
+			if next == "modular" {
+				m.fullSettingsMsg = "distribución principal: modular ancha"
+			} else {
+				m.fullSettingsMsg = "distribución principal: clásica"
 			}
 		}
 		m.saveConfig()
@@ -641,7 +666,8 @@ func (m *Model) fullSettingsRows(inner int) []string {
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 3, "vista de aplicaciones", m.currentRemoteAppsView(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 4, "fotograma del dispositivo", m.currentDeviceVideoArtwork(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 5, "backend del dispositivo", m.currentDeviceImageBackend(), inner))
-		// Keep the five preference rows as the complete compact content. The
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 6, "distribución principal", m.currentWorkbenchLayout(), inner))
+		// Keep preference rows as compact content. The
 		// old renderer hint consumed the last line at 40x18 and pushed Settings
 		// outside the viewport; global inheritance is already explicit in both
 		// per-device row values.

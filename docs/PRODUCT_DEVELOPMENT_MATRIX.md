@@ -848,7 +848,7 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Shared gallery geometry over size/mode sweep | PASS — 88 deterministic cases | Width 40..140 step 10 × heights 18, 24, 40, 50 × ASCII/Unicode. Twenty cached PNG fixtures use 3 source aspect ratios; last scroll window, visible labels/footer, hit bounds/identity, scheduler equivalence and zero render/resize commands checked. |
 | Current-source F2 PTY | PASS — visual capture only | Real controlling PTY output and faithful PNG at 100x40 and 120x45; second row/footer visible and synthetic ID18 “Sin icono” 404 observed. Raw ANSI, render commands and hashes in `docs/evidence/castui-lxvii-gallery-frame.md`. |
 | Targeted gallery/grid/launch tests | PASS — Go 1.27.5 | Five focused tests include spatial selection and exact-ID primary click routing. |
-| Modular player/remote/files workbench preset | NOT STARTED | Next slice needs a shared layout/input/focus budget for browser and player seek geometry. Current independent F1/F2/F3 paths remain unchanged. |
+| Modular player/remote/files workbench preset | PASS — current increment | Phase LXIX adds a persisted classic/modular selector and one frame plan for player seek, narrow right remote and cached files preview; compact fallback remains classic. |
 | Physical Roku/app catalog, LAN, terminal image protocol | NOT TESTED | Synthetic cached artwork and fake ECP only; no device or LAN access. |
 | Hosted CI/Termux Runtime/distribution | PASS — exact code SHA `624f6d6cbcdbe556da3d1e9e5a86dc8f87e11e67` | CI 6/6 ([53243766672](https://github.com/LeonisauroV/castui/actions/runs/53243766672)), Termux Runtime 4/4 ([53243766671](https://github.com/LeonisauroV/castui/actions/runs/53243766671)), distribution 5/5 ([53243766673](https://github.com/LeonisauroV/castui/actions/runs/53243766673)); all run heads match code SHA. |
 
@@ -863,4 +863,17 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Full Go suite / race / vet / build | PASS — local Go 1.27.5 | Full suite, targeted TUI race, vet and build under one-job/1-GiB cap. Exact commands are in `docs/evidence/castui-lxviii-hit-test.md`. |
 | Physical receiver, LAN, real catalog and hardware terminal graphics | NOT TESTED | No receiver, LAN or physical terminal was used. |
 | Hosted exact-SHA CI/Termux/distribution | PASS — code SHA `a687cd99e0f9d761bd66bd057791781499d7e631` | CI 6/6 ([53246922040](https://github.com/LeonisauroV/castui/actions/runs/53246922040)), Termux Runtime 4/4 ([53246922026](https://github.com/LeonisauroV/castui/actions/runs/53246922026)), distribution 5/5 ([53246921995](https://github.com/LeonisauroV/castui/actions/runs/53246921995)); all 15 jobs completed successfully at the exact code SHA. |
-| Modular player/controller/files workbench | NOT STARTED | Next UI slice: shared draw/focus/hit/seek geometry while preserving F1/F2/F3 and compact fallback. |
+| Modular player/controller/files workbench | PASS — Phase LXIX | Shared frame plan positions player seek, narrow remote hit layout and cached files preview; compact fallback stays in the existing player. |
+
+## Phase LXIX — modular playback workbench
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Grid spacer activation | PASS — production-model regression | Before correction, the blank row after BetaApp launched ID 13. A click on its measured visible label still launches once; the immediately following separator row is inert. |
+| Persisted workbench choice | PASS — config/settings test | Classic is the backward-compatible default; Appearance can select modular or restore classic; invalid values normalize to classic. Selection performs no remote/session action. |
+| Wide shared composition | PASS — deterministic TUI fixture | 100x40 and 120x45 share a player/seek, remote and file-region plan. A remote click routes to the remote adapter and leaves playback position/seek untouched; resize issues no remote command. |
+| Compact fallback | PASS — deterministic TUI fixture | 60x24 and 40x18 do not activate the modular frame and retain the existing F1 view; resize issues no remote command. |
+| Real-source PTY frames | PASS — visual only | Current F1 production view with generated FFmpeg landscape, local loopback Roku fixture and in-memory remote fixture at 100x40, 120x45, 60x24 and 40x18. ANSI + faithful PNGs are in `docs/evidence/castui-lxix/`; input behavior is covered separately. |
+| Free drag/drop and panel-specific persistence | NOT IN THIS SLICE | Preset is selectable/resettable; arbitrary movement/resizing is a later, separately qualified edit mode. |
+| Physical Roku, DLNA/TV, LAN, device artwork and hardware terminal graphics | NOT TESTED | Only synthetic media, fixtures and a controlling PTY were used. |
+| Hosted CI / Termux Runtime / distribution | PENDING | Qualify exact pushed source SHA after local suite, race, vet and build. |

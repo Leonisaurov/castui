@@ -203,6 +203,18 @@ func TestRemoteAppsViewDefaultsAutoAndNormalizes(t *testing.T) {
 	}
 }
 
+func TestWorkbenchLayoutDefaultsClassicAndNormalizes(t *testing.T) {
+	for input, want := range map[string]string{"": "classic", "classic": "classic", "modular": "modular", "unknown": "classic"} {
+		if got := NormalizeWorkbenchLayout(input); got != want {
+			t.Errorf("NormalizeWorkbenchLayout(%q) = %q, want %q", input, got, want)
+		}
+	}
+	legacy := Migrate(State{})
+	if legacy.Appearance.WorkbenchLayout != "classic" {
+		t.Fatalf("legacy workbench layout = %q, want classic", legacy.Appearance.WorkbenchLayout)
+	}
+}
+
 func TestDeviceAppearanceOverridesAreOptionalAndSanitized(t *testing.T) {
 	state := Migrate(State{DeviceAppearance: map[string]DeviceAppearance{
 		"fixture-a": {ImageBackend: "kitty", VideoArtwork: "off"},

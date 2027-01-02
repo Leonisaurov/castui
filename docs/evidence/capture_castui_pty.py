@@ -10,6 +10,7 @@ if pid==0:
   e['CASTUI_PTY_REMOTE']='1'
   if mode != 'f2-controller': e['CASTUI_PTY_REMOTE_APPS']='1'
  else: e['CASTUI_PTY_PLAYBACK']='1'
+ if mode == 'f1-workbench': e['CASTUI_PTY_WORKBENCH']='1'
  binary=os.environ.get('CASTUI_PTY_TEST_BIN', './.castui-tui-pty.test')
  os.execve(binary,[binary,'-test.v','-test.count=1','-test.run','^'+test+'$'],e)
 os.close(s); data=bytearray(); end=time.time()+8

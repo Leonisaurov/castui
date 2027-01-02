@@ -858,12 +858,11 @@ The full size/mode sweep, commands, pre-fix failure, current PTY output and
 hashes are in `docs/evidence/castui-lxvii-gallery-frame.md`. Both 100x40 and
 120x45 captures show the second row and footer within their PTY frames.
 
-The configurable wide workbench remains the next independent UI increment:
-player/artwork upper left, narrow controller right, optional files below when
-the height budget allows. It should preserve one geometry for draw/focus/hit
-and seek input, and retain independent F1/F2/F3 navigation with compact
-fallback. It is not implemented by this correction. Physical Roku, real app
-catalog, LAN and hardware graphics remain NOT TESTED.
+The configurable wide workbench is implemented in Phase LXIX below: player
+and artwork upper left, narrow controller right, and cached files below when
+the height budget allows. It uses one geometry plan for panel placement, seek
+and remote hit routing, with the existing player view as compact fallback.
+Physical Roku, real app catalog, LAN and hardware graphics remain NOT TESTED.
 
 ## Phase LXVIII checkpoint — gallery click geometry (2027-01-02)
 
@@ -888,3 +887,27 @@ player/artwork and files on the left, narrow remote controller on the right,
 with a shared geometry plan for rendering, focus, mouse and seek. F1/F2/F3
 remain the compact fallback until qualified. No physical device, LAN or
 terminal graphics protocol was tested.
+
+## Phase LXIX checkpoint — first modular workbench preset (2027-01-02)
+
+The owner-approved first preset is selectable in Appearance settings and can
+be reset to Classic. On terminals at least 100x30 it places the expanded
+player/artwork at upper left, the existing compact Roku controller in a
+narrow right column, and a read-only preview of already cached files below
+the player. It does not initialize a session, query the filesystem or send a
+device command when selected or resized. One layout plan records the player,
+controller and file rectangles; the child seek and remote hit geometry are
+translated from that plan. Arbitrary panel drag/drop and panel-level persisted
+size/position are intentionally later work.
+
+The final F2 grid spacer row is outside app hit geometry. A production-model
+test uses coordinates measured from the actual rendered BetaApp label and
+following blank cell: label launches ID 13 once; separator launches nothing.
+
+Current-source controlling PTY captures with FFmpeg-generated synthetic
+landscape, loopback Roku and in-memory remote fixture are versioned in
+`docs/evidence/castui-lxix/` (100x40, 120x45, 60x24 and 40x18; raw ANSI and
+faithfully rendered PNG). These are local synthetic UI frames, not physical
+receiver or terminal validation. Compact terminals preserve the legacy
+player view. Hosted qualification for this exact phase is recorded in the
+Phase LXIX matrix after the checkpoint is pushed.

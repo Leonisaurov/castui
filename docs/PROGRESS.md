@@ -3070,6 +3070,35 @@ Local Linux amd64, Go 1.27.5, serial one-job and 1 GiB cap:
   and distribution 5/5 ([53246921995](https://github.com/LeonisauroV/castui/actions/runs/53246921995)).
   All 15 jobs completed successfully with the exact code SHA.
 
-The modular player/controller/files workbench remains NOT STARTED. It is the
-next UI slice and needs shared geometry/focus/hit/seek budgeting. This
-checkpoint closes the reproduced accidental-launch defect first.
+The modular player/controller/files workbench is implemented in Phase LXIX
+below. This checkpoint closes the reproduced accidental-launch defect first.
+
+## Phase LXIX — modular player, remote and files preset
+
+The F2 gallery grid had one remaining hit-bound defect: each tile's target
+included the blank separator row after its app label. A production-model test
+measured the visible BetaApp label and the next empty cell at 100x40. Before
+the correction, both clicks dispatched Beta's launch (ID 13); now only the
+visible label/icon rows are interactive, and the separator does nothing.
+
+The first selectable modular preset is now available in Appearance settings.
+It places a larger player/artwork panel at upper left, a narrow controller at
+right, and a read-only preview of the already cached file list below the
+player when height permits. The shared workbench frame plan supplies the
+player seek frame, remote controller origin and file preview bounds. Choosing
+or resizing the preset performs no playback, filesystem or remote operation;
+the compact 60x24 and 40x18 terminals retain the existing player layout.
+Appearance settings can restore the classic layout. Free panel dragging and
+per-panel persistence remain future work.
+
+Current-source controlling-PTY output from the production TUI, with a
+synthetic FFmpeg landscape and loopback Roku plus in-memory remote fixture, is
+stored in [`docs/evidence/castui-lxix-workbench.md`](evidence/castui-lxix-workbench.md).
+The 100x40 and 120x45 captures show the enlarged artwork/player, remote and
+file preview. 60x24 and 40x18 captures show the compact fallback. They are
+faithful PNG renderings of captured ANSI, not photos of a physical terminal.
+
+The gallery separator regression and modular layout/configuration cases pass
+in focused repeated tests. Full-suite, race, vet/build and hosted exact-SHA
+results will be recorded with the pushed checkpoint. Roku/DLNA/TV, LAN, real
+app catalog and physical terminal graphics remain NOT TESTED.

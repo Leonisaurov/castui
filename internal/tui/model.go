@@ -442,6 +442,10 @@ type Model struct {
 	// mainSeekGeom describes the drawn bar of the latest View(); a click
 	// before any render (or after resize, which clears it) is ignored.
 	mainSeek *mainSeekGeom
+	// workbench stores the common per-render region plan for the modular wide
+	// player/controller/files composition. Its rectangles are shared by panel
+	// placement and the child seek/remote geometries.
+	workbench *modularWorkbenchLayout
 	// pendingSeek is set by nowPlayingNew during a render and consumed by
 	// mainView2 (frame-relative -> absolute) immediately after; it is never
 	// read across frames by mouse handling (that uses mainSeek).

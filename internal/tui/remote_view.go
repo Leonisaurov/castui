@@ -349,7 +349,10 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 					labels = append(labels, padTo(label, plan.cellWidth))
 					x0 := col * (plan.cellWidth + gap)
 					x1 := min(innerWidth-1, x0+plan.cellWidth-1)
-					rows = append(rows, remoteAppPanelRow{index: i, id: app.ID, line: y0, end: y0 + plan.iconHeight + 1, x0: x0, x1: x1})
+					// The hit covers the actual icon rows and the label row. The
+					// following blank line is only spacing between grid rows and
+					// must never activate the preceding app.
+					rows = append(rows, remoteAppPanelRow{index: i, id: app.ID, line: y0, end: y0 + plan.iconHeight, x0: x0, x1: x1})
 				}
 				for line := 0; line < plan.iconHeight; line++ {
 					cells := make([]string, 0, len(icons))

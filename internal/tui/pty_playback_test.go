@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -95,6 +96,26 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	if len(tb.artwork) == 0 {
 		t.Fatal("F1 did not accept the generated local frame")
 	}
+	if os.Getenv("CASTUI_PTY_WORKBENCH") == "1" {
+		// A second, in-memory remote adapter exposes the preset's right-hand
+		// controls. It shares the synthetic Roku identity but never touches the
+		// loopback playback receiver or the host network.
+		remoteSession := &fakeRemoteSession{}
+		attachRemoteSvc(t, m, remoteSession, "PTYWORKBENCH0001")
+		ptyWidth := 0
+		if size, _, ok := strings.Cut(os.Getenv("CASTUI_PTY_EXPECT_SIZE"), "x"); ok {
+			ptyWidth, _ = strconv.Atoi(size)
+		}
+		m.showRemoteInline = ptyWidth >= 100
+		m.cfgAppearance.WorkbenchLayout = "modular"
+		m.remoteFocus = "ok"
+		m.focusArea = focusTransport
+		m.browserList = []browserEntry{
+			{name: "..", up: true, dir: true},
+			{name: "Paisaje de prueba.mp4", path: mediaPath, size: 1_024_000, kind: kindVideo},
+			{name: "Siguiente muestra.mp4", path: mediaPath, size: 1_024_000, kind: kindVideo},
+		}
+	}
 
 	queriesBefore := receiver.queryCount()
 	p := tea.NewProgram(m)
@@ -106,6 +127,10 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	}
 	if tb.q.Len() != 2 || tb.q.Index() != 0 || !m.autoAdvance {
 		t.Fatalf("F1 queue fixture is not current/next with auto-advance enabled: len=%d current=%d auto=%v", tb.q.Len(), tb.q.Index(), m.autoAdvance)
+	}
+	if os.Getenv("CASTUI_PTY_VISUAL_ONLY") == "1" {
+		t.Logf("real F1 modular workbench PTY %dx%d; synthetic FFmpeg landscape; synthetic Roku playback and independent remote fixtures; queue=%d; ECP input keys=%v; screenshot-only run", m.width, m.height, tb.q.Len(), receiver.keys())
+		return
 	}
 	if !recoveryFlow {
 		time.Sleep(1200 * time.Millisecond)

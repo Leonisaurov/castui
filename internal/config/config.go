@@ -239,6 +239,10 @@ type Appearance struct {
 	// RemoteAppsView chooses the app launcher presentation: auto adapts to the
 	// terminal, grid uses tiles, and list uses a compact row list.
 	RemoteAppsView string `json:"remote_apps_view,omitempty"`
+	// WorkbenchLayout selects the main playback arrangement. The modular preset
+	// places the player/files on the left and a narrow remote on the right when
+	// the terminal is wide enough; classic preserves the legacy composition.
+	WorkbenchLayout string `json:"workbench_layout,omitempty"`
 	// Theme names a future palette; empty is the built-in theme.
 	Theme string `json:"theme,omitempty"`
 }
@@ -296,6 +300,15 @@ func NormalizeRemoteAppsView(value string) string {
 		return value
 	default:
 		return "auto"
+	}
+}
+
+func NormalizeWorkbenchLayout(value string) string {
+	switch value {
+	case "modular":
+		return value
+	default:
+		return "classic"
 	}
 }
 
@@ -369,6 +382,7 @@ func Migrate(st State) State {
 	st.Appearance.VideoArtwork = NormalizeVideoArtwork(st.Appearance.VideoArtwork)
 	st.Appearance.RemoteLayout = NormalizeRemoteLayout(st.Appearance.RemoteLayout)
 	st.Appearance.RemoteAppsView = NormalizeRemoteAppsView(st.Appearance.RemoteAppsView)
+	st.Appearance.WorkbenchLayout = NormalizeWorkbenchLayout(st.Appearance.WorkbenchLayout)
 	st.DeviceAppearance = SanitizeDeviceAppearance(st.DeviceAppearance)
 	st.Alignment = NormalizeAlignment(st.Alignment)
 	if len(st.PerScreenAlignment) > 0 {

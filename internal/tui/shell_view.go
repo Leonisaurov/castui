@@ -252,6 +252,10 @@ func (m *Model) mainView2(tb *tab) string {
 	// so the player is never clipped.
 	switch mode {
 	case "wide":
+		if m.modularWorkbenchEnabled() {
+			m.renderModularWorkbench(&b, tb)
+			break
+		}
 		if inline {
 			right, l := m.inlineRemoteBlock(tb)
 			rightW := lipgloss.Width(right)
