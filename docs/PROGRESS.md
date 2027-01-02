@@ -3033,3 +3033,11 @@ The wide modular workbench preset is NOT STARTED. The next bounded UI phase
 needs a common frame/interaction budget for the player, controller and browser
 before composition, so the existing independent F1/F2/F3 paths remain intact
 in this fix. No protocol behavior, session routing or receiver state changed.
+
+Exact code SHA `624f6d6cbcdbe556da3d1e9e5a86dc8f87e11e67` passed the hosted CI
+workflow 6/6 ([53243766672](https://github.com/LeonisauroV/castui/actions/runs/53243766672)),
+Termux Runtime 4/4 ([53243766671](https://github.com/LeonisauroV/castui/actions/runs/53243766671)),
+and distribution 5/5 ([53243766673](https://github.com/LeonisauroV/castui/actions/runs/53243766673)).
+Local Go 1.27.5 `go test -p=1 ./... -count=1 -timeout=180s`,
+`go vet -p=1 ./...`, and `go build -p=1 ./...` exited successfully. The
+focused 88-layout/routing regression suite also passed under `-race`.

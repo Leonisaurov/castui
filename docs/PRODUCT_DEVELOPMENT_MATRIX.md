@@ -850,4 +850,4 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Targeted gallery/grid/launch tests | PASS — Go 1.27.5 | Five focused tests include spatial selection and exact-ID primary click routing. |
 | Modular player/remote/files workbench preset | NOT STARTED | Next slice needs a shared layout/input/focus budget for browser and player seek geometry. Current independent F1/F2/F3 paths remain unchanged. |
 | Physical Roku/app catalog, LAN, terminal image protocol | NOT TESTED | Synthetic cached artwork and fake ECP only; no device or LAN access. |
-| Hosted CI/Termux Runtime/distribution | PENDING | Run after code/docs checkpoint push. |
+| Hosted CI/Termux Runtime/distribution | PASS — exact code SHA `624f6d6cbcdbe556da3d1e9e5a86dc8f87e11e67` | CI 6/6 ([53243766672](https://github.com/LeonisauroV/castui/actions/runs/53243766672)), Termux Runtime 4/4 ([53243766671](https://github.com/LeonisauroV/castui/actions/runs/53243766671)), distribution 5/5 ([53243766673](https://github.com/LeonisauroV/castui/actions/runs/53243766673)); all run heads match code SHA. |

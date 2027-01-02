@@ -1,5 +1,7 @@
 # CastUI Phase LXVII — F2 gallery frame correction
 
+Qualified code: [`624f6d6cbcdbe556da3d1e9e5a86dc8f87e11e67`](https://github.com/LeonisauroV/castui/commit/624f6d6cbcdbe556da3d1e9e5a86dc8f87e11e67), branch `work/product-maturation-distribution`.
+
 The previous checkpoint had a reproducible production `View` overflow with
 cached Unicode artwork: 100x40 emitted 64 rows (and a panel 94x58). Lip Gloss
 `Width` included border and padding, while the app tile planner treated its
@@ -23,7 +25,18 @@ ok github.com/leonisauro/castui/internal/tui 0.759s
 
 $ go test -p=1 ./internal/tui -run '^(TestRemoteGalleryLargeIconFrameStaysInsideTerminal|TestRemoteGalleryLargeTilesScrollFallbackAndFocusMarker|TestRemoteAppsVisibilityMatchesRenderedHitRowsAndDisabledImages|TestRemoteAppLauncherGridUsesStableIDsAndCompactList|TestInlineRemoteAppsPageFitsAfterResizeWithWorkspaceChrome)$' -count=1 -timeout=180s
 ok github.com/leonisauro/castui/internal/tui 0.777s
+
+$ go test -p=1 ./... -count=1 -timeout=180s
+PASS — all packages; internal/tui 58.207s; pkg/core 2.142s; exit 0
+
+$ go vet -p=1 ./... && go build -p=1 ./...
+PASS — both commands exit 0
+
+$ go test -race -p=1 ./internal/tui -run '^(TestRemoteGalleryLargeIconFrameStaysInsideTerminal|TestRemoteGalleryLargeTilesScrollFallbackAndFocusMarker|TestRemoteAppsVisibilityMatchesRenderedHitRowsAndDisabledImages|TestRemoteAppLauncherGridUsesStableIDsAndCompactList|TestInlineRemoteAppsPageFitsAfterResizeWithWorkspaceChrome)$' -count=1 -timeout=180s
+ok github.com/leonisauro/castui/internal/tui 6.274s
 ```
+
+Hosted exact-code-SHA results: CI 6/6 ([53243766672](https://github.com/LeonisauroV/castui/actions/runs/53243766672)), Termux Runtime 4/4 ([53243766671](https://github.com/LeonisauroV/castui/actions/runs/53243766671)), and distribution 5/5 ([53243766673](https://github.com/LeonisauroV/castui/actions/runs/53243766673)). All 15 jobs passed on the code SHA above.
 
 Before fix, the new test reproduced the reported failure 3/3:
 
