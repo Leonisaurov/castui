@@ -984,3 +984,16 @@ all 15 jobs have that exact head SHA. A docs-only follow-up records this result.
 | Exact-SHA hosted qualification | PASS — 15/15 | Code SHA `0ba72f47a0c4d24e58cb41e2e4f8dea02cea3b57`: [CI 6/6](https://github.com/Leonisaurov/castui/actions/runs/53282270209), [Termux Runtime 4/4](https://github.com/Leonisaurov/castui/actions/runs/53282270240), and [distribution 5/5](https://github.com/Leonisaurov/castui/actions/runs/53282270227). |
 | Physical devices and terminal graphics | NOT TESTED | No physical Roku/Cast/DLNA, LAN, Kitty/SIXEL, or owner terminal used. |
 | Next slice | NOT STARTED | Add an Apps workbench module with independent visibility/selection; preserve app identity, scroll, selection, and remote target; no launch while editing. Free drag/drop remains separate. |
+
+## Phase LXXVII — compact-accurate editor and Apps module
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Compact preview / shared geometry | PASS — production editor model | Resize to 60x24 and 80x28 labels the actual fallback. Width handle follows the real shared edge on either side. Remote height remains independent of player height. |
+| Apps module | PASS — config/TUI model | Optional hidden/left/right module, persisted width, side-by-side with Files or full lower area when Files is hidden; target is bound to device ID, protocol and endpoint. |
+| Stable app selection / launch | PASS — production Model.Update/View | Duplicate display names remain distinct by app ID. Scroll/focus/resize do not launch; stale targets, non-primary and chrome clicks are inert. Enter/primary click on visible row launches exactly once. |
+| Editor safety | PASS — production editor tests | App placement/width remain draft until explicit save; resize return-to-origin restores snapshot; editing sends no remote commands. |
+| PTY evidence | PASS — synthetic current-source | 120x45 modular Apps and editor ANSI/log plus PNG replay under `docs/evidence/castui-lxxvii/`; no physical display claim. |
+| Physical device / terminal / native graphics | NOT TESTED | Roku, Cast, DLNA, LAN, physical mouse, Kitty/SIXEL gallery placements. |
+| Exact-SHA hosted qualification | PASS — 15/15 | Code/evidence SHA `658aa377f7eccca82e2b7773a6edd190aa9827b0`: CI 6/6 [53287526466](https://github.com/LeonisauroV/castui/actions/runs/53287526466), Termux Runtime 4/4 [53287526464](https://github.com/LeonisauroV/castui/actions/runs/53287526464), distribution 5/5 [53287526468](https://github.com/LeonisauroV/castui/actions/runs/53287526468). |
+| Next slice | READY | Improve Apps module visual presentation using the existing F2 icon cache/lifecycle, keeping text fallback and deferring native Kitty/SIXEL multi-placement. |

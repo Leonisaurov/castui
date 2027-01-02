@@ -937,6 +937,42 @@ func TestWorkbenchAppsRemainVisibleWhenFilesHiddenAndAfterResize(t *testing.T) {
 	}
 }
 
+func TestWorkbenchAppsLowerPanelOrderingAndWidthHandleReverses(t *testing.T) {
+	panels := config.DefaultWorkbenchPanels()
+	panels.AppsSide = "left"
+	files, apps := workbenchLowerPlan(10, 90, panels)
+	if apps.X != 10 || files.X <= apps.X || apps.W == 0 || files.W == 0 {
+		t.Fatalf("left Apps geometry is not side-by-side with Files: files=%+v apps=%+v", files, apps)
+	}
+	panels.AppsSide = "right"
+	files, apps = workbenchLowerPlan(10, 90, panels)
+	if files.X != 10 || apps.X <= files.X || apps.X+apps.W != 100 {
+		t.Fatalf("right Apps geometry is not side-by-side with Files: files=%+v apps=%+v", files, apps)
+	}
+	m, session := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	_ = m.View()
+	savedPanels := m.cfgAppearance.WorkbenchPanels
+	m.layoutEditOpen = true
+	m.layoutEditDraft = config.DefaultWorkbenchPanels()
+	m.layoutEditDraft.AppsSide = "right"
+	start := m.layoutEditDraft
+	x, y := workbenchEditorPoint(t, m, "[A]")
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: x + 4, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	if m.layoutEditDraft.AppsWidth <= start.AppsWidth {
+		t.Fatalf("Apps width handle did not grow panel outward: start=%+v draft=%+v", start, m.layoutEditDraft)
+	}
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	if m.layoutEditDraft != start {
+		t.Fatalf("Apps width drag return did not restore pointer-down snapshot: start=%+v draft=%+v", start, m.layoutEditDraft)
+	}
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if len(session.calls) != 0 || m.cfgAppearance.WorkbenchPanels != savedPanels {
+		t.Fatalf("Apps preview changed persisted settings or remote state: calls=%v saved=%+v", session.calls, m.cfgAppearance.WorkbenchPanels)
+	}
+}
+
 func TestWorkbenchLayoutEditorPreviewHandleDragsSharedGeometry(t *testing.T) {
 	for _, tc := range []struct {
 		handle           string
