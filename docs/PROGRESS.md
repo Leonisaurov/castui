@@ -2920,6 +2920,23 @@ $ (cd testdata/core-consumer && go test -p=1 -count=1 ./...)
 ok example.invalid/castui-core-consumer 0.010s
 ```
 
+Final-source additional evidence:
+
+```text
+$ go test -race -p=1 ./pkg/core ./internal/dlna -count=1 -timeout=180s
+ok github.com/leonisauro/castui/pkg/core 3.207s
+ok github.com/leonisauro/castui/internal/dlna 3.038s
+
+$ go test -race -p=1 ./internal/tui -run '^(TestDLNASessionEventPumpAutoAdvancePolicies|TestRemoteGallery|TestRemoteApps|TestPTYF2RemoteDesign)$' -count=1 -timeout=180s
+ok github.com/leonisauro/castui/internal/tui 1.596s
+
+$ (cd testdata/core-consumer && go test -p=1 -count=1 -timeout=3m ./...)
+ok example.invalid/castui-core-consumer 0.012s
+
+$ (cd testdata/core-consumer && go list -deps ./... | rg 'bubbletea|lipgloss|internal/tui')
+# no matches; command printed: dependency-boundary: no Bubble Tea/Lip Gloss/internal/tui
+```
+
 Current-source PTY fixture evidence is stored in
 [`docs/evidence/castui-lxv-f2-apps-100x40.png`](evidence/castui-lxv-f2-apps-100x40.png),
 [`docs/evidence/castui-lxv-f2-apps-40x18.png`](evidence/castui-lxv-f2-apps-40x18.png)
@@ -2928,5 +2945,9 @@ faithfully to PNG with synthetic apps and a local fake Roku session, not a
 photo of a terminal or a physical Roku. The PTY screenshot run is visual-only;
 key/click/ID routing is covered by deterministic production-handler tests.
 Actual Roku, DLNA renderer, TV network, and physical terminal behavior remain
-NOT TESTED. Hosted CI/Termux/distribution results are recorded below after
-exact-SHA completion.
+NOT TESTED. Exact code SHA `2a67c46ccff877940e4eb8262c2015bb127f7211`
+passed hosted CI 6/6 ([53236586082](https://github.com/Leonisaurov/castui/actions/runs/53236586082)),
+Termux Runtime 4/4 ([53236586001](https://github.com/Leonisaurov/castui/actions/runs/53236586001)),
+and distribution 5/5 ([53236585995](https://github.com/Leonisaurov/castui/actions/runs/53236585995)).
+All 15 exact-SHA jobs completed successfully. The docs follow-up is a separate
+docs-only commit; code qualification remains pinned to the SHA above.

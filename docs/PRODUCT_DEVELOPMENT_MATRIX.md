@@ -823,6 +823,6 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | F2 controller labels and Settings viewport | PASS — regression tests | Redundant “NAVEGACIÓN”/“CRUCETA” headings removed from normal controller; 40x18 Settings stays within frame with explicit row scrolling. |
 | PTY app gallery images | PASS — current-source controlling PTY | [`castui-lxv-f2-apps-100x40.png`](evidence/castui-lxv-f2-apps-100x40.png) and [`castui-lxv-f2-apps-40x18.png`](evidence/castui-lxv-f2-apps-40x18.png), with raw ANSI. Synthetic ECP/apps/icons only; visual capture did not exercise live key/mouse input. |
 | External public-core consumer | PASS — separate module | `testdata/core-consumer` discovers/loads/status/closes without TUI dependencies; no network or credentials. |
-| Full suite, vet/build, race | PENDING exact final SHA | Results will be recorded after the final source audit and full rerun. |
+| Full suite, vet/build, race | PASS — exact source | Go 1.27.5 `go test -p=1 ./... -count=1 -timeout=180s`, `go vet -p=1 ./...`, `go build -p=1 ./...`; race: `pkg/core`, `internal/dlna`, and selected TUI cases passed. |
 | Physical Roku/DLNA, network and terminal graphics | NOT TESTED | No device, LAN or actual receiver used. |
-| Hosted exact-SHA CI/Termux/distribution | PENDING | Feature branch push only; no merge/release. |
+| Hosted exact-SHA CI/Termux/distribution | PASS — `2a67c46ccff877940e4eb8262c2015bb127f7211` | CI 6/6 ([53236586082](https://github.com/Leonisaurov/castui/actions/runs/53236586082)), Termux Runtime 4/4 ([53236586001](https://github.com/Leonisaurov/castui/actions/runs/53236586001)), distribution 5/5 ([53236585995](https://github.com/Leonisaurov/castui/actions/runs/53236585995)). Feature branch only; no merge/release. |
