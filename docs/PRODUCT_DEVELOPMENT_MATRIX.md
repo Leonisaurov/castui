@@ -785,3 +785,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Current-source PTY evidence | PASS — raw PTY ANSI + faithful PNG | F2 app gallery and F1 at 40x18 / 100x40; see `docs/evidence/castui-8cb1-pty-gallery.md`. F1 frame is generated from a synthetic MP4, but Unicode fallback is not a recognizable color poster. |
 | Physical Roku, actual app list/icons, terminal image backends | NOT TESTED | No LAN/device; Cloud ANSI/PTy renderer reported Unicode fallback. |
 | Hosted exact-SHA gates | PASS | Code SHA `8cb1c748e712f5120c90c7dca6595c543eb4647f`: CI 6/6 ([53219692432](https://github.com/Leonisaurov/castui/actions/runs/53219692432)), Runtime 4/4 ([53219692406](https://github.com/Leonisaurov/castui/actions/runs/53219692406)), distribution 5/5 ([53219692448](https://github.com/Leonisaurov/castui/actions/runs/53219692448)). |
+
+## Phase LXIII — safe gallery graphics and current color PTY evidence
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Gallery Kitty/SIXEL lifecycle | PASS — deterministic TUI fixture | Gallery falls back to text/Unicode rather than emitting per-row image placements with ambiguous cleanup. Identical icon bytes across multiple rows and resize/layout paths are covered. F1 remains on its configured backend and Kitty cleanup remains tested. |
+| Icon request failure teardown | PASS — loopback HTTP | Held icon response released idempotently before server close; temporary injected fatal while held failed promptly instead of hanging. No injected regression was pushed. |
+| Current-code F2/F1 terminal evidence | PASS — controlling PTY | Raw ANSI plus faithfully rendered PNG at 40x18 and 100x40 in `docs/evidence/castui-9b252-pty-gallery.md`; synthetic apps, loopback ECP and local generated MP4 only. F1 fixture reports Fwd=1, Rev=0, Play=1. |
+| Color/artifact handling | PASS — local renderer | Fixture child alone unsets inherited `NO_COLOR`; ANSI renderer handles CSI X/L/M. F1 landscape is an FFmpeg frame from a synthetic MP4 without a cover. |
+| Full Go suite, race, vet, build | PASS — Go 1.27.5 | Serial under one-job/1-GiB cap; exact commands and summary in `docs/evidence/castui-9b252-pty-gallery.md`. |
+| Physical Roku, actual app icons, physical terminal graphics | NOT TESTED | No LAN or receiver used. Gallery intentionally uses text fallback for Kitty/SIXEL; physical terminal behavior remains unknown. |
+| Hosted exact-SHA workflows | PENDING | Runs for code SHA `9b25210dce68a61702a560d8deca0093377324f7`: CI `53223504977`, Termux Runtime `53223504925`, distribution `53223504987`. Reconcile after all jobs complete. |
+| Next slice | NOT STARTED | Reusable Go playback/device core extraction after owner review; no extraction in this phase. |

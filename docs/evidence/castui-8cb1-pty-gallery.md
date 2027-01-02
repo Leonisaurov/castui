@@ -27,3 +27,6 @@ python3 docs/evidence/render_ansi_capture.py <ansi-file> <png-file> <columns> <r
 ## Focused gallery regressions
 
 The production fixtures cover compact app viewport after workspace chrome, remote-device label and launch routing when the stream tab differs, app visibility/hit geometry at short and wide sizes, image-disabled rows, stale icon completion after re-entry, bounded concurrent work/backoff, and a real loopback HTTP barrier proving `State()` plus `Home` finish while `/query/icon/12` remains blocked. The 404 fallback then leaves app list/launch usable. All are synthetic local fixtures.
+
+
+> **Superseded visual note:** this earlier PNG set inherited `NO_COLOR=1`, so it showed the Unicode/block fallback. The same capture helper now removes `NO_COLOR` only from the synthetic PTY child; current color evidence is versioned under the code SHA `9b25210dce68a61702a560d8deca0093377324f7` in `castui-9b252-pty-gallery.md`.

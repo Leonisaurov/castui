@@ -2752,3 +2752,34 @@ Termux Runtime 4/4
 ([53219692406](https://github.com/Leonisaurov/castui/actions/runs/53219692406)),
 and distribution 5/5
 ([53219692448](https://github.com/Leonisaurov/castui/actions/runs/53219692448)).
+
+## Phase LXIII — safe gallery image lifecycle and color PTY evidence
+
+At code SHA `9b25210dce68a61702a560d8deca0093377324f7`, F2's per-row Roku
+icon gallery now chooses a text/Unicode rendering path when Kitty or SIXEL is
+configured. A row can move, disappear or share bytes with another row; Kitty
+cleanup is image-ID-wide and SIXEL has no portable selective deletion. Avoiding
+placements is safer than emitting an untracked row image. The gallery visibly
+labels this fallback. F1 playback retains the configured backend and its
+existing Kitty cleanup. No physical graphics protocol is claimed.
+
+The icon HTTP barrier test now releases its held response idempotently before
+server teardown. A temporary-worktree injected fatal with the response held
+failed promptly (about 0.01 seconds for the test; six seconds including command
+startup) and did not hang. The regression injection was not pushed.
+
+Current code's controlling-PTY captures, raw ANSI and faithful PNGs are
+versioned in [`docs/evidence/castui-9b252-pty-gallery.md`](evidence/castui-9b252-pty-gallery.md).
+F1's recognizable color landscape came from FFmpeg decoding a synthetic MP4
+without a cover; the capture helper unsets inherited `NO_COLOR` only in the
+child fixture process. CSI X/L/M redraw handling is included in the ANSI
+renderer. F2 and F1 were captured at 100x40 and 40x18. The F1 loopback fixture
+observed a finite `Fwd=1 Rev=0 Play=1` in each size. No physical Roku, LAN or
+owner terminal was used.
+
+Local Go 1.27.5 Linux/amd64 qualification: targeted gallery/HTTP tests passed;
+full `go test -p=1 -count=1 -timeout=10m ./...`, selected race packages,
+`go vet -p=1 ./...`, and `go build -p=1 ./...` passed under the one-job/1-GiB
+resource cap. Hosted exact-SHA workflow results are pending at this entry and
+will be reconciled after their completion. Next: owner review, then the planned
+reusable Go core extraction; extraction has not started.

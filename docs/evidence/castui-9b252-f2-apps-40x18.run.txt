@@ -1,0 +1,21 @@
+=== RUN   TestPTYF2RemoteDesign
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ●[m │ +
+ Cast  F1   ·  [1m[Remote Control  F2][m
+ Settings  F3 
+[1mAPLICACIONES[m
+Destino: CastTestReceiverA
+3 disponibles
+╭────────────────────────────────╮
+│ APLICACIONES			 │
+│ 3 aplicaciones		 │
+│[34G│
+│   ▀▀ Películas de ejemplo	 │
+│ › C [1mCanal de pruebas[34G[m│
+│   ▀▀ Música de muestra[9C│
+│[34G│
+│[34G│
+│[34G│
+╰────────────────────────────────╯
+↑/↓ mover · Enter abrir · Esc mando[>4m[<1u[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_playback_test.go:195: real F2 PTY visual capture 40x18; synthetic Roku session; app picker fixture=true; keyboard/mouse input was confined to local fake session
+--- PASS: TestPTYF2RemoteDesign (16.16s)
+PASS

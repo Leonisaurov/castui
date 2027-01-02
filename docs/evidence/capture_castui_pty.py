@@ -4,7 +4,7 @@ m,s=pty.openpty(); fcntl.ioctl(s,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0))
 if pid==0:
  os.setsid(); fcntl.ioctl(s,termios.TIOCSCTTY,0)
  for fd in (0,1,2): os.dup2(s,fd)
- os.close(m); os.close(s); e=os.environ.copy(); e.update({'CASTUI_PTY_EXPECT_SIZE':f'{w}x{h}','CASTUI_PTY_VISUAL_ONLY':'1','GOCACHE':'/workspace/.tools/castui-cache','GOPATH':'/workspace/.tools/castui-gopath','GOMODCACHE':'/workspace/.tools/castui-gopath/pkg/mod','GOMAXPROCS':'1','GOMEMLIMIT':'1GiB','TERM':'xterm-256color','COLORTERM':'truecolor'})
+ os.close(m); os.close(s); e=os.environ.copy(); e.pop('NO_COLOR', None); e.update({'CASTUI_PTY_EXPECT_SIZE':f'{w}x{h}','CASTUI_PTY_VISUAL_ONLY':'1','GOCACHE':'/workspace/.tools/castui-cache','GOPATH':'/workspace/.tools/castui-gopath','GOMODCACHE':'/workspace/.tools/castui-gopath/pkg/mod','GOMAXPROCS':'1','GOMEMLIMIT':'1GiB','TERM':'xterm-256color','COLORTERM':'truecolor'})
  test='TestPTYF2RemoteDesign' if mode=='f2' else 'TestPTYF1SyntheticRokuPlayback'
  e.update({'CASTUI_PTY_REMOTE':'1','CASTUI_PTY_REMOTE_APPS':'1'} if mode=='f2' else {'CASTUI_PTY_PLAYBACK':'1'})
  binary=os.environ.get('CASTUI_PTY_TEST_BIN', './.castui-tui-pty.test')
@@ -19,7 +19,7 @@ while time.time()<end:
 open(out,'wb').write(data)
 try: os.write(m,b'\t' if mode=='f2' else b'\x1b[C')
 except OSError: pass
-end=time.time()+0.5
+end=time.time()+(1.3 if mode=='f1' else 0.5)
 while time.time()<end:
  ready,_,_=select.select([m],[],[],0.1)
  if ready:

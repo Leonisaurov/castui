@@ -78,6 +78,17 @@ while idx<len(raw):
     modek=vals[0]
     for xx in range(cols):
      if modek==2 or (modek==0 and xx>=x) or (modek==1 and xx<=x): cells.pop((xx,y),None)
+   elif final=='X':
+    for xx in range(x,min(cols,x+(vals[0] or 1))): cells.pop((xx,y),None)
+   elif final in ('L','M'):
+    count=max(1,vals[0] or 1)
+    old=cells.copy()
+    for key in list(cells):
+     if key[1]>=y: cells.pop(key,None)
+    for (cx,cy),cell in old.items():
+     if cy<y: cells[(cx,cy)]=cell
+     elif final=='L' and cy+count<rows: cells[(cx,cy+count)]=cell
+     elif final=='M' and cy-count>=y: cells[(cx,cy-count)]=cell
    elif final=='s': saved=(x,y)
    elif final=='u': x,y=saved
    elif final=='r': pass

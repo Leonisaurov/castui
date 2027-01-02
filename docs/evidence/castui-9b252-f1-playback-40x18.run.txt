@@ -1,0 +1,18 @@
+=== RUN   TestPTYF1SyntheticRokuPlayback
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ▶[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2 
+ Settings  F3 
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m  Roku · CastTestRece… [1m●[m conectado
+REPRODUCIENDO[6;30H[1m PLAYING [m
+▀▀▀▀▀▀▀▀  [1mPaisaje de prueba[m
+▀▀▀▀▀▀▀▀  Archivo local
+▀▀▀▀▀▀▀▀  00:10 / 01:40  ·  -01:30
+▀▀▀▀▀▀▀▀  ███░░░░░░░░░░░░░░░░░░░░░░░░░[11;11Hleft/right ±10s · shift+lef…[12;11H[◀◀ 10] [❚❚] [▶▶ 10] [■][13;11Hvol sistema ▲▼[14;11Hcola 1/2 · siguiente: Sigui…
+espacio pausa · ? ayuda · q salir[5A[L[9;15H1			29
+▀▀▀▀▀▀▀▀  Aprox. 00:11 · TV 00:10 · <1s[11;10H[1K[9;15H0			30[10;22H0 [9;15H1			29[10;22H1 [9;15H0			30[10;22H0 [9;15H1			29[10;22H1 [9;15H0			30[10;22H0 [9;15H1			29[10;22H1 [9;15H0			30[10;22H0 [9;15H1			29[10;22H1 [9;15H0			30[10;22H0 [9;15H1			29[10;22H1 [9;15H0			30[10;22H0 [9;15H1			29[10;22H1 [10;11HPendiente ~10s 00:20 · TV 00:1[11;14H███░[9;15H0			30[9;14H2			2[10;11HAprox. 00:20 · TV 00:20 · <1s[K[7;8H[1K
+   [1m▶[m    
+[1K
+[1K[>4m[<1u[8B[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_playback_test.go:147: real F1 PTY 40x18 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=1; artwork=real synthetic landscape FFmpeg frame; queue=current "Paisaje de prueba", next "Siguiente muestra"; auto-advance=true
+--- PASS: TestPTYF1SyntheticRokuPlayback (9.90s)
+PASS
