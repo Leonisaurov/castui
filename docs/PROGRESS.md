@@ -3029,10 +3029,10 @@ synthetic loopback HTTP 404 is observed. Raw ANSI and faithful PNGs are stored
 in `docs/evidence/castui-lxvii-gallery-frame.md`. The captures are visual-only;
 real Roku app icons and physical graphics behavior are NOT TESTED.
 
-The wide modular workbench preset is NOT STARTED. The next bounded UI phase
-needs a common frame/interaction budget for the player, controller and browser
-before composition, so the existing independent F1/F2/F3 paths remain intact
-in this fix. No protocol behavior, session routing or receiver state changed.
+At Phase LXVII, the wide modular workbench preset was NOT STARTED; it is
+implemented in Phase LXIX below. This gallery-frame fix kept F1/F2/F3 paths
+independent and changed no protocol behavior, session routing or receiver
+state.
 
 Exact code SHA `624f6d6cbcdbe556da3d1e9e5a86dc8f87e11e67` passed the hosted CI
 workflow 6/6 ([53243766672](https://github.com/LeonisauroV/castui/actions/runs/53243766672)),
@@ -3099,6 +3099,12 @@ file preview. 60x24 and 40x18 captures show the compact fallback. They are
 faithful PNG renderings of captured ANSI, not photos of a physical terminal.
 
 The gallery separator regression and modular layout/configuration cases pass
-in focused repeated tests. Full-suite, race, vet/build and hosted exact-SHA
-results will be recorded with the pushed checkpoint. Roku/DLNA/TV, LAN, real
-app catalog and physical terminal graphics remain NOT TESTED.
+in focused repeated tests. On the exact code SHA `f9243ed93a1fe5c44dfbd5b93229e4be89bd88ca`,
+local full suite, selected race, vet/build and `gofmt -d` pass. Hosted CI 6/6
+([53250709708](https://github.com/LeonisauroV/castui/actions/runs/53250709708)),
+Termux Runtime 4/4
+([53250709650](https://github.com/LeonisauroV/castui/actions/runs/53250709650)),
+and distribution 5/5
+([53250709670](https://github.com/LeonisauroV/castui/actions/runs/53250709670))
+also pass with matching run head SHA. No merge or release. Roku/DLNA/TV, LAN,
+real app catalog and physical terminal graphics remain NOT TESTED.

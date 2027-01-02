@@ -132,7 +132,11 @@ ok github.com/leonisauro/castui/internal/tui 1.172s
 PASS — vet, build and diff check returned 0
 ```
 
-Hosted CI/Termux Runtime/distribution for the pushed exact code SHA are added
-to Phase LXIX in `docs/PROGRESS.md` and the development matrix after
-publication. Physical Roku/DLNA playback and hardware terminal behavior
-remain NOT TESTED.
+Exact code SHA `f9243ed93a1fe5c44dfbd5b93229e4be89bd88ca` passed hosted CI 6/6
+([53250709708](https://github.com/LeonisauroV/castui/actions/runs/53250709708)),
+Termux Runtime 4/4
+([53250709650](https://github.com/LeonisauroV/castui/actions/runs/53250709650)),
+and distribution 5/5
+([53250709670](https://github.com/LeonisauroV/castui/actions/runs/53250709670)).
+The run heads match the code SHA. Physical Roku/DLNA playback and hardware
+terminal behavior remain NOT TESTED.

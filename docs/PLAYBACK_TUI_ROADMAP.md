@@ -882,11 +882,11 @@ Termux Runtime 4/4
 ([53246922026](https://github.com/LeonisauroV/castui/actions/runs/53246922026))
 and distribution 5/5
 ([53246921995](https://github.com/LeonisauroV/castui/actions/runs/53246921995));
-all 15 jobs match the exact code SHA. The next UI slice is the modular wide workbench:
-player/artwork and files on the left, narrow remote controller on the right,
-with a shared geometry plan for rendering, focus, mouse and seek. F1/F2/F3
-remain the compact fallback until qualified. No physical device, LAN or
-terminal graphics protocol was tested.
+all 15 jobs match the exact code SHA. Phase LXIX below implements the modular
+wide player/artwork/files composition and narrow right-hand remote with a
+shared geometry plan. F1/F2/F3 remain available, with the legacy player view
+as compact fallback. No physical device, LAN or terminal graphics protocol
+was tested.
 
 ## Phase LXIX checkpoint — first modular workbench preset (2027-01-02)
 
@@ -909,5 +909,9 @@ landscape, loopback Roku and in-memory remote fixture are versioned in
 `docs/evidence/castui-lxix/` (100x40, 120x45, 60x24 and 40x18; raw ANSI and
 faithfully rendered PNG). These are local synthetic UI frames, not physical
 receiver or terminal validation. Compact terminals preserve the legacy
-player view. Hosted qualification for this exact phase is recorded in the
-Phase LXIX matrix after the checkpoint is pushed.
+player view. Exact code `f9243ed93a1fe5c44dfbd5b93229e4be89bd88ca` passed
+hosted CI 6/6 ([53250709708](https://github.com/LeonisauroV/castui/actions/runs/53250709708)),
+Termux Runtime 4/4 ([53250709650](https://github.com/LeonisauroV/castui/actions/runs/53250709650))
+and distribution 5/5 ([53250709670](https://github.com/LeonisauroV/castui/actions/runs/53250709670));
+all 15 jobs match that code SHA. Arbitrary panel drag/drop remains the next
+separate layout-editing increment.
