@@ -86,6 +86,12 @@ func (m *Model) handleMainSeekMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	g := *m.mainSeek
+	// A press must begin on the painted bar itself. dragSeek intentionally
+	// clamps later motion/release to either end, but applying that clamp to the
+	// initial press turns nearby artwork or margins on the same row into seeks.
+	if _, ok := g.percentAt(msg.X); !ok {
+		return m, nil
+	}
 	m.dragSeek(tb, g, msg.X, false)
 	return m, nil
 }

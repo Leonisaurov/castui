@@ -351,7 +351,7 @@ func (m *Model) footerLines() string {
 	}
 	if m.width >= 100 {
 		return footerStyle.Render("espacio play/pausa · s stop · ←/→ seek · ↑/↓ vol · m mute · n/p cola · k mando · g remoto · ? ayuda · q salir") + "\n" +
-			footerStyle.Render("Tab pestañas · 1..9 · t añadir · ctrl+w cerrar · l archivos · u URL · c cola")
+			footerStyle.Render("Tab pestañas · 1..9 · t añadir · ctrl+w cerrar · l archivos · e paneles · u URL · c cola")
 	}
 	return footerStyle.Render("espacio play/pausa · s stop · ←/→ seek · ↑/↓ vol · m mute") + "\n" +
 		footerStyle.Render("n/p cola · k mando · g remoto · Tab pestañas · 1..9 · t añadir") + "\n" +

@@ -215,6 +215,23 @@ func TestWorkbenchLayoutDefaultsClassicAndNormalizes(t *testing.T) {
 	}
 }
 
+func TestWorkbenchPanelsNormalizeBoundsAndPersistAsPresentationOnly(t *testing.T) {
+	if got := NormalizeWorkbenchPanels(WorkbenchPanels{}); got != DefaultWorkbenchPanels() {
+		t.Fatalf("empty workbench panel settings = %+v, want defaults %+v", got, DefaultWorkbenchPanels())
+	}
+	got := NormalizeWorkbenchPanels(WorkbenchPanels{RemoteSide: "other", RemoteWidth: 200, FilesHeight: -4, HideFiles: true})
+	if got.RemoteSide != "right" || got.RemoteWidth != 48 || got.FilesHeight != 4 || !got.HideFiles || got.HideRemote {
+		t.Fatalf("workbench panel settings were not safely normalized: %+v", got)
+	}
+	state := Migrate(State{Appearance: Appearance{WorkbenchLayout: "modular", WorkbenchPanels: WorkbenchPanels{
+		RemoteSide: "left", RemoteWidth: 40, FilesHeight: 12, HideRemote: true,
+	}}})
+	if state.Appearance.WorkbenchPanels.RemoteSide != "left" || state.Appearance.WorkbenchPanels.RemoteWidth != 40 ||
+		state.Appearance.WorkbenchPanels.FilesHeight != 12 || !state.Appearance.WorkbenchPanels.HideRemote {
+		t.Fatalf("valid panel layout did not survive config migration: %+v", state.Appearance.WorkbenchPanels)
+	}
+}
+
 func TestDeviceAppearanceOverridesAreOptionalAndSanitized(t *testing.T) {
 	state := Migrate(State{DeviceAppearance: map[string]DeviceAppearance{
 		"fixture-a": {ImageBackend: "kitty", VideoArtwork: "off"},

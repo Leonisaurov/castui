@@ -149,45 +149,203 @@ func TestModularPresetCanBeSelectedWithoutOpeningRemote(t *testing.T) {
 }
 
 func TestWorkbenchSeekHitUsesVisibleBarWithInlineRemote(t *testing.T) {
-	for _, projected := range []bool{false, true} {
-		for _, size := range [][2]int{{100, 30}, {100, 40}, {120, 45}} {
-			t.Run(fmt.Sprintf("%dx%d/projected=%t", size[0], size[1], projected), func(t *testing.T) {
-				m, _ := newInlineRemoteModel(t, size[0], size[1])
-				m.cfgAppearance.WorkbenchLayout = "modular"
-				tb := m.tab()
-				tb.dev.Kind = device.KindCast
-				tb.state.PlayerState = "PAUSED"
-				tb.state.Duration = 100 * time.Second
-				tb.state.Position = 23 * time.Second
-				tb.state.PositionProjected = projected
-				m.View()
-				g := m.mainSeek
-				if g == nil || g.lineY < 0 {
-					t.Fatalf("visible seek bar has no geometry: %+v", g)
-				}
-				lines := strings.Split(stripANSI(m.View().Content), "\n")
-				if g.lineY >= len(lines) || !strings.Contains(lines[g.lineY], "█") {
-					t.Fatalf("seek geometry row %d does not point at rendered bar: row=%q geom=%+v", g.lineY, lines[min(g.lineY, len(lines)-1)], g)
-				}
-				if tb.seek != nil {
-					t.Fatalf("unexpected pending seek before click: %+v", tb.seek)
-				}
-				x := g.barX0 + (g.barX1-g.barX0)/2
-				_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
-				if tb.seek == nil || tb.seek.drag == nil {
-					t.Fatalf("click on visible F1 bar was swallowed by inline remote: geom=%+v duration=%s capabilities=%+v layout=%+v", g, m.duration(tb), capabilitiesFor(tb), m.layout())
-				}
-				_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x + 1, Y: g.lineY, Action: tuiMouseRelease, Button: tuiMouseLeft}))
-				if tb.seek != nil && tb.seek.drag != nil {
-					t.Fatalf("seek drag did not finish on release: %+v", tb.seek)
-				}
-				// A nearby detail row is never a seek target.
-				_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY - 1, Action: tuiMousePress, Button: tuiMouseLeft}))
-				if tb.seek != nil && tb.seek.drag != nil {
-					t.Fatal("click on player detail row started a seek drag")
-				}
-			})
+	for _, inline := range []bool{false, true} {
+		for _, projected := range []bool{false, true} {
+			for _, size := range [][2]int{{100, 30}, {100, 40}, {120, 45}} {
+				t.Run(fmt.Sprintf("%dx%d/inline=%t/projected=%t", size[0], size[1], inline, projected), func(t *testing.T) {
+					m, _ := newInlineRemoteModel(t, size[0], size[1])
+					m.cfgAppearance.WorkbenchLayout = "modular"
+					m.showRemoteInline = inline
+					tb := m.tab()
+					tb.dev.Kind = device.KindCast
+					tb.state.PlayerState = "PAUSED"
+					tb.state.Duration = 100 * time.Second
+					tb.state.Position = 23 * time.Second
+					tb.state.PositionProjected = projected
+					m.View()
+					g := m.mainSeek
+					if g == nil || g.lineY < 0 {
+						t.Fatalf("visible seek bar has no geometry: %+v", g)
+					}
+					lines := strings.Split(stripANSI(m.View().Content), "\n")
+					if g.lineY >= len(lines) || !strings.Contains(lines[g.lineY], "█") {
+						t.Fatalf("seek geometry row %d does not point at rendered bar: row=%q geom=%+v", g.lineY, lines[min(g.lineY, len(lines)-1)], g)
+					}
+					if tb.seek != nil {
+						t.Fatalf("unexpected pending seek before click: %+v", tb.seek)
+					}
+					x := g.barX0 + (g.barX1-g.barX0)/2
+					_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+					if tb.seek == nil || tb.seek.drag == nil {
+						t.Fatalf("click on visible F1 bar was swallowed by inline remote: geom=%+v duration=%s capabilities=%+v layout=%+v", g, m.duration(tb), capabilitiesFor(tb), m.layout())
+					}
+					_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x + 1, Y: g.lineY, Action: tuiMouseRelease, Button: tuiMouseLeft}))
+					if tb.seek != nil && tb.seek.drag != nil {
+						t.Fatalf("seek drag did not finish on release: %+v", tb.seek)
+					}
+					// Same-row artwork and margins must not be treated as a press
+					// on the seek bar; only a drag begun on the bar may clamp later.
+					for _, outside := range []int{4, g.barX0 - 1, g.barX1 + 1} {
+						_, _ = m.Update(mouseToTea(tuiMouseMsg{X: outside, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+						if tb.seek != nil && tb.seek.drag != nil {
+							t.Fatalf("press outside painted bar x=%d started seek: geom=%+v", outside, g)
+						}
+					}
+					// A nearby detail row is never a seek target.
+					_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY - 1, Action: tuiMousePress, Button: tuiMouseLeft}))
+					if tb.seek != nil && tb.seek.drag != nil {
+						t.Fatal("click on player detail row started a seek drag")
+					}
+				})
+			}
 		}
+	}
+}
+
+func TestWorkbenchHiddenFilesCannotOwnKeyboardOrMouse(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 100, 30)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.browserList = []browserEntry{{name: "HiddenTarget.mp4", path: "/fixture/HiddenTarget.mp4", kind: kindVideo}}
+	m.browserIdx = 0
+	m.tab().workspace.mode = workspaceCast
+	m.View()
+	// Exercise the production input arbitration with the frame publisher's
+	// hidden-panel state, even though this size normally has room after the
+	// player-first layout change.
+	m.workbench.Files = workbenchRect{}
+	m.workbench.FileHits = nil
+	if m.workbench == nil || m.workbenchFilesVisible() {
+		t.Fatalf("fixture should have no visible files panel: %+v", m.workbench)
+	}
+	if got := update(t, m, key("ctrl+f")); got != nil || !m.browserOpen || m.workbenchFilesFocus {
+		t.Fatalf("Ctrl+F should open the full browser when files do not fit: cmd=%t browser=%t focus=%t", got != nil, m.browserOpen, m.workbenchFilesFocus)
+	}
+	if got := update(t, m, key("esc")); got != nil || m.browserOpen {
+		t.Fatalf("fixture could not close full browser: cmd=%t open=%t", got != nil, m.browserOpen)
+	}
+	if len(session.calls) != 0 {
+		t.Fatalf("hidden file interactions sent remote commands: %v", session.calls)
+	}
+}
+
+func TestWorkbenchResizeAndModalInvalidateCachedFileHits(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 100, 40)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.browserList = []browserEntry{
+		{name: "Visible.mp4", path: "/fixture/Visible.mp4", kind: kindVideo},
+		{name: "HiddenTarget.mp4", path: "/fixture/HiddenTarget.mp4", kind: kindVideo},
+	}
+	m.browserIdx = 0
+	m.tab().workspace.mode = workspaceCast
+	m.View()
+	if got := update(t, m, key("ctrl+f")); got != nil || !m.workbenchFilesFocus {
+		t.Fatalf("visible panel did not accept focus: cmd=%t focus=%t", got != nil, m.workbenchFilesFocus)
+	}
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if m.workbenchFilesFocus {
+		t.Fatal("resize retained file focus after invalidating the frame")
+	}
+	if got := update(t, m, key("enter")); m.tab().q.Len() != 0 {
+		t.Fatalf("Enter after resize played hidden row: cmd=%t queue=%d", got != nil, m.tab().q.Len())
+	}
+	m.height = 40
+	m.View()
+	hit := m.workbench.FileHits[1]
+	m.settingsOpen = true
+	_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: hit.X0 + 1, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, cmd)
+	if m.browserIdx != 0 || m.tab().q.Len() != 0 || len(session.calls) != 0 {
+		t.Fatalf("stale file hit leaked through settings modal: idx=%d queue=%d remote=%v", m.browserIdx, m.tab().q.Len(), session.calls)
+	}
+}
+
+func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m, session := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.tab().workspace.mode = workspaceCast
+	m.workbenchFilesFocus = true
+	m.View()
+	if got := update(t, m, key("e")); got == nil || !m.layoutEditOpen {
+		t.Fatalf("editor did not open and request a clear frame: cmd=%t open=%t", got != nil, m.layoutEditOpen)
+	}
+	if m.workbenchFilesFocus {
+		t.Fatal("entering layout editor retained file focus")
+	}
+	update(t, m, key("right")) // move the remote to the left in the draft
+	if m.layoutEditDraft.RemoteSide != "left" || m.cfgAppearance.WorkbenchPanels.RemoteSide != "right" {
+		t.Fatalf("preview mutated saved layout: draft=%+v saved=%+v", m.layoutEditDraft, m.cfgAppearance.WorkbenchPanels)
+	}
+	if got := update(t, m, key("esc")); got != nil || m.layoutEditOpen || m.cfgAppearance.WorkbenchPanels.RemoteSide != "right" {
+		t.Fatalf("cancel changed saved layout: cmd=%t open=%t saved=%+v", got != nil, m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels)
+	}
+	if got := update(t, m, key("e")); got == nil || !m.layoutEditOpen {
+		t.Fatalf("editor did not reopen and request a clear frame: cmd=%t", got != nil)
+	}
+	update(t, m, key("right"))
+	update(t, m, key("tab"))
+	update(t, m, key("right"))
+	update(t, m, key("tab"))
+	update(t, m, key("right"))
+	if got := update(t, m, key("c")); got != nil || m.layoutEditOpen {
+		t.Fatalf("confirm failed: cmd=%t open=%t err=%q", got != nil, m.layoutEditOpen, m.layoutEditErr)
+	}
+	loaded, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if loaded.Appearance.WorkbenchPanels.RemoteSide != "left" || loaded.Appearance.WorkbenchPanels.RemoteWidth != 34 || loaded.Appearance.WorkbenchPanels.FilesHeight != 11 {
+		t.Fatalf("confirmed layout was not persisted: %+v", loaded.Appearance.WorkbenchPanels)
+	}
+	m.View()
+	if m.workbench == nil || m.workbench.Remote.X != 0 || m.workbench.Player.X <= m.workbench.Remote.X || m.workbench.Files.Y >= m.workbench.Remote.Y+m.workbench.Remote.H {
+		t.Fatalf("moved/resized preview did not affect shared frame geometry: %+v", m.workbench)
+	}
+	m.layoutEditOpen = true
+	m.layoutEditDraft = config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels)
+	m.layoutEditSelected = 3
+	update(t, m, key("enter"))
+	if got := update(t, m, key("c")); got != nil || m.layoutEditOpen {
+		t.Fatalf("hide-files confirmation failed: cmd=%t err=%q", got != nil, m.layoutEditErr)
+	}
+	m.View()
+	if m.workbench.Files.H != 0 || m.workbenchFilesVisible() || m.workbenchFilesFocus {
+		t.Fatalf("hidden files retained a visible/focusable region: %+v focus=%t", m.workbench, m.workbenchFilesFocus)
+	}
+	if got := update(t, m, key("ctrl+f")); got != nil || !m.browserOpen || m.workbenchFilesFocus {
+		t.Fatalf("hidden files did not fall back to full browser: cmd=%t browser=%t focus=%t", got != nil, m.browserOpen, m.workbenchFilesFocus)
+	}
+	m.browserOpen = false
+	m.layoutEditOpen = true
+	m.layoutEditDraft = config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels)
+	m.layoutEditSelected = 4
+	update(t, m, key("enter"))
+	update(t, m, key("c"))
+	m.View()
+	if m.workbench.Remote.W != 0 || m.workbenchRemoteVisible() {
+		t.Fatalf("hidden remote still owns geometry or input: %+v", m.workbench)
+	}
+	if len(session.calls) != 0 {
+		t.Fatalf("editing layout issued remote actions: %v", session.calls)
+	}
+	m.layoutEditOpen = true
+	m.layoutEditDraft = config.DefaultWorkbenchPanels()
+	m.layoutEditSelected = 0
+	for i := 0; i < 3; i++ {
+		update(t, m, key("tab"))
+	}
+	update(t, m, key("enter"))
+	if !m.layoutEditDraft.HideFiles {
+		t.Fatal("Enter did not toggle the selected visibility option in draft")
+	}
+	update(t, m, key("r"))
+	if m.layoutEditDraft != config.DefaultWorkbenchPanels() {
+		t.Fatalf("reset did not restore the built-in arrangement: %+v", m.layoutEditDraft)
+	}
+	update(t, m, key("esc"))
+	if len(session.calls) != 0 {
+		t.Fatalf("preview/reset/cancel issued remote actions: %v", session.calls)
 	}
 }
 
@@ -209,7 +367,7 @@ func TestWorkbenchFilesPanelSelectsThenExplicitlyPlays(t *testing.T) {
 	hit := m.workbench.FileHits[1]
 	lines := strings.Split(stripANSI(m.View().Content), "\n")
 	if hit.Y < 0 || hit.Y >= len(lines) || !strings.Contains(lines[hit.Y], "Beta.mp4") {
-		t.Fatalf("file hit row is not the visible label row: hit=%+v rows=%q", hit, lines[max(0, hit.Y-4):min(len(lines), hit.Y+2)])
+		t.Fatalf("file hit row is not the visible label row: hit=%+v lines=%q", hit, lines)
 	}
 	before := tb.state.Position
 	_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: hit.X0 + 1, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseLeft}))
@@ -268,5 +426,32 @@ func TestWorkbenchSeekGeometryTracksOptionalProgressRows(t *testing.T) {
 				t.Fatalf("%s details moved the bar away from its published hit geometry: geom=%+v", mode, g)
 			}
 		})
+	}
+}
+
+func TestWorkbenchResizeCancelsUncommittedMouseSeek(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 100, 40)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	tb := m.tab()
+	tb.dev.Kind = device.KindCast
+	tb.state.PlayerState = "PAUSED"
+	tb.state.Duration = 100 * time.Second
+	tb.state.Position = 23 * time.Second
+	m.View()
+	g := *m.mainSeek
+	x := g.barX0 + (g.barX1-g.barX0)/2
+	_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+	if tb.seek == nil || tb.seek.drag == nil {
+		t.Fatal("fixture press did not start a drag")
+	}
+	_, cmd := m.Update(tea.WindowSizeMsg{Width: 100, Height: 39})
+	runCmd(t, cmd)
+	if tb.seek != nil || tb.seekFlight != nil {
+		t.Fatalf("resize retained pending drag intent: seek=%+v flight=%+v", tb.seek, tb.seekFlight)
+	}
+	_, cmd = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY, Action: tuiMouseRelease, Button: tuiMouseLeft}))
+	runCmd(t, cmd)
+	if len(session.calls) != 0 {
+		t.Fatalf("release from old geometry sent a seek after resize: %v", session.calls)
 	}
 }

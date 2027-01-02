@@ -449,6 +449,11 @@ type Model struct {
 	// workbenchFilesFocus gives the embedded file list an explicit keyboard
 	// focus without opening the full-screen browser or changing playback.
 	workbenchFilesFocus bool
+	// layoutEditDraft is a local preview only until the user confirms it.
+	layoutEditOpen     bool
+	layoutEditDraft    config.WorkbenchPanels
+	layoutEditSelected int
+	layoutEditErr      string
 	// pendingSeek is set by nowPlayingNew during a render and consumed by
 	// mainView2 (frame-relative -> absolute) immediately after; it is never
 	// read across frames by mouse handling (that uses mainSeek).
@@ -924,6 +929,9 @@ func tickCmd() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
+			tb.cancelSeek()
+		}
 		m.width, m.height = msg.Width, msg.Height
 		m.cellPixels = termimage.DetectCellPixels(os.Stdout.Fd())
 		m.pendingGraphics += m.artworkDisplay.Hide()
@@ -931,6 +939,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.remoteLayout.Store(nil)
 		m.mainSeek = nil
 		m.workbench = nil
+		m.workbenchFilesFocus = false
 		m.alignOffX, m.alignOffY, m.alignOffScreen = 0, 0, ""
 		if (m.remoteOpen || m.showRemoteInline) && m.remoteFocus != "" {
 			m.ensureRemoteFocus()
@@ -1567,16 +1576,8 @@ func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
-	if m.modularWorkbenchEnabled() && m.workbench != nil && mouse.Action == tuiMousePress && mouse.Button == tuiMouseLeft {
-		for _, hit := range m.workbench.FileHits {
-			if mouse.Y == hit.Y && mouse.X >= hit.X0 && mouse.X <= hit.X1 {
-				m.browserIdx = hit.Index
-				m.workbenchFilesFocus = true
-				m.ensureBrowserVisible()
-				return m, nil // selection is explicit; Enter is the playback action
-			}
-		}
-	}
+	// A modal owns pointer input even while the previous main frame's child
+	// geometry is still cached. Never let hidden workbench hits leak through it.
 	if m.browserOpen {
 		return m.handleBrowserMouse(m.unalignMouse(mouse, screenBrowser))
 	}
@@ -1586,7 +1587,20 @@ func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
 		}
 		return m.handleQueueMouse(m.unalignMouse(mouse, screenQueue))
 	}
-	if m.remoteOpen || m.showRemoteInline {
+	if m.layoutEditOpen || m.fullSettingsOpen || m.settingsOpen || m.showHelp || m.urlOpen || m.deviceOpen || m.picker || m.remotePairOpen || m.remoteTargetOpen || m.remoteTransportOpen {
+		return m, nil
+	}
+	if m.modularWorkbenchEnabled() && m.workbenchFilesVisible() && m.currentMainInputActive() && mouse.Action == tuiMousePress && mouse.Button == tuiMouseLeft {
+		for _, hit := range m.workbench.FileHits {
+			if mouse.Y == hit.Y && mouse.X >= hit.X0 && mouse.X <= hit.X1 {
+				m.browserIdx = hit.Index
+				m.workbenchFilesFocus = true
+				m.ensureBrowserVisible()
+				return m, nil // selection is explicit; Enter is the playback action
+			}
+		}
+	}
+	if m.remoteOpen || m.workbenchRemoteVisible() {
 		// Route by the geometry published by the last render, not by the
 		// visibility flag. Inline remotes share a frame with the player; a
 		// seek-bar click outside the actual remote controls still belongs to
@@ -1763,8 +1777,14 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 
 func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
+	if m.workbenchFilesFocus && (m.browserOpen || m.queueOpen || m.fullSettingsOpen || m.settingsOpen || m.showHelp || m.urlOpen || m.deviceOpen || m.remoteOpen || m.remotePairOpen || m.remoteTargetOpen || m.remoteTransportOpen || !m.currentMainInputActive()) {
+		m.workbenchFilesFocus = false
+	}
 	if key == "ctrl+c" {
 		return m.quit()
+	}
+	if m.layoutEditOpen {
+		return m.workbenchLayoutEditorKey(key)
 	}
 	if tb := m.tab(); tb != nil && tb.seekEntry {
 		m.seekInput(tb, key)
@@ -1867,23 +1887,57 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	if m.picker {
 		return m.pickerKey(key)
 	}
+	if m.workbenchFilesFocus && !m.workbenchFilesVisible() {
+		m.workbenchFilesFocus = false
+		switch key {
+		case "up", "down", "pgup", "pgdown", "home", "end", "left", "backspace", "enter":
+			// The cached selection is outside the current frame. Consume this
+			// key instead of playing a hidden row or invoking another shortcut.
+			return m, nil
+		}
+	}
 	if m.modularWorkbenchEnabled() && key == "ctrl+f" {
-		m.workbenchFilesFocus = !m.workbenchFilesFocus
-		if m.workbenchFilesFocus && len(m.browserList) == 0 {
-			if tb := m.tab(); tb != nil {
-				m.openBrowser(tb)
-				m.browserOpen = false
+		if m.workbenchFilesFocus {
+			m.workbenchFilesFocus = false
+			return m, nil
+		}
+		if m.workbenchFilesVisible() {
+			m.workbenchFilesFocus = true
+			if len(m.browserList) == 0 {
+				if tb := m.tab(); tb != nil {
+					m.openBrowser(tb)
+					m.browserOpen = false
+				}
 			}
+			return m, nil
+		}
+		if tb := m.tab(); tb != nil {
+			m.openBrowser(tb) // full browser is the visible fallback
 		}
 		return m, nil
 	}
 	if m.modularWorkbenchEnabled() && key == m.effectiveKey(config.KeyBrowser) {
-		m.workbenchFilesFocus = true
-		if tb := m.tab(); tb != nil {
+		if m.workbenchFilesVisible() {
+			m.workbenchFilesFocus = true
+			if tb := m.tab(); tb != nil {
+				m.openBrowser(tb)
+				m.browserOpen = false
+			}
+		} else if tb := m.tab(); tb != nil {
+			m.workbenchFilesFocus = false
 			m.openBrowser(tb)
-			m.browserOpen = false
 		}
 		return m, nil
+	}
+	if m.modularWorkbenchEnabled() && key == "e" && m.currentMainInputActive() {
+		if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
+			tb.cancelSeek()
+		}
+		m.layoutEditOpen = true
+		m.layoutEditDraft = config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels)
+		m.layoutEditSelected = 0
+		m.workbenchFilesFocus = false
+		return m, func() tea.Msg { return tea.ClearScreen() }
 	}
 	if m.modularWorkbenchEnabled() && m.workbenchFilesFocus {
 		switch key {
@@ -1898,7 +1952,7 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	// its keys — including the text/app modes and digits — must reach
 	// remoteKey, not the streaming/global shortcuts. The toggle key
 	// still closes it (checked first so visibility clears).
-	if m.showRemoteInline && !m.remoteTextInputActive() && !m.remoteAppMode {
+	if m.workbenchRemoteVisible() && !m.remoteTextInputActive() && !m.remoteAppMode {
 		if key == m.effectiveKey(config.KeyToggleRemote) {
 			m.showRemoteInline = false
 			m.focusArea = focusTransport

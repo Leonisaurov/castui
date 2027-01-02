@@ -4,7 +4,9 @@ import (
 	"fmt"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/leonisauro/castui/internal/config"
 )
 
 // modularWorkbenchLayout is the common frame plan for the optional wide
@@ -31,17 +33,183 @@ func (m *Model) modularWorkbenchEnabled() bool {
 	return m.currentWorkbenchLayout() == "modular" && m.width >= 100 && m.height >= 30
 }
 
+// workbenchFilesVisible is based on the last published frame, not the preset
+// preference. A hidden/too-short file panel cannot own keyboard or mouse input.
+func (m *Model) workbenchFilesVisible() bool {
+	if !m.modularWorkbenchEnabled() || m.workbench == nil || !m.workbench.Active {
+		return false
+	}
+	r := m.workbench.Files
+	return r.X >= 0 && r.Y >= 0 && r.W > 0 && r.H >= 4 &&
+		(m.height <= 0 || r.Y+r.H <= m.height)
+}
+
+func (m *Model) workbenchRemoteVisible() bool {
+	if !m.modularWorkbenchEnabled() {
+		return m.showRemoteInline
+	}
+	return m.workbench != nil && m.workbench.Active && m.workbench.Remote.W > 0 && m.workbench.Remote.H > 0
+}
+
+func (m *Model) currentMainInputActive() bool {
+	tb := m.tab()
+	return tb != nil && tb.workspace.mode == workspaceCast && !m.remoteOpen
+}
+
+func (m *Model) effectiveWorkbenchPanels() config.WorkbenchPanels {
+	p := config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels)
+	if m.layoutEditOpen {
+		p = config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+	}
+	return p
+}
+
+func (m *Model) workbenchLayoutEditorView() string {
+	p := config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+	values := []string{
+		"Mando: " + map[bool]string{true: "izquierda", false: "derecha"}[p.RemoteSide == "left"],
+		fmt.Sprintf("Ancho del mando: %d celdas", p.RemoteWidth),
+		fmt.Sprintf("Alto de archivos: %d filas", p.FilesHeight),
+		"Panel de archivos: " + map[bool]string{true: "oculto", false: "visible"}[p.HideFiles],
+		"Mando: " + map[bool]string{true: "oculto", false: "visible"}[p.HideRemote],
+	}
+	lines := []string{"EDITAR DISTRIBUCIÓN · vista previa local", ""}
+	for i, value := range values {
+		prefix := "  "
+		if i == m.layoutEditSelected {
+			prefix = "› "
+			if m.isASCII() {
+				prefix = "> "
+			}
+			value = selectedStyle.Render(value)
+		}
+		lines = append(lines, prefix+value)
+	}
+	lines = append(lines, "")
+	if p.HideRemote {
+		lines = append(lines, "PREVISUALIZACIÓN: REPRODUCTOR A TODO EL ANCHO")
+	} else if p.RemoteSide == "left" {
+		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [MANDO %d] [REPRODUCTOR %d]", p.RemoteWidth+6, max(0, m.width-p.RemoteWidth-7)))
+	} else {
+		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [REPRODUCTOR %d] [MANDO %d]", max(0, m.width-p.RemoteWidth-7), p.RemoteWidth+6))
+	}
+	if p.HideFiles {
+		lines = append(lines, "Archivos: ocultos (abre el explorador con la tecla configurada).")
+	} else {
+		lines = append(lines, fmt.Sprintf("Archivos: debajo del reproductor, hasta %d filas.", p.FilesHeight))
+	}
+	lines = append(lines, "")
+	lines = append(lines, "↑/↓ elegir · ←/→ cambiar · Enter alternar · r restablecer")
+	lines = append(lines, "c confirmar y guardar · Esc cancelar · no envía órdenes al televisor")
+	if m.layoutEditErr != "" {
+		lines = append(lines, "", m.layoutEditErr)
+	}
+	width := max(40, min(max(40, m.width-4), 90))
+	panel := m.panelStyle(true).Width(width).Render(strings.Join(lines, "\n"))
+	// The editor replaces a larger live workbench frame. Publish a complete
+	// terminal rectangle so previous artwork/status rows are erased by the
+	// renderer instead of remaining visible beneath the modal.
+	termW, termH := max(1, m.width), max(1, m.height)
+	frame := strings.Split(panel, "\n")
+	for i := range frame {
+		if w := lipgloss.Width(frame[i]); w < termW {
+			frame[i] += strings.Repeat(" ", termW-w)
+		}
+	}
+	for len(frame) < termH {
+		frame = append(frame, strings.Repeat(" ", termW))
+	}
+	if len(frame) > termH {
+		frame = frame[:termH]
+	}
+	return strings.Join(frame, "\n")
+}
+
+func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
+	if key == "esc" {
+		m.layoutEditOpen = false
+		m.layoutEditErr = ""
+		return m, nil
+	}
+	if key == "r" {
+		m.layoutEditDraft = config.DefaultWorkbenchPanels()
+		m.layoutEditErr = ""
+		return m, nil
+	}
+	if key == "c" {
+		previous := m.cfgAppearance.WorkbenchPanels
+		m.cfgAppearance.WorkbenchPanels = config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+		if !m.saveConfig() {
+			m.cfgAppearance.WorkbenchPanels = previous
+			m.layoutEditErr = "No se guardó; la distribución anterior sigue activa."
+			return m, nil
+		}
+		m.layoutEditOpen = false
+		m.layoutEditErr = ""
+		m.workbench = nil
+		return m, nil
+	}
+	if key == "up" || key == "shift+tab" {
+		m.layoutEditSelected = (m.layoutEditSelected + 4) % 5
+		return m, nil
+	}
+	if key == "down" || key == "tab" {
+		m.layoutEditSelected = (m.layoutEditSelected + 1) % 5
+		return m, nil
+	}
+	delta := 0
+	if key == "left" || key == "h" {
+		delta = -1
+	} else if key == "right" || key == "l" {
+		delta = 1
+	}
+	if key == "enter" || key == "space" {
+		delta = 1
+	}
+	if delta == 0 {
+		return m, nil
+	}
+	p := config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+	switch m.layoutEditSelected {
+	case 0:
+		if p.RemoteSide == "right" {
+			p.RemoteSide = "left"
+		} else {
+			p.RemoteSide = "right"
+		}
+	case 1:
+		p.RemoteWidth += 2 * delta
+	case 2:
+		p.FilesHeight += delta
+	case 3:
+		p.HideFiles = !p.HideFiles
+	case 4:
+		p.HideRemote = !p.HideRemote
+	}
+	m.layoutEditDraft = config.NormalizeWorkbenchPanels(p)
+	m.layoutEditErr = ""
+	return m, nil
+}
+
 func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 	w := m.width
 	if w <= 0 {
 		w = 100
 	}
-	// Give the narrow controller just enough extra width to keep the D-pad,
-	// labels and volume group legible beside the player.
-	remoteBodyW := remoteCompactW + 8
+	panels := m.effectiveWorkbenchPanels()
+	remoteBodyW := panels.RemoteWidth
 	remoteW := remoteBodyW + 6 // shell border and padding
 	gap := 1
-	playerW := w - remoteW - gap
+	playerX, remoteX := 0, 0
+	playerW := w
+	if !panels.HideRemote {
+		playerW = w - remoteW - gap
+		if panels.RemoteSide == "left" {
+			playerX = remoteW + gap
+		} else {
+			remoteX = playerW + gap
+		}
+	}
 	if playerW < 40 || m.height < 30 {
 		m.workbench = nil
 		m.renderWidePanels(b, tb, w)
@@ -50,31 +218,10 @@ func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 	topY := strings.Count(b.String(), "\n")
 	playerInner := max(16, playerW-4)
 	playerContent := m.nowPlayingNew(tb, playerInner)
-	m.recordFrameSeek(b, tb, 0, true)
+	m.recordFrameSeek(b, tb, playerX, true)
 	player := m.panelStyle(false).Width(playerW).Render(playerContent)
-
-	remoteLayout := m.beginRemoteLayoutForSize(tb, remoteBodyW, bodyYVolume+1, false)
-	var remotePanel string
-	if m.showRemoteInline {
-		remotePanel = m.shellForModeWidth(remoteBodyW).Render(m.remoteBodyWith(remoteLayout, tb))
-	} else {
-		m.remoteLayout.Store(nil)
-		placeholder := []string{"MANDO", "", "Pulsa g para activar", "los controles remotos.", "", "La vista no abre", "ni controla sesiones."}
-		for len(placeholder) < bodyYVolume+1 {
-			placeholder = append(placeholder, "")
-		}
-		remotePanel = m.shellForModeWidth(remoteBodyW).Render(strings.Join(placeholder, "\n"))
-	}
-	remoteH := lipgloss.Height(remotePanel)
-	topH := max(lipgloss.Height(player), remoteH)
-	joined := lipgloss.JoinHorizontal(lipgloss.Top, player, " ", remotePanel)
-	b.WriteString(joined + "\n")
-	if m.showRemoteInline {
-		remoteLayout.placeAt(playerW+gap, topY, w, m.height)
-		m.remoteLayout.Store(remoteLayout)
-	}
-
-	filesY := topY + topH + 1
+	playerH := lipgloss.Height(player)
+	filesY := topY + playerH
 	tailH := lipgloss.Height(m.footerLinesCapped())
 	if notice := m.noticeView(); notice != "" {
 		tailH += lipgloss.Height(notice)
@@ -85,21 +232,63 @@ func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 	if tb != nil && tb.hintBanner != "" {
 		tailH++
 	}
-	filesH := min(12, m.height-filesY-tailH-1)
-	files := workbenchRect{X: 0, Y: filesY, W: playerW, H: filesH}
+	filesH := 0
+	if !panels.HideFiles {
+		filesH = min(panels.FilesHeight, m.height-filesY-tailH-1)
+	}
+	files := workbenchRect{X: playerX, Y: filesY, W: playerW, H: filesH}
 	m.workbench = &modularWorkbenchLayout{
-		Player: workbenchRect{X: 0, Y: topY, W: playerW, H: lipgloss.Height(player)},
-		Remote: workbenchRect{X: playerW + gap, Y: topY, W: remoteW, H: remoteH},
+		Player: workbenchRect{X: playerX, Y: topY, W: playerW, H: playerH},
+		Remote: workbenchRect{X: remoteX, Y: topY, W: 0, H: 0},
 		Files:  files,
 		Active: true,
 	}
+	filesPanel := ""
 	if filesH >= 4 {
-		panel := m.modularFilesPanel(playerW, filesH)
-		files.H = lipgloss.Height(panel)
+		filesPanel = m.modularFilesPanel(playerW, filesH)
+		files.H = lipgloss.Height(filesPanel)
 		m.workbench.Files = files
-		b.WriteString(panel + "\n")
 	} else {
 		m.workbench.Files = workbenchRect{}
+		m.workbench.FileHits = nil
+		m.workbenchFilesFocus = false
+	}
+	left := player
+	if filesPanel != "" {
+		left = lipgloss.JoinVertical(lipgloss.Left, player, filesPanel)
+	}
+
+	var remotePanel string
+	var remoteLayout *remoteLayout
+	if !panels.HideRemote && m.showRemoteInline {
+		remoteLayout = m.beginRemoteLayoutForSize(tb, remoteBodyW, bodyYVolume+1, false)
+		remotePanel = m.shellForModeWidth(remoteBodyW).Render(m.remoteBodyWith(remoteLayout, tb))
+	} else if !panels.HideRemote {
+		m.remoteLayout.Store(nil)
+		placeholder := []string{"MANDO", "", "Pulsa g para activar", "los controles remotos.", "", "La vista no abre", "ni controla sesiones."}
+		for len(placeholder) < bodyYVolume+1 {
+			placeholder = append(placeholder, "")
+		}
+		remotePanel = m.shellForModeWidth(remoteBodyW).Render(strings.Join(placeholder, "\n"))
+	}
+	remoteH := lipgloss.Height(remotePanel)
+	if !panels.HideRemote {
+		m.workbench.Remote = workbenchRect{X: remoteX, Y: topY, W: remoteW, H: remoteH}
+	} else {
+		m.remoteLayout.Store(nil)
+	}
+	joined := left
+	if !panels.HideRemote {
+		if panels.RemoteSide == "left" {
+			joined = lipgloss.JoinHorizontal(lipgloss.Top, remotePanel, " ", left)
+		} else {
+			joined = lipgloss.JoinHorizontal(lipgloss.Top, left, " ", remotePanel)
+		}
+	}
+	b.WriteString(joined + "\n")
+	if remoteLayout != nil {
+		remoteLayout.placeAt(remoteX, topY, w, m.height)
+		m.remoteLayout.Store(remoteLayout)
 	}
 }
 
@@ -109,10 +298,11 @@ func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 func (m *Model) modularFilesPanel(width, height int) string {
 	inner := max(1, width-4)
 	rows := max(1, height-2)
-	help := "l cargar · Ctrl+F foco · ↑/↓ mover · Enter abrir"
+	help := "l cargar · Ctrl+F foco · ↑/↓ mover · Enter abrir · e paneles"
 	if m.isASCII() {
-		help = "l cargar - Ctrl+F foco - up/down - Enter abrir"
+		help = "l cargar - Ctrl+F foco - up/down - Enter abrir - e paneles"
 	}
+	help = m.truncate(help, inner)
 	focusMark := ""
 	if m.workbenchFilesFocus {
 		focusMark = "  ◀ foco"
@@ -159,7 +349,7 @@ func (m *Model) modularFilesPanel(width, height int) string {
 			lines = append(lines, row)
 			if m.workbench != nil {
 				m.workbench.FileHits = append(m.workbench.FileHits, workbenchFileHit{
-					Index: i, X0: 2, X1: max(2, width-3), Y: m.workbench.Files.Y + len(lines) - 1,
+					Index: i, X0: m.workbench.Files.X + 2, X1: m.workbench.Files.X + max(2, width-3), Y: m.workbench.Files.Y + len(lines),
 				})
 			}
 		}

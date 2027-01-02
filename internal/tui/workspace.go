@@ -248,6 +248,11 @@ func (m *Model) switchWorkspaceMode(mode workspaceMode) tea.Cmd {
 		}
 		return nil
 	}
+	// Mouse seek previews belong to the currently drawn F1 geometry. Leaving
+	// that workspace invalidates the gesture before any later release arrives.
+	if tb.seek != nil && tb.seek.drag != nil {
+		tb.cancelSeek()
+	}
 	m.saveWorkspace(tb)
 	tb.workspace.mode = mode
 	m.browserOpen = false

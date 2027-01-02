@@ -81,6 +81,8 @@ func (m *Model) View() tea.View {
 
 func (m *Model) frameAndScreen() (string, string) {
 	switch {
+	case m.layoutEditOpen:
+		return m.workbenchLayoutEditorView(), screenSettings
 	case m.fullSettingsOpen:
 		return m.fullSettingsView(), screenSettings
 	case m.settingsOpen:

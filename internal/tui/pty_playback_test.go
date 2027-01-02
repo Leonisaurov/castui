@@ -81,7 +81,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	tb.connected = true
 	tb.acceptSample(observed)
 	m.bindSessionCapabilities(tb)
-	m.cfgAppearance = config.Appearance{ImageBackend: "unicode", VideoArtwork: "auto"}
+	m.cfgAppearance = config.Appearance{ImageBackend: "unicode", VideoArtwork: "auto", WorkbenchPanels: config.DefaultWorkbenchPanels()}
 	m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic PTY fixture"}
 	tb.artworkGen = 1
 	tb.q.Replace(
@@ -96,12 +96,13 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	if len(tb.artwork) == 0 {
 		t.Fatal("F1 did not accept the generated local frame")
 	}
+	var workbenchRemote *fakeRemoteSession
 	if os.Getenv("CASTUI_PTY_WORKBENCH") == "1" {
 		// A second, in-memory remote adapter exposes the preset's right-hand
 		// controls. It shares the synthetic Roku identity but never touches the
 		// loopback playback receiver or the host network.
-		remoteSession := &fakeRemoteSession{}
-		attachRemoteSvc(t, m, remoteSession, "PTYWORKBENCH0001")
+		workbenchRemote = &fakeRemoteSession{}
+		attachRemoteSvc(t, m, workbenchRemote, "PTYWORKBENCH0001")
 		ptyWidth := 0
 		if size, _, ok := strings.Cut(os.Getenv("CASTUI_PTY_EXPECT_SIZE"), "x"); ok {
 			ptyWidth, _ = strconv.Atoi(size)
@@ -125,7 +126,6 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		}
 		m.browserIdx = 1
 	}
-
 	queriesBefore := receiver.queryCount()
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
@@ -140,6 +140,13 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 			t.Fatalf("real PTY file selection did not play the explicitly selected fixture: queue=%+v", tb.q.Items())
 		}
 		t.Logf("real F1 workbench PTY file flow %dx%d: Ctrl+F, Down, Enter selected and loaded %q exactly once; queue=%d", m.width, m.height, current.Title, tb.q.Len())
+		return
+	}
+	if os.Getenv("CASTUI_PTY_LAYOUT_EDITOR") == "1" {
+		if !m.layoutEditOpen || m.cfgAppearance.WorkbenchPanels.RemoteWidth != config.DefaultWorkbenchPanels().RemoteWidth || workbenchRemote == nil || len(workbenchRemote.calls) != 0 {
+			t.Fatalf("layout editor preview escaped into saved config or remote: open=%t saved=%+v remote=%v", m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels, workbenchRemote)
+		}
+		t.Logf("real PTY layout editor %dx%d: draft preview rendered; saved panel geometry unchanged; remote commands=%d", m.width, m.height, len(workbenchRemote.calls))
 		return
 	}
 	if tb.q.Len() != 2 || tb.q.Index() != 0 || !m.autoAdvance {

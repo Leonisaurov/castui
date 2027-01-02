@@ -243,8 +243,43 @@ type Appearance struct {
 	// places the player/files on the left and a narrow remote on the right when
 	// the terminal is wide enough; classic preserves the legacy composition.
 	WorkbenchLayout string `json:"workbench_layout,omitempty"`
+	// WorkbenchPanels is the optional, local-only geometry for the modular
+	// workbench. Empty values normalize to the built-in player/files/remote
+	// arrangement. It contains no device identity or session state.
+	WorkbenchPanels WorkbenchPanels `json:"workbench_panels,omitempty"`
 	// Theme names a future palette; empty is the built-in theme.
 	Theme string `json:"theme,omitempty"`
+}
+
+// WorkbenchPanels stores a reversible presentation preference for the
+// modular workbench. RemoteWidth is the inner terminal-cell width; FilesHeight
+// is the requested file-panel height. Zero selects defaults.
+type WorkbenchPanels struct {
+	RemoteSide  string `json:"remote_side,omitempty"`
+	RemoteWidth int    `json:"remote_width,omitempty"`
+	FilesHeight int    `json:"files_height,omitempty"`
+	HideFiles   bool   `json:"hide_files,omitempty"`
+	HideRemote  bool   `json:"hide_remote,omitempty"`
+}
+
+func DefaultWorkbenchPanels() WorkbenchPanels {
+	return WorkbenchPanels{RemoteSide: "right", RemoteWidth: 32, FilesHeight: 10}
+}
+
+func NormalizeWorkbenchPanels(v WorkbenchPanels) WorkbenchPanels {
+	d := DefaultWorkbenchPanels()
+	if v.RemoteSide != "left" && v.RemoteSide != "right" {
+		v.RemoteSide = d.RemoteSide
+	}
+	if v.RemoteWidth == 0 {
+		v.RemoteWidth = d.RemoteWidth
+	}
+	v.RemoteWidth = max(24, min(48, v.RemoteWidth))
+	if v.FilesHeight == 0 {
+		v.FilesHeight = d.FilesHeight
+	}
+	v.FilesHeight = max(4, min(16, v.FilesHeight))
+	return v
 }
 
 // DeviceAppearance selectively overrides global image and video-artwork
@@ -383,6 +418,7 @@ func Migrate(st State) State {
 	st.Appearance.RemoteLayout = NormalizeRemoteLayout(st.Appearance.RemoteLayout)
 	st.Appearance.RemoteAppsView = NormalizeRemoteAppsView(st.Appearance.RemoteAppsView)
 	st.Appearance.WorkbenchLayout = NormalizeWorkbenchLayout(st.Appearance.WorkbenchLayout)
+	st.Appearance.WorkbenchPanels = NormalizeWorkbenchPanels(st.Appearance.WorkbenchPanels)
 	st.DeviceAppearance = SanitizeDeviceAppearance(st.DeviceAppearance)
 	st.Alignment = NormalizeAlignment(st.Alignment)
 	if len(st.PerScreenAlignment) > 0 {

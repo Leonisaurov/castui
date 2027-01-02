@@ -72,8 +72,10 @@ while idx<len(raw):
    elif final=='D': x=max(0,x-(vals[0] or 1))
    elif final=='G': x=max(0,min(cols-1,(vals[0] or 1)-1))
    elif final=='d': y=max(0,min(rows-1,(vals[0] or 1)-1))
-   elif final=='J' and (vals[0] in (2,3)):
-    cells.clear(); x=y=0
+   elif final=='J':
+    modej=vals[0]
+    for cx,cy in list(cells):
+     if modej in (2,3) or (modej==0 and (cy>y or (cy==y and cx>=x))) or (modej==1 and (cy<y or (cy==y and cx<=x))): cells.pop((cx,cy),None)
    elif final=='K':
     modek=vals[0]
     for xx in range(cols):
