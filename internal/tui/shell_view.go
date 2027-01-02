@@ -144,27 +144,20 @@ func (m *Model) writeInlineRemote(b *strings.Builder, tb *tab) {
 // (border+padding+tile); otherwise the borderless narrow accounting applies.
 func (m *Model) recordFrameSeek(b *strings.Builder, tb *tab, padX int, bordered bool) {
 	if m.pendingSeek == nil {
+		m.mainSeek = nil
 		return
 	}
 	off := strings.Count(b.String(), "\n")
 	g := *m.pendingSeek
-	var barRowInPanel int
 	if bordered {
-		barRowInPanel = 5
-		if m.playerSubline(tb) == "" {
-			barRowInPanel = 4
-		}
 		g.barX0 += padX + 2 + g.borderOffX
 		g.barX1 += padX + 2 + g.borderOffX
+		g.lineY = off + 1 + g.lineOffset
 	} else {
-		barRowInPanel = 4
-		if m.playerSubline(tb) == "" {
-			barRowInPanel = 3
-		}
 		g.barX0 += padX + g.borderOffX
 		g.barX1 += padX + g.borderOffX
+		g.lineY = off + g.lineOffset
 	}
-	g.lineY = off + barRowInPanel
 	m.mainSeek = &g
 	m.pendingSeek = nil
 }

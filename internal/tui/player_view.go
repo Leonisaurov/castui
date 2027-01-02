@@ -38,6 +38,7 @@ type mainSeekGeom struct {
 	barX0      int // frame x of first bar cell
 	barX1      int // frame x of last bar cell (inclusive)
 	borderOffX int // 0 in narrow (no panel), else panel border+padding offset
+	lineOffset int // row in the rendered player content, before shell borders
 }
 
 func (g *mainSeekGeom) percentAt(x int) (int, bool) {
@@ -266,6 +267,7 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 	}
 	bar := m.progressBar(barPos, dur, barW)
 	tc = append(tc, bar)
+	barTextRow := len(tc) - 1
 	if capabilitiesFor(tb).Seek && m.height >= 18 {
 		fine := fmt.Sprintf("%s/%s ±1s", m.effectiveKey(config.KeySeekFineBack), m.effectiveKey(config.KeySeekFineAhead))
 		if tb.dev.Kind == device.KindRoku {
@@ -307,6 +309,11 @@ func (m *Model) nowPlayingNew(tb *tab, innerW int) string {
 		// Geometry is relative to the text column start; the caller adds the
 		// panel border/padding and tile offset (recorded in borderOffX).
 		m.pendingSeek = &mainSeekGeom{barX0: 0, barX1: barW - 1, borderOffX: tileW}
+		// The cover and text column share the body row. Optional subtitle,
+		// receiver detail and seek hints change the bar's vertical position;
+		// record the row actually assembled above instead of assuming a fixed
+		// offset in the outer panel.
+		m.pendingSeek.lineOffset = 1 + barTextRow
 	}
 
 	// Next-up / queue line

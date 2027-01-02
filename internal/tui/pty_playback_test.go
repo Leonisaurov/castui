@@ -110,11 +110,20 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		m.cfgAppearance.WorkbenchLayout = "modular"
 		m.remoteFocus = "ok"
 		m.focusArea = focusTransport
+		secondPath := filepath.Join(filepath.Dir(mediaPath), "Siguiente muestra.mp4")
+		videoBytes, readErr := os.ReadFile(mediaPath)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if writeErr := os.WriteFile(secondPath, videoBytes, 0o600); writeErr != nil {
+			t.Fatal(writeErr)
+		}
 		m.browserList = []browserEntry{
 			{name: "..", up: true, dir: true},
 			{name: "Paisaje de prueba.mp4", path: mediaPath, size: 1_024_000, kind: kindVideo},
-			{name: "Siguiente muestra.mp4", path: mediaPath, size: 1_024_000, kind: kindVideo},
+			{name: "Siguiente muestra.mp4", path: secondPath, size: int64(len(videoBytes)), kind: kindVideo},
 		}
+		m.browserIdx = 1
 	}
 
 	queriesBefore := receiver.queryCount()
@@ -124,6 +133,14 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	}
 	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
+	}
+	if os.Getenv("CASTUI_PTY_WORKBENCH_INTERACT") == "1" {
+		current, ok := tb.q.Current()
+		if !ok || tb.q.Len() != 1 || current.Title != "Siguiente muestra.mp4" {
+			t.Fatalf("real PTY file selection did not play the explicitly selected fixture: queue=%+v", tb.q.Items())
+		}
+		t.Logf("real F1 workbench PTY file flow %dx%d: Ctrl+F, Down, Enter selected and loaded %q exactly once; queue=%d", m.width, m.height, current.Title, tb.q.Len())
+		return
 	}
 	if tb.q.Len() != 2 || tb.q.Index() != 0 || !m.autoAdvance {
 		t.Fatalf("F1 queue fixture is not current/next with auto-advance enabled: len=%d current=%d auto=%v", tb.q.Len(), tb.q.Index(), m.autoAdvance)

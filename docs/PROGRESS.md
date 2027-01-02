@@ -3108,3 +3108,42 @@ and distribution 5/5
 ([53250709670](https://github.com/LeonisauroV/castui/actions/runs/53250709670))
 also pass with matching run head SHA. No merge or release. Roku/DLNA/TV, LAN,
 real app catalog and physical terminal graphics remain NOT TESTED.
+
+## Phase LXX — inline seek and interactive workbench files
+
+The first seek regression came from fixed row offsets: projected receiver
+progress inserts an extra detail line, so the hit target moved off the drawn
+bar. The player now publishes the bar row it actually rendered. Inline remote
+input is routed through the last published remote hit geometry; a click on
+the player bar reaches F1 and a click on time/detail or remote whitespace
+does nothing. Geometry tests cover projected/confirmed, stale/unknown,
+pending and seek-entry rows, with a PAUSED Cast fixture.
+
+The modular files area is now an interactive view of the existing browser
+cache, rather than only a preview. `l` loads the current directory into that
+cache while keeping the workbench open, `Ctrl+F` toggles files focus, arrows
+and page keys navigate, Left moves to the parent, primary click selects a
+visible row, and Enter opens a directory or explicitly loads the selected
+file once. Hit rows are checked against the actual rendered label. Focus,
+selection, resize and hover do not send remote or playback commands. The
+narrow controller uses the full vertical arrangement in the wide preset, with
+short non-overlapping Spanish volume labels. F1/F2/F3 and the 60x24 / 40x18
+classic fallback remain.
+
+Local Go suite, vet, build, focused race and current-source controlling-PTY
+evidence are recorded in
+[`docs/evidence/castui-lxx-workbench.md`](evidence/castui-lxx-workbench.md).
+At 100x40, a real controlling PTY sent Ctrl+F, Down and Enter into the
+synthetic fixture and confirmed exactly one selected file load. 120x45,
+60x24 and 40x18 frames were also captured and reviewed. The renderer-generated
+PNGs are faithful renderings of captured ANSI bytes, not hardware-terminal
+photos. Mouse routing is verified by production-model input tests, not a
+physical mouse.
+
+Source checkpoint began at `d452c9578d3eb297248256e352669006773b72bb`;
+final source and docs commits are added after pushing and checking the hosted
+workflow results. Physical Roku, Cast and DLNA playback, device mouse,
+hardware terminal graphics, and LAN remain NOT TESTED. The next requested
+slice is a separate, reversible panel editor with preview/confirm/cancel/reset
+and no device commands during edit mode; free drag/drop is not part of this
+phase.

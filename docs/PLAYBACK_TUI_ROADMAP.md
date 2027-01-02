@@ -915,3 +915,28 @@ Termux Runtime 4/4 ([53250709650](https://github.com/LeonisauroV/castui/actions/
 and distribution 5/5 ([53250709670](https://github.com/LeonisauroV/castui/actions/runs/53250709670));
 all 15 jobs match that code SHA. Arbitrary panel drag/drop remains the next
 separate layout-editing increment.
+
+## Phase LXX checkpoint — F1 seek routing and interactive file panel
+
+The F1 click geometry now tracks the actual row rendered by the player after
+optional subtitle, projected/stale receiver detail, pending-target and
+seek-entry rows. Inline F2 remotes claim only mouse coordinates accepted by
+their current published controls; clicks elsewhere can reach the visible F1
+bar, while detail lines and remote whitespace do not start seek. A drag still
+coalesces through the existing seek path and completes on release.
+
+The wide workbench file panel now uses the normal browser cache and activation
+path. `l` loads the browser’s current directory without leaving the preset;
+Ctrl+F toggles file focus, keyboard navigation and parent-directory traversal
+reuse browser selection rules, a primary click selects one visible row, and
+Enter explicitly opens or plays it once. The remote destination remains
+independent from the playback tab. The right-hand controller uses the
+available vertical height and non-overlapping labels; compact layouts retain
+the existing view.
+
+Evidence, exact commands and real PTY artifacts are in
+`docs/evidence/castui-lxx-workbench.md`. The next owner-requested increment is
+an explicit reversible panel-edit mode with preview/confirm/cancel/reset,
+keyboard-first move/resize and show/hide. The edit model must remain local
+until confirmation and must issue no TV/session operations. Free drag/drop is
+deferred until the editor’s geometry and persistence have their own tests.

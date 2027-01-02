@@ -598,3 +598,19 @@ This mission is successful when CastUI has a coherent, understandable, extensibl
 A large number of changed files is not itself success. Architectural completeness, coherent contracts, and removal of systemic weaknesses are the success criteria.
 
 **Do not stop at the first successful patch. Complete the mission in dependency order and leave a meaningful engineering handoff.**
+
+## Phase LXX — workbench interaction checkpoint
+
+The workbench frame now maps F1 seek hit geometry to the actual rendered bar
+row and routes inline mouse events by published remote control geometry. Its
+files panel is keyboard/mouse selectable and uses the existing browser and
+playback flow: selection is inert, Enter performs one explicit load. A
+controlling PTY exercised the wide file flow with synthetic video and the
+compact/wide layouts have versioned ANSI/PNG evidence in
+`docs/evidence/castui-lxx-workbench.md`.
+
+After exact-source CI confirmation, continue the already requested next TUI
+slice: a reversible panel editor (preview, confirm, cancel, reset, show/hide,
+move/resize) whose edit interactions do not call devices. No free drag/drop,
+GUI, APK or FFI is included yet. Physical device and owner-terminal behavior
+remain NOT TESTED.

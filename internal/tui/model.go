@@ -446,6 +446,9 @@ type Model struct {
 	// player/controller/files composition. Its rectangles are shared by panel
 	// placement and the child seek/remote geometries.
 	workbench *modularWorkbenchLayout
+	// workbenchFilesFocus gives the embedded file list an explicit keyboard
+	// focus without opening the full-screen browser or changing playback.
+	workbenchFilesFocus bool
 	// pendingSeek is set by nowPlayingNew during a render and consumed by
 	// mainView2 (frame-relative -> absolute) immediately after; it is never
 	// read across frames by mouse handling (that uses mainSeek).
@@ -927,6 +930,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.pendingGraphics += m.browserPreviewDisplay.Hide()
 		m.remoteLayout.Store(nil)
 		m.mainSeek = nil
+		m.workbench = nil
 		m.alignOffX, m.alignOffY, m.alignOffScreen = 0, 0, ""
 		if (m.remoteOpen || m.showRemoteInline) && m.remoteFocus != "" {
 			m.ensureRemoteFocus()
@@ -1563,6 +1567,16 @@ func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 	}
+	if m.modularWorkbenchEnabled() && m.workbench != nil && mouse.Action == tuiMousePress && mouse.Button == tuiMouseLeft {
+		for _, hit := range m.workbench.FileHits {
+			if mouse.Y == hit.Y && mouse.X >= hit.X0 && mouse.X <= hit.X1 {
+				m.browserIdx = hit.Index
+				m.workbenchFilesFocus = true
+				m.ensureBrowserVisible()
+				return m, nil // selection is explicit; Enter is the playback action
+			}
+		}
+	}
 	if m.browserOpen {
 		return m.handleBrowserMouse(m.unalignMouse(mouse, screenBrowser))
 	}
@@ -1573,7 +1587,16 @@ func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
 		return m.handleQueueMouse(m.unalignMouse(mouse, screenQueue))
 	}
 	if m.remoteOpen || m.showRemoteInline {
-		return m.handleRemoteMouse(mouse)
+		// Route by the geometry published by the last render, not by the
+		// visibility flag. Inline remotes share a frame with the player; a
+		// seek-bar click outside the actual remote controls still belongs to
+		// F1. Conversely, blank space in a remote panel never becomes a seek.
+		if l := m.layout(); l != nil {
+			if _, hit := l.hitAt(mouse.X, mouse.Y); hit {
+				return m.handleRemoteMouse(mouse)
+			}
+		}
+		return m.handleMainSeekMouse(mouse)
 	}
 	// Main-screen clickable seek bar (mouse press on the drawn bar).
 	return m.handleMainSeekMouse(mouse)
@@ -1844,6 +1867,33 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	if m.picker {
 		return m.pickerKey(key)
 	}
+	if m.modularWorkbenchEnabled() && key == "ctrl+f" {
+		m.workbenchFilesFocus = !m.workbenchFilesFocus
+		if m.workbenchFilesFocus && len(m.browserList) == 0 {
+			if tb := m.tab(); tb != nil {
+				m.openBrowser(tb)
+				m.browserOpen = false
+			}
+		}
+		return m, nil
+	}
+	if m.modularWorkbenchEnabled() && key == m.effectiveKey(config.KeyBrowser) {
+		m.workbenchFilesFocus = true
+		if tb := m.tab(); tb != nil {
+			m.openBrowser(tb)
+			m.browserOpen = false
+		}
+		return m, nil
+	}
+	if m.modularWorkbenchEnabled() && m.workbenchFilesFocus {
+		switch key {
+		case "up", "down", "pgup", "pgdown", "home", "end", "left", "backspace", "enter":
+			return m.browserKeyMsgCore(k)
+		case "esc":
+			m.workbenchFilesFocus = false
+			return m, nil
+		}
+	}
 	// The inline remote owns the keyboard while visible (focusRemote):
 	// its keys — including the text/app modes and digits — must reach
 	// remoteKey, not the streaming/global shortcuts. The toggle key
@@ -2004,7 +2054,21 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key == m.effectiveKey(config.KeyBrowser) {
+		if m.modularWorkbenchEnabled() {
+			m.openBrowser(tb)
+			m.browserOpen = false // load via the existing browser; stay in the workbench
+			m.workbenchFilesFocus = true
+			return m, nil
+		}
 		m.openBrowser(tb)
+		return m, nil
+	}
+	if key == "ctrl+f" && m.modularWorkbenchEnabled() {
+		m.workbenchFilesFocus = true
+		if len(m.browserList) == 0 {
+			m.openBrowser(tb)
+			m.browserOpen = false
+		}
 		return m, nil
 	}
 	if key == m.effectiveKey(config.KeyURL) {

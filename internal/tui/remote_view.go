@@ -985,7 +985,11 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	if m.isASCII() {
 		volMinus = "VOL-"
 	}
-	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), []string{"DETENER", volMinus, "SILENCIO", "VOL+", "SONIDO"}, w)
+	labels := []string{"PARAR", volMinus, "MUDO", "VOL+", "AUDIO"}
+	if !m.isASCII() {
+		labels[1] = "VOL−"
+	}
+	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), labels, w)
 	// seek bar + volume meter
 	lines[14] = m.remoteGroupLabel("PROGRESO", w)
 	lines[bodyYSeek] = m.seekLineWith(l, tb)

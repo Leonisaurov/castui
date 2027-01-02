@@ -4,10 +4,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/leonisauro/castui/internal/config"
+	"github.com/leonisauro/castui/internal/device"
 )
 
 func TestModularWorkbenchUsesOneFramePlanWithoutResizeActions(t *testing.T) {
@@ -36,6 +38,19 @@ func TestModularWorkbenchUsesOneFramePlanWithoutResizeActions(t *testing.T) {
 			}
 			if l := m.layout(); l == nil || l.originX != plan.Remote.X || l.originY != plan.Remote.Y {
 				t.Fatalf("remote hit geometry differs from the shared frame plan: remote=%+v plan=%+v", l, plan)
+			}
+			if l := m.layout(); l == nil || l.compact || l.bodyH != bodyYVolume+1 {
+				t.Fatalf("tall modular controller did not use its available height: %+v", l)
+			}
+			remoteLines := strings.Split(stripANSI(m.remoteBodyWith(m.layout(), m.tab())), "\n")
+			labels := stripANSI(remoteLines[bodyYLabels])
+			for _, label := range []string{"PARAR", "VOL", "MUDO", "AUDIO"} {
+				if !strings.Contains(labels, label) {
+					t.Fatalf("remote control label %q missing or overlapped: %q", label, labels)
+				}
+			}
+			if strings.Contains(labels, "PARARVOL") {
+				t.Fatalf("remote stop and volume labels ran together: %q", labels)
 			}
 			if m.mainSeek == nil || m.mainSeek.lineY < plan.Player.Y || m.mainSeek.lineY >= plan.Player.Y+plan.Player.H {
 				t.Fatalf("seek geometry is outside player frame: seek=%+v plan=%+v", m.mainSeek, plan)
@@ -130,5 +145,128 @@ func TestModularPresetCanBeSelectedWithoutOpeningRemote(t *testing.T) {
 	}
 	if config.NormalizeWorkbenchLayout("invalid") != "classic" {
 		t.Fatal("invalid persisted preset did not fail back to classic")
+	}
+}
+
+func TestWorkbenchSeekHitUsesVisibleBarWithInlineRemote(t *testing.T) {
+	for _, projected := range []bool{false, true} {
+		for _, size := range [][2]int{{100, 30}, {100, 40}, {120, 45}} {
+			t.Run(fmt.Sprintf("%dx%d/projected=%t", size[0], size[1], projected), func(t *testing.T) {
+				m, _ := newInlineRemoteModel(t, size[0], size[1])
+				m.cfgAppearance.WorkbenchLayout = "modular"
+				tb := m.tab()
+				tb.dev.Kind = device.KindCast
+				tb.state.PlayerState = "PAUSED"
+				tb.state.Duration = 100 * time.Second
+				tb.state.Position = 23 * time.Second
+				tb.state.PositionProjected = projected
+				m.View()
+				g := m.mainSeek
+				if g == nil || g.lineY < 0 {
+					t.Fatalf("visible seek bar has no geometry: %+v", g)
+				}
+				lines := strings.Split(stripANSI(m.View().Content), "\n")
+				if g.lineY >= len(lines) || !strings.Contains(lines[g.lineY], "█") {
+					t.Fatalf("seek geometry row %d does not point at rendered bar: row=%q geom=%+v", g.lineY, lines[min(g.lineY, len(lines)-1)], g)
+				}
+				if tb.seek != nil {
+					t.Fatalf("unexpected pending seek before click: %+v", tb.seek)
+				}
+				x := g.barX0 + (g.barX1-g.barX0)/2
+				_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY, Action: tuiMousePress, Button: tuiMouseLeft}))
+				if tb.seek == nil || tb.seek.drag == nil {
+					t.Fatalf("click on visible F1 bar was swallowed by inline remote: geom=%+v duration=%s capabilities=%+v layout=%+v", g, m.duration(tb), capabilitiesFor(tb), m.layout())
+				}
+				_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x + 1, Y: g.lineY, Action: tuiMouseRelease, Button: tuiMouseLeft}))
+				if tb.seek != nil && tb.seek.drag != nil {
+					t.Fatalf("seek drag did not finish on release: %+v", tb.seek)
+				}
+				// A nearby detail row is never a seek target.
+				_, _ = m.Update(mouseToTea(tuiMouseMsg{X: x, Y: g.lineY - 1, Action: tuiMousePress, Button: tuiMouseLeft}))
+				if tb.seek != nil && tb.seek.drag != nil {
+					t.Fatal("click on player detail row started a seek drag")
+				}
+			})
+		}
+	}
+}
+
+func TestWorkbenchFilesPanelSelectsThenExplicitlyPlays(t *testing.T) {
+	m, remoteSession := newInlineRemoteModel(t, 100, 40)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	tb := m.tab()
+	pathA := t.TempDir() + "/Alpha.mp4"
+	pathB := t.TempDir() + "/Beta.mp4"
+	m.browserList = []browserEntry{
+		{name: "Alpha.mp4", path: pathA, kind: kindVideo},
+		{name: "Beta.mp4", path: pathB, kind: kindVideo},
+	}
+	m.browserIdx = 0
+	m.View()
+	if m.workbench == nil || len(m.workbench.FileHits) != 2 {
+		t.Fatalf("visible files did not publish row geometry: %+v", m.workbench)
+	}
+	hit := m.workbench.FileHits[1]
+	lines := strings.Split(stripANSI(m.View().Content), "\n")
+	if hit.Y < 0 || hit.Y >= len(lines) || !strings.Contains(lines[hit.Y], "Beta.mp4") {
+		t.Fatalf("file hit row is not the visible label row: hit=%+v rows=%q", hit, lines[max(0, hit.Y-4):min(len(lines), hit.Y+2)])
+	}
+	before := tb.state.Position
+	_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: hit.X0 + 1, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseLeft}))
+	if cmd != nil || !m.workbenchFilesFocus || m.browserIdx != 1 {
+		t.Fatalf("click should select only the visible file row: cmd=%v focus=%t idx=%d", cmd != nil, m.workbenchFilesFocus, m.browserIdx)
+	}
+	if tb.state.Position != before || tb.q.Len() != 0 || len(remoteSession.calls) != 0 {
+		t.Fatalf("hover/selection changed playback, queue or remote: pos=%s queue=%d remote=%v", tb.state.Position, tb.q.Len(), remoteSession.calls)
+	}
+	if got := update(t, m, key("ctrl+f")); got != nil || m.workbenchFilesFocus {
+		t.Fatalf("Ctrl+F should leave the files focus without an operation: cmd=%v focused=%t", got != nil, m.workbenchFilesFocus)
+	}
+	if got := update(t, m, key("ctrl+f")); got != nil || !m.workbenchFilesFocus {
+		t.Fatalf("Ctrl+F should return focus to files without an operation: cmd=%v focused=%t", got != nil, m.workbenchFilesFocus)
+	}
+	if got := update(t, m, key("up")); got != nil || m.browserIdx != 0 {
+		t.Fatalf("focused files keyboard did not move selection: cmd=%v idx=%d", got != nil, m.browserIdx)
+	}
+	if got := update(t, m, key("down")); got != nil || m.browserIdx != 1 {
+		t.Fatalf("focused files keyboard did not restore selection: cmd=%v idx=%d", got != nil, m.browserIdx)
+	}
+	cmd = update(t, m, key("enter"))
+	current, ok := tb.q.Current()
+	if cmd == nil || !ok || tb.q.Len() != 1 || current.Source.Path != pathB {
+		t.Fatalf("explicit Enter did not produce exactly one selected-file load intent: cmd=%v queue=%+v", cmd != nil, tb.q.Items())
+	}
+	if len(remoteSession.calls) != 0 {
+		t.Fatalf("file playback intent was routed to independent remote: %v", remoteSession.calls)
+	}
+}
+
+func TestWorkbenchSeekGeometryTracksOptionalProgressRows(t *testing.T) {
+	for _, mode := range []string{"unknown", "stale", "entry", "pending"} {
+		t.Run(mode, func(t *testing.T) {
+			m, _ := newInlineRemoteModel(t, 100, 40)
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			tb := m.tab()
+			tb.dev.Kind = device.KindCast
+			tb.state.PlayerState = "PAUSED"
+			tb.state.Duration = 100 * time.Second
+			tb.state.Position = 23 * time.Second
+			switch mode {
+			case "unknown":
+				tb.state.PositionUnknown = true
+			case "stale":
+				tb.state.Stale = true
+			case "entry":
+				tb.seekEntry = true
+			case "pending":
+				tb.seek = &seekPlan{target: 40 * time.Second}
+			}
+			content := stripANSI(m.View().Content)
+			g := m.mainSeek
+			lines := strings.Split(content, "\n")
+			if g == nil || g.lineY >= len(lines) || !strings.Contains(lines[g.lineY], "█") {
+				t.Fatalf("%s details moved the bar away from its published hit geometry: geom=%+v", mode, g)
+			}
+		})
 	}
 }

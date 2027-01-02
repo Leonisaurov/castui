@@ -10,7 +10,8 @@ if pid==0:
   e['CASTUI_PTY_REMOTE']='1'
   if mode != 'f2-controller': e['CASTUI_PTY_REMOTE_APPS']='1'
  else: e['CASTUI_PTY_PLAYBACK']='1'
- if mode == 'f1-workbench': e['CASTUI_PTY_WORKBENCH']='1'
+ if mode.startswith('f1-workbench'): e['CASTUI_PTY_WORKBENCH']='1'
+ if mode == 'f1-workbench-files': e['CASTUI_PTY_WORKBENCH_INTERACT']='1'
  binary=os.environ.get('CASTUI_PTY_TEST_BIN', './.castui-tui-pty.test')
  os.execve(binary,[binary,'-test.v','-test.count=1','-test.run','^'+test+'$'],e)
 os.close(s); data=bytearray(); end=time.time()+8
@@ -21,9 +22,11 @@ while time.time()<end:
   except OSError:break
 # keep the active screen before terminating test process
 open(out,'wb').write(data)
-try: os.write(m,b'\t' if mode=='f2' else b'\x1b[C')
+try:
+ if mode == 'f1-workbench-files': os.write(m,b'\x06\x1b[B\r')
+ else: os.write(m,b'\t' if mode=='f2' else b'\x1b[C')
 except OSError: pass
-end=time.time()+(1.3 if mode=='f1' else 0.5)
+end=time.time()+(1.3 if mode.startswith('f1') else 0.5)
 while time.time()<end:
  ready,_,_=select.select([m],[],[],0.1)
  if ready:

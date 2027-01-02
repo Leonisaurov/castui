@@ -877,3 +877,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Free drag/drop and panel-specific persistence | NOT IN THIS SLICE | Preset is selectable/resettable; arbitrary movement/resizing is a later, separately qualified edit mode. |
 | Physical Roku, DLNA/TV, LAN, device artwork and hardware terminal graphics | NOT TESTED | Only synthetic media, fixtures and a controlling PTY were used. |
 | Hosted CI / Termux Runtime / distribution | PASS — exact code SHA `f9243ed93a1fe5c44dfbd5b93229e4be89bd88ca` | CI 6/6 ([53250709708](https://github.com/LeonisauroV/castui/actions/runs/53250709708)), Termux Runtime 4/4 ([53250709650](https://github.com/LeonisauroV/castui/actions/runs/53250709650)), distribution 5/5 ([53250709670](https://github.com/LeonisauroV/castui/actions/runs/53250709670)); every run head equals the tested code SHA. |
+
+## Phase LXX — F1 seek and workbench interaction
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Seek bar hit row | PASS — production Model/View/Update tests | Geometry is derived from the assembled player text after optional lines. Confirmed and projected progress, unknown/stale state, seek-entry and pending-target rows are covered with an inline remote. Clicking the visible bar begins a drag; the neighboring time/detail row does not. |
+| Mouse routing with inline F2 | PASS — deterministic TUI input fixture | F2 only claims actual current remote hits; the F1 bar remains reachable beside it. Existing release/coalescing behavior is unchanged. Mouse is model-tested, not physically tested. |
+| Modular files panel | PASS — TUI fixture and controlling PTY | Existing browser cache/navigation; click selects only, Ctrl+F focuses, arrows move, Enter loads the selected synthetic file once. Rendered row is checked against the visible label and no remote calls occur. PTY flow at 100x40; raw ANSI + PNG evidence at 100x40, 120x45, 60x24 and 40x18. |
+| Inline controller height and labels | PASS — production frame fixture | Tall workbench uses the full button layout; short Spanish labels remain separated in their cells. Compact fallback remains unchanged. |
+| Go suite, race, vet and build | PASS — local Go 1.27.5 | Full `go test -p=1 ./...`, selected TUI race suite, `go vet -p=1 ./...`, `go build -p=1 ./...`, focused regressions and PTY checks. Exact commands are in `docs/evidence/castui-lxx-workbench.md`. |
+| Physical devices, terminal mouse/graphics, LAN | NOT TESTED | Only synthetic playback, loopback ECP, in-memory remote and controlling PTY fixtures were used. |
+| Hosted exact-SHA CI/Termux/distribution | PENDING — current source checkpoint | Automatic hosted workflows are checked after pushing the source commit; do not infer completion from prior phase results. |
+| Next slice | NOT STARTED | Reversible local panel editor: show/hide, move/resize, preview/confirm/cancel/reset, with no device commands during editing; free drag/drop remains later. |
