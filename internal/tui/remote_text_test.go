@@ -115,6 +115,29 @@ func newTextRokuModel(t *testing.T) (*Model, *fakeRemoteSession) {
 	return m, r
 }
 
+func TestRemoteTextLocalBackspaceRemovesWholeGrapheme(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	for _, value := range []struct {
+		input string
+		want  string
+	}{
+		{input: "xe\u0301", want: "x"}, // decomposed e + combining acute
+		{input: "x🇲🇽", want: "x"},      // regional-indicator flag pair
+		{input: "x👩‍💻", want: "x"},     // joined emoji sequence
+	} {
+		m.remoteTextInput = value.input
+		update(t, m, tuiKeyMsg{Type: tea.KeyBackspace})
+		if m.remoteTextInput != value.want {
+			t.Fatalf("Backspace split last grapheme %q: got %q want %q", value.input, m.remoteTextInput, value.want)
+		}
+	}
+	if len(r.calls) != 0 {
+		t.Fatalf("local grapheme deletion sent remote commands: %v", r.calls)
+	}
+}
+
 func TestRemoteTextLocalPasteUnicodeLimitAndControlPolicy(t *testing.T) {
 	m, r := newTextRokuModel(t)
 	update(t, m, key("k"))

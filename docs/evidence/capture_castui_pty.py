@@ -15,8 +15,10 @@ if pid==0:
    e['CASTUI_PTY_TEXT_INTERACT']='1'
    if mode == 'f2-text-long': e['CASTUI_PTY_REMOTE_TEXT_LONG']='1'
  else: e['CASTUI_PTY_PLAYBACK']='1'
- if mode.startswith('f1-workbench') or mode in ('f1-layout-editor','f1-layout-editor-tiny'): e['CASTUI_PTY_WORKBENCH']='1'
+ if mode.startswith('f1-workbench') or mode in ('f1-layout-editor','f1-layout-editor-tiny','f1-layout-editor-mouse'): e['CASTUI_PTY_WORKBENCH']='1'
  if mode=='f1-layout-editor': e['CASTUI_PTY_LAYOUT_EDITOR']='1'
+ if mode in ('f1-layout-editor','f1-layout-editor-mouse'): e['CASTUI_PTY_EMIT_FINAL_VIEW']='1'
+ if mode=='f1-layout-editor-mouse': e['CASTUI_PTY_LAYOUT_EDITOR_MOUSE']='1'
  if mode=='f1-layout-editor-tiny': e['CASTUI_PTY_LAYOUT_EDITOR_TINY']='1'
  if mode == 'f1-workbench-files': e['CASTUI_PTY_WORKBENCH_INTERACT']='1'
  binary=os.environ.get('CASTUI_PTY_TEST_BIN', './.castui-tui-pty.test')
@@ -30,10 +32,21 @@ while time.time()<end:
 # keep the active screen before terminating test process
 open(out,'wb').write(data)
 try:
- if mode in ('f1-layout-editor','f1-layout-editor-tiny'):
+ if mode in ('f1-layout-editor','f1-layout-editor-tiny','f1-layout-editor-mouse'):
   os.write(m,b'e')
-  time.sleep(0.2)
-  os.write(m,b'\x1b[C')
+  time.sleep(0.25)
+  if mode=='f1-layout-editor-mouse':
+   mx=int(os.environ.get('CASTUI_PTY_MOUSE_X','0')); my=int(os.environ.get('CASTUI_PTY_MOUSE_Y','0'))
+   if mx<1 or my<1: raise SystemExit('mouse editor capture requires positive screen coordinates')
+   os.write(m,f'\x1b[<0;{mx};{my}M'.encode()); time.sleep(0.12)
+   os.write(m,f'\x1b[<32;{mx+4};{my}M'.encode()); time.sleep(0.12)
+   os.write(m,f'\x1b[<0;{mx+4};{my}m'.encode()); time.sleep(0.12)
+   # Force a same-size PTY redraw so the saved post-interaction frame is a
+   # complete terminal state, not a partial ANSI diff over the initial frame.
+   fcntl.ioctl(m,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0))
+   os.kill(pid,signal.SIGWINCH)
+  elif mode=='f1-layout-editor': os.write(m,b'\x1b[B')
+  elif mode=='f1-layout-editor-tiny': os.write(m,b'\x1b[C')
   if mode=='f1-layout-editor-tiny':
    fcntl.ioctl(m,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0))
    os.kill(pid,signal.SIGWINCH)
@@ -48,6 +61,7 @@ while time.time()<end:
   try: data.extend(os.read(m,65536))
   except OSError: break
 prefix=bytes(data); open(out,'wb').write(prefix)
+if mode=='f1-layout-editor-mouse': open(out,'wb').write(bytes(data))
 if mode=='f1-layout-editor-tiny' and not (b'Esc cancela' in prefix or b'Esc cancel' in prefix):
  raise SystemExit('tiny editor did not visibly render its Escape cancellation instruction before input')
 if mode=='f1-layout-editor-tiny':

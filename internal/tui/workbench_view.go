@@ -6,6 +6,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/leonisauro/castui/internal/config"
 )
 
@@ -27,6 +28,14 @@ type workbenchFileHit struct {
 
 type workbenchRect struct {
 	X, Y, W, H int
+}
+
+type layoutEditPointerDrag struct {
+	Selected int
+	StartX   int
+	StartY   int
+	Start    config.WorkbenchPanels
+	Moved    bool
 }
 
 func (m *Model) modularWorkbenchEnabled() bool {
@@ -85,13 +94,17 @@ func (m *Model) workbenchLayoutEditorView() string {
 		return strings.Join(lines, "\n")
 	}
 	p := config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+	move, resizeH, resizeV := "↔", "↔", "↕"
+	if m.isASCII() {
+		move, resizeH, resizeV = "[mover]", "[ancho]", "[alto]"
+	}
 	values := []string{
-		"Mando: " + map[bool]string{true: "izquierda", false: "derecha"}[p.RemoteSide == "left"],
-		fmt.Sprintf("Ancho del mando: %d celdas", p.RemoteWidth),
-		fmt.Sprintf("Alto del mando: %d filas", p.RemoteHeight),
-		fmt.Sprintf("Alto de archivos: %d filas", p.FilesHeight),
-		"Panel de archivos: " + map[bool]string{true: "oculto", false: "visible"}[p.HideFiles],
-		"Mando: " + map[bool]string{true: "oculto", false: "visible"}[p.HideRemote],
+		move + " Mando: " + map[bool]string{true: "izquierda", false: "derecha"}[p.RemoteSide == "left"],
+		resizeH + fmt.Sprintf(" Ancho del mando: %d celdas", p.RemoteWidth),
+		resizeV + fmt.Sprintf(" Alto del mando: %d filas", p.RemoteHeight),
+		resizeV + fmt.Sprintf(" Alto de archivos: %d filas", p.FilesHeight),
+		"[ ] Panel de archivos: " + map[bool]string{true: "oculto", false: "visible"}[p.HideFiles],
+		"[ ] Mando: " + map[bool]string{true: "oculto", false: "visible"}[p.HideRemote],
 	}
 	lines := []string{"EDITAR DISTRIBUCIÓN · vista previa local", ""}
 	for i, value := range values {
@@ -119,12 +132,24 @@ func (m *Model) workbenchLayoutEditorView() string {
 		lines = append(lines, fmt.Sprintf("Archivos: debajo del reproductor, hasta %d filas.", p.FilesHeight))
 	}
 	lines = append(lines, "")
-	lines = append(lines, "↑/↓ elegir · ←/→ cambiar · Enter alternar · r restablecer")
-	lines = append(lines, "c confirmar y guardar · Esc cancelar · no envía órdenes al televisor")
+	if m.isASCII() {
+		lines = append(lines, "up/down select - left/right adjust - Enter toggle - r reset")
+		lines = append(lines, "Drag [move]/[width]/[height] handles; click boxes to toggle")
+		lines = append(lines, "[r] Restablecer · [c] Guardar · [Esc] Cancelar")
+	} else {
+		lines = append(lines, "↑/↓ elegir · ←/→ cambiar · Enter alternar · r restablecer")
+		lines = append(lines, "Arrastra ↔ para mover/ancho · ↕ para alturas · clic alterna casillas")
+		lines = append(lines, "[r] Restablecer · [c] Guardar · [Esc] Cancelar")
+	}
+	lines = append(lines, "Vista local; no envía órdenes a dispositivos")
 	if m.layoutEditErr != "" {
 		lines = append(lines, "", m.layoutEditErr)
 	}
 	width := min(90, max(40, m.width-4))
+	contentWidth := max(1, width-4) // panel border and horizontal padding
+	for i := range lines {
+		lines[i] = m.truncate(lines[i], contentWidth)
+	}
 	panel := m.panelStyle(true).Width(width).Render(strings.Join(lines, "\n"))
 	// The editor replaces a larger live workbench frame. Publish a complete
 	// terminal rectangle so previous artwork/status rows are erased by the
@@ -150,6 +175,9 @@ func (m *Model) layoutEditorCompact() bool {
 }
 
 func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
+	// Keyboard input interrupts pointer capture; no later mouse release can
+	// carry an edit across an explicit key action.
+	m.layoutEditDrag = nil
 	if key == "esc" {
 		m.layoutEditOpen = false
 		m.layoutEditErr = ""
@@ -163,22 +191,13 @@ func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	if key == "r" {
+		m.layoutEditDrag = nil
 		m.layoutEditDraft = config.DefaultWorkbenchPanels()
 		m.layoutEditErr = ""
 		return m, nil
 	}
 	if key == "c" {
-		previous := m.cfgAppearance.WorkbenchPanels
-		m.cfgAppearance.WorkbenchPanels = config.NormalizeWorkbenchPanels(m.layoutEditDraft)
-		if !m.saveConfig() {
-			m.cfgAppearance.WorkbenchPanels = previous
-			m.layoutEditErr = "No se guardó; la distribución anterior sigue activa."
-			return m, nil
-		}
-		m.layoutEditOpen = false
-		m.layoutEditErr = ""
-		m.workbench = nil
-		return m, nil
+		return m.confirmWorkbenchLayout()
 	}
 	if key == "up" || key == "shift+tab" {
 		m.layoutEditSelected = (m.layoutEditSelected + 5) % 6
@@ -222,6 +241,143 @@ func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
 	m.layoutEditDraft = config.NormalizeWorkbenchPanels(p)
 	m.layoutEditErr = ""
 	return m, nil
+}
+
+// workbenchLayoutEditorMouse captures only the visible draft controls. Rendered
+// label rows are the hit geometry, so border/padding and compact clipping cannot
+// activate an invisible setting or fall through to playback/remote input.
+func (m *Model) workbenchLayoutEditorMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd) {
+	if m.layoutEditorCompact() {
+		m.layoutEditDrag = nil
+		return m, nil
+	}
+	switch msg.Action {
+	case tuiMousePress:
+		if msg.Button != tuiMouseLeft {
+			return m, nil
+		}
+		selected, ok := m.layoutEditorControlAt(msg.X, msg.Y)
+		if !ok {
+			m.layoutEditDrag = nil
+			return m, nil
+		}
+		m.layoutEditSelected = selected
+		m.layoutEditDrag = &layoutEditPointerDrag{
+			Selected: selected,
+			StartX:   msg.X,
+			StartY:   msg.Y,
+			Start:    config.NormalizeWorkbenchPanels(m.layoutEditDraft),
+		}
+	case tuiMouseMotion:
+		if m.layoutEditDrag == nil {
+			return m, nil
+		}
+		m.applyWorkbenchLayoutDrag(msg.X, msg.Y)
+	case tuiMouseRelease:
+		drag := m.layoutEditDrag
+		if drag == nil || msg.Button != tuiMouseLeft {
+			m.layoutEditDrag = nil
+			return m, nil
+		}
+		m.applyWorkbenchLayoutDrag(msg.X, msg.Y)
+		if !drag.Moved && drag.Selected >= 6 {
+			switch drag.Selected {
+			case 6:
+				m.layoutEditDraft = config.DefaultWorkbenchPanels()
+				m.layoutEditErr = ""
+			case 7:
+				return m.confirmWorkbenchLayout()
+			case 8:
+				m.layoutEditOpen = false
+				m.layoutEditErr = ""
+			}
+		}
+		if !drag.Moved && (drag.Selected == 4 || drag.Selected == 5) {
+			p := config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+			if drag.Selected == 4 {
+				p.HideFiles = !p.HideFiles
+			} else {
+				p.HideRemote = !p.HideRemote
+			}
+			m.layoutEditDraft = config.NormalizeWorkbenchPanels(p)
+		}
+		m.layoutEditDrag = nil
+	}
+	return m, nil
+}
+
+func (m *Model) layoutEditorControlAt(x, y int) (int, bool) {
+	frame := strings.Split(ansi.Strip(m.workbenchLayoutEditorView()), "\n")
+	moveLabel := "↔ Mando:"
+	if m.isASCII() {
+		moveLabel = "[mover] Mando:"
+	}
+	labels := []string{moveLabel, "Ancho del mando:", "Alto del mando:", "Alto de archivos:", "Panel de archivos:", "[ ] Mando:", "[r] Restablecer", "[c] Guardar", "[Esc] Cancelar"}
+	for i, label := range labels {
+		for row, line := range frame {
+			if !strings.Contains(line, label) {
+				continue
+			}
+			trimmed := strings.TrimRight(line, " ")
+			x0 := lipgloss.Width(line[:strings.Index(line, label)])
+			x1 := lipgloss.Width(trimmed) - 1
+			if i >= 6 {
+				// Button-like footer controls have independent visible hit cells;
+				// the spaces between Reset/Save/Cancel are inert.
+				x1 = x0 + lipgloss.Width(label) - 1
+			}
+			if y == row && x >= x0 && x <= x1 {
+				return i, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func (m *Model) confirmWorkbenchLayout() (tea.Model, tea.Cmd) {
+	m.layoutEditDrag = nil
+	previous := m.cfgAppearance.WorkbenchPanels
+	m.cfgAppearance.WorkbenchPanels = config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+	if !m.saveConfig() {
+		m.cfgAppearance.WorkbenchPanels = previous
+		m.layoutEditErr = "No se guardó; la distribución anterior sigue activa."
+		return m, nil
+	}
+	m.layoutEditOpen = false
+	m.layoutEditErr = ""
+	m.workbench = nil
+	return m, nil
+}
+
+func (m *Model) applyWorkbenchLayoutDrag(x, y int) {
+	drag := m.layoutEditDrag
+	if drag == nil {
+		return
+	}
+	dx, dy := x-drag.StartX, y-drag.StartY
+	if dx == 0 && dy == 0 {
+		return
+	}
+	drag.Moved = true
+	p := drag.Start
+	switch drag.Selected {
+	case 0:
+		if dx <= -2 {
+			p.RemoteSide = "left"
+		} else if dx >= 2 {
+			p.RemoteSide = "right"
+		}
+	case 1:
+		p.RemoteWidth += 2 * dx
+	case 2:
+		p.RemoteHeight += dy
+	case 3:
+		p.FilesHeight += dy
+	default:
+		return
+	}
+	m.layoutEditDraft = config.NormalizeWorkbenchPanels(p)
+	m.layoutEditErr = ""
 }
 
 func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {

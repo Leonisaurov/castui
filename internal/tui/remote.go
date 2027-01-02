@@ -33,6 +33,7 @@ import (
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/rivo/uniseg"
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
@@ -1000,8 +1001,7 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 				return m, m.queueRemoteTextAction(remoteTextAction{cmd: remote.CmdTextBackspace})
 			}
 			if len(m.remoteTextInput) > 0 {
-				r := []rune(m.remoteTextInput)
-				m.remoteTextInput = string(r[:len(r)-1])
+				m.remoteTextInput = removeLastTextGrapheme(m.remoteTextInput)
 			}
 			return m, nil
 		case "ctrl+u":
@@ -1154,6 +1154,17 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 		return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, app.ID, "app "+appLabel(app), "apps")
 	}
 	return m, nil
+}
+
+// removeLastTextGrapheme implements local Backspace by the user-perceived
+// character. Combining marks, flag pairs and joined emoji stay indivisible.
+func removeLastTextGrapheme(value string) string {
+	graphemes := uniseg.NewGraphemes(value)
+	start := len(value)
+	for graphemes.Next() {
+		start, _ = graphemes.Positions()
+	}
+	return value[:start]
 }
 
 func appLabel(a remote.App) string {

@@ -352,6 +352,170 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	}
 }
 
+func TestWorkbenchLayoutEditorMouseMovesAndResizesDraftOnly(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m, session := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.tab().workspace.mode = workspaceCast
+	update(t, m, key("e"))
+	m.View()
+
+	dragLabel := func(label string, dx, dy int) {
+		t.Helper()
+		x, y := workbenchEditorPoint(t, m, label)
+		if got := update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft}); got != nil {
+			t.Fatalf("mouse down for %q created a command", label)
+		}
+		if m.layoutEditDrag == nil {
+			t.Fatalf("visible control %q did not start editor drag", label)
+		}
+		if got := update(t, m, tuiMouseMsg{X: x + dx, Y: y + dy, Action: tuiMouseMotion, Button: tuiMouseLeft}); got != nil {
+			t.Fatalf("drag motion for %q created a command", label)
+		}
+		if got := update(t, m, tuiMouseMsg{X: x + dx, Y: y + dy, Action: tuiMouseRelease, Button: tuiMouseLeft}); got != nil {
+			t.Fatalf("drag release for %q created a command", label)
+		}
+	}
+
+	dragLabel("Mando:", -5, 0)
+	if m.layoutEditDraft.RemoteSide != "left" {
+		t.Fatalf("dragging the move handle left did not move the remote: %+v", m.layoutEditDraft)
+	}
+	dragLabel("Mando:", 5, 0)
+	if m.layoutEditDraft.RemoteSide != "right" {
+		t.Fatalf("dragging the move handle right did not move the remote: %+v", m.layoutEditDraft)
+	}
+	dragLabel("Ancho del mando:", 4, 0)
+	if m.layoutEditDraft.RemoteWidth != config.DefaultWorkbenchPanels().RemoteWidth+8 {
+		t.Fatalf("horizontal resize did not update remote width: %+v", m.layoutEditDraft)
+	}
+	dragLabel("Alto del mando:", 0, 3)
+	if m.layoutEditDraft.RemoteHeight != config.DefaultWorkbenchPanels().RemoteHeight+3 {
+		t.Fatalf("vertical resize did not update remote height: %+v", m.layoutEditDraft)
+	}
+	dragLabel("Alto de archivos:", 0, -2)
+	if m.layoutEditDraft.FilesHeight != config.DefaultWorkbenchPanels().FilesHeight-2 {
+		t.Fatalf("file-panel resize did not update its height: %+v", m.layoutEditDraft)
+	}
+
+	x, y := workbenchEditorPoint(t, m, "Panel de archivos:")
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if !m.layoutEditDraft.HideFiles {
+		t.Fatal("primary click on visible checkbox did not toggle the draft")
+	}
+
+	before := m.layoutEditDraft
+	for _, button := range []tuiMouseButton{tuiMouseRight, tuiMouseMiddle} {
+		update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: button})
+		update(t, m, tuiMouseMsg{X: x + 8, Y: y, Action: tuiMouseMotion, Button: button})
+		update(t, m, tuiMouseMsg{X: x + 8, Y: y, Action: tuiMouseRelease, Button: button})
+	}
+	update(t, m, tuiMouseMsg{X: 119, Y: 44, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: 118, Y: 43, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: 118, Y: 43, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if m.layoutEditDraft != before {
+		t.Fatalf("non-primary or outside drag changed draft: before=%+v after=%+v", before, m.layoutEditDraft)
+	}
+	resetX, resetY := workbenchEditorPoint(t, m, "[r] Restablecer")
+	update(t, m, tuiMouseMsg{X: resetX, Y: resetY, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: resetX, Y: resetY, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if m.layoutEditDraft != config.DefaultWorkbenchPanels() {
+		t.Fatalf("mouse reset did not restore the built-in draft: %+v", m.layoutEditDraft)
+	}
+	if m.cfgAppearance.WorkbenchPanels != config.DefaultWorkbenchPanels() {
+		t.Fatalf("mouse preview persisted before confirm: %+v", m.cfgAppearance.WorkbenchPanels)
+	}
+	if len(session.calls) != 0 {
+		t.Fatalf("editor mouse input sent remote actions: %v", session.calls)
+	}
+	dragX, dragY := workbenchEditorPoint(t, m, "Ancho del mando:")
+	update(t, m, tuiMouseMsg{X: dragX, Y: dragY, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: dragX + 4, Y: dragY, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	if m.layoutEditDrag == nil {
+		t.Fatal("fixture did not retain pointer capture before Escape")
+	}
+	if got := update(t, m, key("esc")); got != nil || m.layoutEditOpen || m.cfgAppearance.WorkbenchPanels != config.DefaultWorkbenchPanels() {
+		t.Fatalf("Escape failed to discard mouse draft: cmd=%t open=%t saved=%+v", got != nil, m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels)
+	}
+	if m.layoutEditDrag != nil {
+		t.Fatal("Escape retained pointer capture")
+	}
+	// A release arriving after cancellation is inert.
+	update(t, m, tuiMouseMsg{X: dragX + 12, Y: dragY + 4, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if len(session.calls) != 0 {
+		t.Fatalf("late release reached remote: %v", session.calls)
+	}
+	update(t, m, key("e"))
+	cancelX, cancelY := workbenchEditorPoint(t, m, "[Esc] Cancelar")
+	if selected, ok := m.layoutEditorControlAt(cancelX, cancelY); !ok || selected != 8 {
+		t.Fatalf("visible cancel button hit mismatch: point=%d,%d selected=%d ok=%t frame=%q", cancelX, cancelY, selected, ok, stripANSI(m.workbenchLayoutEditorView()))
+	}
+	update(t, m, tuiMouseMsg{X: cancelX, Y: cancelY, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: cancelX, Y: cancelY, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if m.layoutEditOpen || m.cfgAppearance.WorkbenchPanels != config.DefaultWorkbenchPanels() {
+		t.Fatalf("mouse cancel did not discard preview: open=%t saved=%+v", m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels)
+	}
+}
+
+func TestWorkbenchLayoutEditorResizeCancelsPointerCaptureAndConfirmPersists(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m, session := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.tab().workspace.mode = workspaceCast
+	update(t, m, key("e"))
+	x, y := workbenchEditorPoint(t, m, "Ancho del mando:")
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: x + 3, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	wantDraft := m.layoutEditDraft
+	if wantDraft.RemoteWidth == config.DefaultWorkbenchPanels().RemoteWidth {
+		t.Fatal("fixture drag did not change draft")
+	}
+	m.Update(tea.WindowSizeMsg{Width: 30, Height: 12})
+	if m.layoutEditDrag != nil {
+		t.Fatal("resize retained stale pointer capture")
+	}
+	update(t, m, tuiMouseMsg{X: x + 40, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if m.layoutEditDraft != wantDraft || m.cfgAppearance.WorkbenchPanels != config.DefaultWorkbenchPanels() {
+		t.Fatalf("late release after resize changed draft or saved config: draft=%+v want=%+v saved=%+v", m.layoutEditDraft, wantDraft, m.cfgAppearance.WorkbenchPanels)
+	}
+	if len(session.calls) != 0 {
+		t.Fatalf("resize/cancelled pointer capture sent remote actions: %v", session.calls)
+	}
+	m.Update(tea.WindowSizeMsg{Width: 120, Height: 45})
+	saveX, saveY := workbenchEditorPoint(t, m, "[c] Guardar")
+	if selected, ok := m.layoutEditorControlAt(saveX, saveY); !ok || selected != 7 {
+		t.Fatalf("visible save button hit mismatch: point=%d,%d selected=%d ok=%t frame=%q", saveX, saveY, selected, ok, stripANSI(m.workbenchLayoutEditorView()))
+	}
+	update(t, m, tuiMouseMsg{X: saveX, Y: saveY, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: saveX, Y: saveY, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	loaded, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.layoutEditOpen || loaded.Appearance.WorkbenchPanels != wantDraft {
+		t.Fatalf("confirm did not persist preview: open=%t got=%+v want=%+v", m.layoutEditOpen, loaded.Appearance.WorkbenchPanels, wantDraft)
+	}
+	m.View()
+	if m.workbench == nil || m.workbench.Remote.W != wantDraft.RemoteWidth+6 || m.workbench.Remote.H != wantDraft.RemoteHeight+2 || m.workbench.Files.H > wantDraft.FilesHeight {
+		t.Fatalf("confirmed preview geometry did not match the live frame plan: plan=%+v draft=%+v", m.workbench, wantDraft)
+	}
+}
+
+func workbenchEditorPoint(t *testing.T, m *Model, label string) (int, int) {
+	t.Helper()
+	lines := strings.Split(stripANSI(m.workbenchLayoutEditorView()), "\n")
+	for y, line := range lines {
+		if i := strings.Index(line, label); i >= 0 {
+			return lipgloss.Width(line[:i]) + 1, y
+		}
+	}
+	t.Fatalf("editor did not render control %q: %q", label, strings.Join(lines, "\n"))
+	return 0, 0
+}
+
 func TestWorkbenchLayoutEditorSmallResizeKeepsCancelVisible(t *testing.T) {
 	for _, size := range [][2]int{{40, 18}, {30, 12}, {20, 10}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {

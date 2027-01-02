@@ -454,6 +454,7 @@ type Model struct {
 	layoutEditDraft    config.WorkbenchPanels
 	layoutEditSelected int
 	layoutEditErr      string
+	layoutEditDrag     *layoutEditPointerDrag
 	// pendingSeek is set by nowPlayingNew during a render and consumed by
 	// mainView2 (frame-relative -> absolute) immediately after; it is never
 	// read across frames by mouse handling (that uses mainSeek).
@@ -935,6 +936,9 @@ func tickCmd() tea.Cmd {
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
+		// A pointer drag is frame-relative. A resize invalidates its capture so
+		// a later release cannot apply a stale coordinate to the draft.
+		m.layoutEditDrag = nil
 		if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
 			tb.cancelSeek()
 		}
@@ -1598,6 +1602,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
+	if m.layoutEditOpen {
+		return m.workbenchLayoutEditorMouse(mouse)
+	}
 	// Text entry is a modal local/direct surface. Pointer input cannot fall
 	// through to the remote underneath and accidentally launch an action.
 	if m.remoteTextInputActive() {
