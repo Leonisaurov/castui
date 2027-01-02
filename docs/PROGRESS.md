@@ -2720,3 +2720,35 @@ and distribution 5/5
 ([53214269434](https://github.com/Leonisaurov/castui/actions/runs/53214269434)).
 The requested Engineering Exchange record was added and read back. Owner
 visual review remains the gate before reusable-core extraction.
+
+## Phase LXII — responsive Roku app gallery and non-blocking icon fetch
+
+On `work/product-maturation-distribution`, code checkpoint
+`8cb1c748e712f5120c90c7dca6595c543eb4647f` fixes the reported compact
+19-row app page, uses the actual F2 remote target name and routing when the
+stream belongs to another device, and makes app visibility, hit geometry and
+icon planning share one viewport calculation. App icon work is visible-row
+only, capped at four concurrent requests, bounded by positive/negative cache
+limits and canceled on remote scope changes. Roku ECP icon GET now runs
+outside the session mutex; a barrier-controlled loopback test shows `State()`
+and `Home` complete before the delayed icon response. The new regression tests
+cover short viewports, disabled images, long names, stale results and fallback.
+
+The current-source ANSI/PNG artifact set is in
+[`docs/evidence/castui-8cb1-pty-gallery.md`](evidence/castui-8cb1-pty-gallery.md).
+F2 app views passed in controlling PTYs at 100x40 and 40x18 with an actual Tab
+and synthetic app fixture; F1 passed with one real loopback seek and FFmpeg
+frame generated from a synthetic local MP4 at both sizes. PNGs render the raw
+ANSI faithfully; Unicode fallback is what this Cloud terminal advertised, so
+the frame is not a recognizable color poster here. Physical Roku, real app
+icons, Kitty/SIXEL and an owner terminal remain NOT TESTED.
+
+Local focused app/adapter regressions passed, as did the full Go suite, the
+selected race suites (`internal/roku`, `internal/devicesvc`,
+`internal/remote/rokuadapter`, `internal/tui`), `go vet ./...` and `go build
+./...` on Go 1.27.5. Exact hosted qualification on the code SHA is CI 6/6
+([53219692432](https://github.com/Leonisaurov/castui/actions/runs/53219692432)),
+Termux Runtime 4/4
+([53219692406](https://github.com/Leonisaurov/castui/actions/runs/53219692406)),
+and distribution 5/5
+([53219692448](https://github.com/Leonisaurov/castui/actions/runs/53219692448)).

@@ -1,0 +1,19 @@
+=== RUN   TestPTYF2RemoteDesign
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ●[m │ +
+ Cast  F1   ·  [1m[Remote Control  F2][m
+ Settings  F3 
+[1mAPLICACIONES[m
+Destino: CastTestReceiverA
+3 disponibles
+╭────────────────────────────────╮
+│ APLICACIONES			 │
+│ 3 aplicaciones		 │
+│[34G│
+│   ▀▀ Películas de ejemplo	 │
+│ › C [1mCanal de pruebas[34G[m│
+│   ▀▀ Música de muestra[9C│
+│[34G│
+│[34G│
+│[34G│
+╰────────────────────────────────╯
+↑/↓ mover · Enter abrir · Esc mando

@@ -773,3 +773,15 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Real PTY screenshots | PASS — current source | F2 apps and F1 playback captured at 40x18 and 100x40 with synthetic session/media fixtures; images are attached in the checkpoint conversation. |
 | Hosted exact-SHA workflows | PASS | Code SHA `e35825c241c8cb7625e8aa5f1067660031b90c73`: CI 6/6 ([53214269452](https://github.com/Leonisaurov/castui/actions/runs/53214269452)), Termux Runtime 4/4 ([53214269509](https://github.com/Leonisaurov/castui/actions/runs/53214269509)), and distribution 5/5 ([53214269434](https://github.com/Leonisaurov/castui/actions/runs/53214269434)). |
 | Physical Roku/app, LAN and Kitty/SIXEL | NOT TESTED | No physical receiver or network is used; terminal graphics depend on real terminal support. |
+
+## Phase LXII — app gallery viewport and asynchronous icon fetch
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| 40x18 / 60x21 / wide app page geometry | PASS — deterministic TUI fixtures | Workspace chrome included; footer fits once; visible app indexes and hit targets match the rendered viewport. |
+| Cross-device app target | PASS — fixture | F2 title/routing follows the explicit remote target, not the active stream tab; long names remain accessible. |
+| Roku icon request responsiveness | PASS — loopback HTTP barrier | `State()` and `Home` complete while icon response is held; a later 404 leaves app listing/launch usable. |
+| Icon concurrency, cache and stale results | PASS — local fixtures | Four-request cap, positive/negative bounded cache/backoff, visible rows only, cancellations and generation-safe completion. |
+| Current-source PTY evidence | PASS — raw PTY ANSI + faithful PNG | F2 app gallery and F1 at 40x18 / 100x40; see `docs/evidence/castui-8cb1-pty-gallery.md`. F1 frame is generated from a synthetic MP4, but Unicode fallback is not a recognizable color poster. |
+| Physical Roku, actual app list/icons, terminal image backends | NOT TESTED | No LAN/device; Cloud ANSI/PTy renderer reported Unicode fallback. |
+| Hosted exact-SHA gates | PASS | Code SHA `8cb1c748e712f5120c90c7dca6595c543eb4647f`: CI 6/6 ([53219692432](https://github.com/Leonisaurov/castui/actions/runs/53219692432)), Runtime 4/4 ([53219692406](https://github.com/Leonisaurov/castui/actions/runs/53219692406)), distribution 5/5 ([53219692448](https://github.com/Leonisaurov/castui/actions/runs/53219692448)). |

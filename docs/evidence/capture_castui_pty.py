@@ -1,0 +1,52 @@
+import fcntl, os, pty, select, signal, struct, sys, termios, time
+w,h,mode,out=map(str,sys.argv[1:5]); w=int(w);h=int(h)
+m,s=pty.openpty(); fcntl.ioctl(s,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0)); pid=os.fork()
+if pid==0:
+ os.setsid(); fcntl.ioctl(s,termios.TIOCSCTTY,0)
+ for fd in (0,1,2): os.dup2(s,fd)
+ os.close(m); os.close(s); e=os.environ.copy(); e.update({'CASTUI_PTY_EXPECT_SIZE':f'{w}x{h}','CASTUI_PTY_VISUAL_ONLY':'1','GOCACHE':'/workspace/.tools/castui-cache','GOPATH':'/workspace/.tools/castui-gopath','GOMODCACHE':'/workspace/.tools/castui-gopath/pkg/mod','GOMAXPROCS':'1','GOMEMLIMIT':'1GiB','TERM':'xterm-256color','COLORTERM':'truecolor'})
+ test='TestPTYF2RemoteDesign' if mode=='f2' else 'TestPTYF1SyntheticRokuPlayback'
+ e.update({'CASTUI_PTY_REMOTE':'1','CASTUI_PTY_REMOTE_APPS':'1'} if mode=='f2' else {'CASTUI_PTY_PLAYBACK':'1'})
+ binary=os.environ.get('CASTUI_PTY_TEST_BIN', './.castui-tui-pty.test')
+ os.execve(binary,[binary,'-test.v','-test.count=1','-test.run','^'+test+'$'],e)
+os.close(s); data=bytearray(); end=time.time()+8
+while time.time()<end:
+ ready,_,_=select.select([m],[],[],0.1)
+ if ready:
+  try:data.extend(os.read(m,65536))
+  except OSError:break
+# keep the active screen before terminating test process
+open(out,'wb').write(data)
+try: os.write(m,b'\t' if mode=='f2' else b'\x1b[C')
+except OSError: pass
+end=time.time()+0.5
+while time.time()<end:
+ ready,_,_=select.select([m],[],[],0.1)
+ if ready:
+  try: data.extend(os.read(m,65536))
+  except OSError: break
+prefix=bytes(data); open(out,'wb').write(prefix)
+try: os.write(m,b'q')
+except OSError: pass
+end=time.time()+8; st=None
+while time.time()<end:
+ ready,_,_=select.select([m],[],[],0.1)
+ if ready:
+  try: data.extend(os.read(m,65536))
+  except OSError: break
+ got,pst=os.waitpid(pid,os.WNOHANG)
+ if got: st=pst; break
+if st is None:
+ try: os.kill(pid,signal.SIGTERM)
+ except ProcessLookupError: pass
+ try: _,st=os.waitpid(pid,0)
+ except: st=0
+
+while True:
+ ready,_,_=select.select([m],[],[],0.1)
+ if not ready: break
+ try: data.extend(os.read(m,65536))
+ except OSError: break
+open(out+'.log','wb').write(bytes(data))
+print(f'captured={out} bytes={len(prefix)} total={len(data)} size={w}x{h} mode={mode} alt_screen={b"?1049h" in data} exit={os.waitstatus_to_exitcode(st)} output_tail={bytes(data[-700:]).decode("utf8","replace")}')
+os.close(m)

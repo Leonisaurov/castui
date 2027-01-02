@@ -772,3 +772,20 @@ status invalidate completion evidence. The full `internal/dlna` and
 code SHA recorded in `docs/PROGRESS.md`. No physical receiver or terminal was
 available or tested. The next work is owner-platform validation, not another
 Cloud implementation phase.
+
+## Phase LXII — close the reported app-gallery blockers
+
+The 40x18 app page now plans rows after workspace chrome and renders one
+footer. App names and launch commands are bound to the selected remote device;
+changing or losing that target invalidates icon work. Only visible app rows
+schedule icon GETs, with a global per-model concurrency bound, negative-cache
+backoff and cancellation. The Roku adapter does not hold its session mutex
+across the optional icon network request. These are proven with deterministic
+TUI fixtures and a real loopback HTTP barrier.
+
+Current-source F2 app-picker and F1 PTY captures are versioned under
+`docs/evidence/castui-8cb1-pty-gallery.md`. F1 uses a generated local MP4 and
+a finite ECP seek. Cloud's available Unicode fallback does not show a
+recognizable color poster; Kitty/SIXEL and physical Roku remain NOT TESTED.
+The next visual acceptance gate is an owner review on a terminal whose image
+backend is verified. Do not start core extraction until that gate is reviewed.

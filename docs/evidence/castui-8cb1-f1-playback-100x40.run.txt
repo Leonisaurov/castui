@@ -1,0 +1,27 @@
+=== RUN   TestPTYF1SyntheticRokuPlayback
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[1m1 CastTestReceiverA ▶[m │ +
+[1m[Cast  F1][m  ·   Remote Control  F2   ·   Settings  F3 
+[1m[Files][m  ·   Library   ctrl+b
+[1mcastui[m  Roku · CastTestReceiverA[4;90H[1m●[m conectado
+╭────────────────────────────────────────────────────────╮ ╭────────────────────────────────────╮
+│ REPRODUCIENDO[6;48H[1m PLAYING [m │ │ DISPOSITIVO			│
+│ ▀▀▀▀▀▀▀▀▀▀▀▀  [1mPaisaje de prueba[7;58H[m│ │ CastTestReceiverA (Test Cast	│
+│ ▀▀▀▀▀▀▀▀▀▀▀▀  Archivo local[8;58H│ │ Model) 192.0.2.24:8009		│
+│ ▀▀▀▀▀▀▀▀▀▀▀▀  00:10 / 01:40  ·  -01:30[9;58H│ │ Roku · 192.0.2.24:8009		│
+│ ▀▀▀▀▀▀▀▀▀▀▀▀  ████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░ │ │[97G│
+│ ▀▀▀▀▀▀▀▀▀▀▀▀  left/right ±10s · shift+left/shift+righ… │ │ SERVIDOR				│
+│ ▀▀▀▀▀▀▀▀▀▀▀▀  [◀◀ -10s] [❚❚ espacio] [▶▶ +10s] [■ s]   │ │ no iniciado			│
+│[13;17Hvol sistema ▲▼[13;58H│ │[97G│
+│[14;17Hcola 1/2 · siguiente: Siguiente muestra  │ │ COLA				│
+╰────────────────────────────────────────────────────────╯ │ cola 1/2 · siguiente: Siguiente	│[16;60H│ muestra				│[17;60H│[97G│[18;60H│ VOLUMEN				│[19;60H│ vol sistema (↑/↓)			│[20;60H╰────────────────────────────────────╯
+espacio play/pausa · s stop · ←/→ seek · ↑/↓ vol · m mute · n/p cola · k mando · g remoto · ? ayuda…
+Tab pestañas · 1..9 · t añadir · ctrl+w cerrar · l archivos · u URL · c cola[9;21H1[9;39H29[10;17HAprox. 00:11 · TV 00:10 · <1s           [11;17H████░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░░[12;17Hleft/right ±10s · shift+left/shift+righ…[13;17H[◀◀ -10s] [❚❚ espacio] [▶▶ +10s] [■ s][14;17Hvol sistema ▲▼[25X
+│[15X[15;17Hcola 1/2 · siguiente: Siguiente muestra  │
+╰────────────────────────────────────────────────────────╯[9;21H0[9;39H30[10;28H0 [9;21H1[9;39H29[10;28H1 [9;21H0[9;39H30[10;28H0 [9;21H1[9;39H29[10;28H1 [9;21H0[9;39H30[10;28H0 [9;21H1[9;39H29[10;28H1 [9;21H0[9;39H30[10;28H0 [9;21H1[9;39H29[10;28H1 [9;21H0[9;39H30[10;28H0 [9;21H1[9;39H29[10;28H1 [9;21H0[9;39H30[10;28H0 [9;21H1[9;39H29[10;28H1 [10;17HPendiente ~10s 00:20 · TV 00:10 · <1s[11;21H████░[9;21H0[9;39H30[21d[L[7;3H            
+[3G            
+[3G     [1m▶[m      
+[3G              Aprox. 00:10 · TV 00:10 · <1s        
+[3G            [6C░░░░
+[3G            [9B[1mRoku: búsqueda incierta; pulsa r[m[K[>4m[<1u[40d[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_playback_test.go:147: real F1 PTY 100x40 loopback observed finite ECP commands: Fwd=1 Rev=0 Play=0; artwork=real synthetic landscape FFmpeg frame; queue=current "Paisaje de prueba", next "Siguiente muestra"; auto-advance=true
+--- PASS: TestPTYF1SyntheticRokuPlayback (9.74s)
+PASS

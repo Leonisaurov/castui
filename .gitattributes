@@ -1,2 +1,5 @@
 # Preserve literal terminal control bytes and layout padding in captured PTY evidence.
 docs/evidence/device-links/*.ansi -text -diff
+# Preserve exact raw ANSI PTY transcripts and terminal whitespace.
+docs/evidence/castui-8cb1-*.ansi -text -diff
+docs/evidence/castui-8cb1-*.run.txt -text -diff
