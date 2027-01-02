@@ -890,3 +890,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Physical devices, terminal mouse/graphics, LAN | NOT TESTED | Only synthetic playback, loopback ECP, in-memory remote and controlling PTY fixtures were used. |
 | Hosted exact-SHA CI/Termux/distribution | PASS — code SHA `725098674de3885666b6b16fd9a5ab57f29aeda5` | CI 6/6 ([53254295218](https://github.com/LeonisauroV/castui/actions/runs/53254295218)), Termux Runtime 4/4 ([53254295219](https://github.com/LeonisauroV/castui/actions/runs/53254295219)), distribution 5/5 ([53254295228](https://github.com/LeonisauroV/castui/actions/runs/53254295228)); all 15 jobs completed successfully for the exact code SHA. |
 | Next slice | NOT STARTED | Reversible local panel editor: show/hide, move/resize, preview/confirm/cancel/reset, with no device commands during editing; free drag/drop remains later. |
+
+## Phase LXXI — reversible layout editor and interaction boundary
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Initial seek press geometry | PASS — production model tests | Requires the initial primary press inside the visible progress bar. Cover/gutter, details, remote and neighboring x positions do not start a drag; valid release uses the existing coalesced seek path. |
+| Files panel geometry/focus | PASS — production model tests | Files are immediately below the player. Resize invalidates focus and stale hits; hidden/clipped panel uses the full browser fallback. Modal mouse routing precedes panel hits. |
+| Reversible editor | PASS — focused config/TUI + PTY | Side, remote width and files height preview; show/hide, confirm/save, cancel and reset. No remote command is emitted while editing. Persisted config is bounded and backward compatible. |
+| Current-source PTY | PASS — visual + one interactive flow | Real controlling PTY captures at 100x30,100x40,120x45,60x24,40x18. 100x40 file keyboard flow explicitly loads one synthetic file once; 100x40 editor previews draft with saved geometry unchanged and zero remote commands. Raw ANSI + faithful PNGs in `docs/evidence/castui-lxxi-workbench/`. |
+| Local suite, race, vet, build | PASS — Go 1.27.5, workspace cap | `go test -p=1 ./... -count=1 -timeout=180s`, selected TUI race, `go vet -p=1 ./...`, and `go build -p=1 ./...` pass. Detailed output in the evidence report. |
+| Hosted exact-SHA CI / Termux / distribution | PASS — exact SHA `153299160c3887bda157443badbec8520a7c4ec5` | CI 6/6 ([53258961891](https://github.com/LeonisauroV/castui/actions/runs/53258961891)), Termux Runtime 4/4 ([53258961935](https://github.com/LeonisauroV/castui/actions/runs/53258961935)), distribution 5/5 ([53258961914](https://github.com/LeonisauroV/castui/actions/runs/53258961914)); all 15 jobs passed with matching exact run head. |
+| Physical Roku/Cast/DLNA, LAN, hardware terminal graphics | NOT TESTED | Synthetic fixtures and controlling PTY only. |
+| Free drag/drop | NOT STARTED | The keyboard-first editor is reversible; arbitrary drag/drop and further per-panel geometry remain future work. |

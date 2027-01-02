@@ -3152,3 +3152,13 @@ hardware terminal graphics, and LAN remain NOT TESTED. The next requested
 slice is a separate, reversible panel editor with preview/confirm/cancel/reset
 and no device commands during edit mode; free drag/drop is not part of this
 phase.
+
+## Phase LXXI — reversible modular layout editor
+
+The requested fixes are complete on code SHA `153299160c3887bda157443badbec8520a7c4ec5`. A seek drag now starts only inside the visible progress bar; artwork and the neighboring gutter/time row are inert. The workbench places files immediately below the player. Resize clears file focus and stale geometry, hidden/clipped files fall back to the full browser, and modal routing takes precedence over panel hits.
+
+From the modular preset, `e` opens an edit-only preview. The keyboard editor moves the remote between sides, adjusts remote width and file-panel height, toggles panel visibility, and supports reset, confirm/save and cancel. Changes remain a local draft until confirm; tests assert no device command during editing and that cancel leaves saved config untouched. Free drag/drop remains a later step.
+
+The stale status pixels in the prior editor PNG came from the evidence ANSI renderer not honoring CSI erase-display. The actual PTY emitted the clear sequence; the evidence converter now implements it and the fresh editor capture is clean. This was not a reproduced production TUI overlay.
+
+Evidence and exact commands are in [`docs/evidence/castui-lxxi-layout-editor.md`](evidence/castui-lxxi-layout-editor.md), with ANSI and PNG captures under `docs/evidence/castui-lxxi-workbench/`. Full Go suite, focused race, vet and build passed locally under the 1 GiB/one-job cap. Exact-SHA hosted qualification passed: CI 6/6 ([53258961891](https://github.com/LeonisauroV/castui/actions/runs/53258961891)), Termux Runtime 4/4 ([53258961935](https://github.com/LeonisauroV/castui/actions/runs/53258961935)) and distribution 5/5 ([53258961914](https://github.com/LeonisauroV/castui/actions/runs/53258961914)); all 15 jobs passed. Physical devices, LAN and hardware terminal graphics remain NOT TESTED.

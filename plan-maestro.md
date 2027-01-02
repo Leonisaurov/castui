@@ -622,3 +622,13 @@ Continue the already requested next TUI slice: a reversible panel editor
 move/resize) whose edit interactions do not call devices. No free drag/drop,
 GUI, APK or FFI is included yet. Physical device and owner-terminal behavior
 remain NOT TESTED.
+
+## Phase LXXI — reversible workbench layout editor
+
+Code checkpoint: `153299160c3887bda157443badbec8520a7c4ec5`, branch `work/product-maturation-distribution`.
+
+The editor is launched with `e` from the modular workbench. Its local draft previews remote side, remote width, file-panel height and show/hide state. Enter toggles visibility, `r` resets, `c` persists, Esc cancels. This does not issue device commands. The files panel now sits under the player rather than below the remote's taller column. Hidden/clipped file focus is invalidated on resize and the full browser is the fallback. Seek drag begins only inside the rendered progress bar; subsequent drag movement remains clamped.
+
+Production-model regressions, full Go suite, selected race, vet/build and current-source controlling PTY evidence are recorded in `docs/evidence/castui-lxxi-layout-editor.md`. The old PNG status overlap was caused by the evidence converter omitting CSI J erase-display semantics; a fresh raw PTY capture and corrected PNG show a clean editor frame.
+
+Hosted qualification of exact source SHA passed: CI run 53258961891 (6/6), Termux Runtime run 53258961935 (4/4), distribution run 53258961914 (5/5); all 15 jobs passed. Physical TV, Roku/DLNA/Cast, LAN and hardware terminal graphics remain NOT TESTED. The exact-SHA workflows were read back green; next product phase may extend the reversible editor using the same shared geometry, then separately qualify free drag/drop. No GUI/APK/FFI in this phase.

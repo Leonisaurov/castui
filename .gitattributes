@@ -3,3 +3,7 @@ docs/evidence/device-links/*.ansi -text -diff
 # Preserve exact raw ANSI PTY transcripts and terminal whitespace.
 docs/evidence/castui-8cb1-*.ansi -text -diff
 docs/evidence/castui-8cb1-*.run.txt -text -diff
+
+# Faithful controlling-PTY evidence preserves escape sequences, CRs and padding.
+docs/evidence/castui-lxxi-workbench/*.ansi -text -diff
+docs/evidence/castui-lxxi-workbench/*.ansi.log -text -diff

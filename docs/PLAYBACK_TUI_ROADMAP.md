@@ -948,3 +948,15 @@ Termux Runtime 4/4
 and distribution 5/5
 ([53254295228](https://github.com/LeonisauroV/castui/actions/runs/53254295228)).
 All 15 jobs match the exact code SHA.
+
+## Phase LXXI checkpoint — reversible panel editing
+
+The first reversible layout editor is available from the modular workbench with `e`. It previews local draft geometry; keyboard controls change remote side, remote width and file-panel height, and toggle file/remote visibility. `c` saves, Esc cancels and `r` resets. No device commands are issued by editor input. Shared workbench geometry continues to drive player seek, visible remote controls and file hits. Files sit directly below the player; hidden or clipped file targets do not retain focus across resize and the file shortcut falls back to the full browser.
+
+The seek press must begin within the rendered progress-bar x range. Only a valid drag is clamped afterward. Artwork, detail rows, gaps and remote area do not initiate seek. Regression tests use coordinates read from production-rendered lines and cover resize cancellation, projected progress, inline remote and hidden-file/modal routing.
+
+Fresh controlling PTY ANSI/PNG captures for 100x30, 100x40, 120x45, 60x24 and 40x18, including an actual editor interaction, are documented in `docs/evidence/castui-lxxi-layout-editor.md`. Captures use synthetic media, a loopback Roku fixture and an in-memory remote. The old status overlap was an ANSI evidence-renderer CSI J handling issue; the converter fix and fresh clean frame are recorded. These are faithful PTY renderings, not photos of a hardware terminal.
+
+Local verification: full Go suite, selected race, vet and build pass. Source SHA `153299160c3887bda157443badbec8520a7c4ec5` is pushed on the product branch. Hosted exact-SHA CI 6/6 (run 53258961891), Termux Runtime 4/4 (run 53258961935) and distribution 5/5 (run 53258961914) passed; all 15 jobs match the code SHA. No merge/release or physical validation.
+
+Next: review the editor interaction and evidence, then add any further panel move/resize operations only through the same reversible draft and shared geometry. Free drag/drop remains deferred until keyboard and mouse geometry, persistence failure, cancellation and compact fallback are separately covered. GUI/APK/FFI are out of scope.
