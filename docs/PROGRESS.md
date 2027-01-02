@@ -3267,3 +3267,10 @@ the reversible edit session, with a visible preview, shared render/hit/focus
 geometry, keyboard equivalent, confirm/cancel/reset, compact suspension, and no
 TV/session actions during editing. Free drag/drop and native gallery placement
 remain separate work.
+
+Exact source qualification: code SHA `ee01443715212aa4b8717393816a1b1c2b0d895c`.
+Hosted CI 6/6 ([53273352188](https://github.com/LeonisauroV/castui/actions/runs/53273352188)),
+Termux Runtime 4/4 ([53273352195](https://github.com/LeonisauroV/castui/actions/runs/53273352195)),
+and distribution 5/5 ([53273352190](https://github.com/LeonisauroV/castui/actions/runs/53273352190));
+15/15 jobs, each run head matches the code SHA. The subsequent docs-only commit
+adds these run links without changing the qualified source.

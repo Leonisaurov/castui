@@ -950,3 +950,9 @@ The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runti
 | Full Go suite, focused race, vet/build | PASS — local capped environment | `go test -p=1 ./... -count=1 -timeout=180s`, focused `-race`, `go vet -p=1 ./...`, `go build -p=1 ./...`; command details in the evidence report. |
 | Physical Roku/Android, terminal mouse/font/graphics, LAN | NOT TESTED | Synthetic sessions and local controlling PTYs only. |
 | Next slice | NOT STARTED | Pointer-driven move/resize in the existing reversible editor; keep preview/confirm/cancel/reset, shared geometry and no device actions. |
+
+Phase LXXIV exact source `ee01443715212aa4b8717393816a1b1c2b0d895c` passed hosted CI
+6/6 ([53273352188](https://github.com/LeonisauroV/castui/actions/runs/53273352188)),
+Termux Runtime 4/4 ([53273352195](https://github.com/LeonisauroV/castui/actions/runs/53273352195)),
+and distribution 5/5 ([53273352190](https://github.com/LeonisauroV/castui/actions/runs/53273352190));
+all 15 jobs have that exact head SHA. A docs-only follow-up records this result.

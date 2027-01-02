@@ -22,3 +22,39 @@ The `castui-lxxiv/` directory contains raw controlling-PTY captures and process 
 ## Limits
 
 Physical Roku and Android text fields, actual direct-mode focus, physical terminal rendering/fonts/mouse, and hardware terminal image protocols remain NOT TESTED. Roku ECP cannot confirm that a text field is focused. Local mode remains the default. No hardware, LAN, or personal media was used.
+
+## Verification commands
+
+Environment: Go `go1.27.5 linux/amd64`, workspace-local cache/modules, `GOMAXPROCS=1`, `GOMEMLIMIT=1GiB`. From the repository root:
+
+```sh
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go test -p=1 ./... -count=1 -timeout=180s
+```
+
+Result: exit 0; `internal/tui 57.833s`, `pkg/core 2.150s`, all packages passed.
+
+```sh
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go test -race -p=1 ./internal/tui ./internal/remote/rokuadapter ./internal/remote/androidtvremote -run 'Test(RemoteText|FullRemoteUsesTallAvailableF2Height|RemoteHeightAndDecorativeSectionRowsShareRenderedGeometry|WorkbenchLayoutEditorSuspended)' -count=1 -timeout=120s
+```
+
+Result: exit 0; `internal/tui 1.230s`, Roku and Android adapter packages passed (no matching tests in those packages for this expression).
+
+```sh
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go vet -p=1 ./...
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go build -p=1 ./...
+```
+
+Both exit 0. `SHA256SUMS` verifies all 15 PTY evidence artifacts in this directory.
+
+## Exact-source hosted qualification
+
+Source SHA `ee01443715212aa4b8717393816a1b1c2b0d895c` on
+`work/product-maturation-distribution` passed all hosted gates. CI run
+[53273352188](https://github.com/LeonisauroV/castui/actions/runs/53273352188)
+passed 6/6; Termux Runtime
+[53273352195](https://github.com/LeonisauroV/castui/actions/runs/53273352195)
+passed 4/4 (i686, x86_64, aarch64, armv7); distribution
+[53273352190](https://github.com/LeonisauroV/castui/actions/runs/53273352190)
+passed 5/5. Every run's `headSha` equals the source SHA; 15/15 jobs total.
+The follow-up docs-only commit records this qualification and does not change
+the tested source tree.
