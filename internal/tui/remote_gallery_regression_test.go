@@ -302,6 +302,179 @@ func TestRemoteGalleryLargeIconFrameStaysInsideTerminal(t *testing.T) {
 	}
 }
 
+func TestRemoteGalleryClickUsesVisiblePanelCoordinates(t *testing.T) {
+	newModel := func(t *testing.T) (*Model, *fakeRemoteSession, string, int) {
+		t.Helper()
+		m, sess := newInlineRemoteModel(t, 60, 24)
+		sess.extra = append(sess.extra, remote.CmdLaunchApp)
+		m.tab().workspace.mode = workspaceRemote
+		m.remoteOpen, m.remoteAppMode, m.remoteAppLoaded = true, true, true
+		m.cfgAppearance.ImageBackend = "none"
+		m.remoteAppList = []remote.App{{ID: "12", Name: "TestApp"}}
+		plain := stripANSI(m.View().Content)
+		for y, line := range strings.Split(plain, "\n") {
+			if strings.Contains(line, "TestApp") {
+				return m, sess, line, y
+			}
+		}
+		t.Fatalf("label is not present in rendered panel: %q", plain)
+		return nil, nil, "", 0
+	}
+
+	for _, field := range []string{"label", "icon"} {
+		t.Run(field, func(t *testing.T) {
+			m, sess, line, y := newModel(t)
+			needle := "TestApp"
+			if field == "icon" {
+				needle = "T TestApp" // text/Unicode fallback icon plus its visible name
+			}
+			x := strings.Index(line, needle)
+			if x < 0 {
+				t.Fatalf("visible %s coordinate missing in %q", field, line)
+			}
+			_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+			if cmd == nil {
+				t.Fatalf("click on painted %s did not launch: x=%d y=%d hits=%+v line=%q", field, x, y, m.layout().appHits, line)
+			}
+			update(t, m, cmd())
+			if len(sess.calls) != 1 || sess.calls[0] != string(remote.CmdLaunchApp) || len(sess.args) != 1 || sess.args[0] != "12" {
+				t.Fatalf("painted %s launched wrong command: calls=%v args=%v", field, sess.calls, sess.args)
+			}
+		})
+	}
+	t.Run("blank trailing space", func(t *testing.T) {
+		m, sess, line, y := newModel(t)
+		_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: 45, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+		if cmd != nil || len(sess.calls) != 0 {
+			t.Fatalf("blank trailing row area dispatched a command: calls=%v line=%q", sess.calls, line)
+		}
+	})
+}
+
+func TestRemoteGalleryClickCoordinatesAcrossCompactAndGridFrames(t *testing.T) {
+	for _, size := range [][2]int{{40, 18}, {60, 24}, {70, 30}, {80, 24}, {91, 30}, {92, 24}, {100, 40}, {120, 45}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			newModel := func(t *testing.T) (*Model, *fakeRemoteSession, string, int) {
+				t.Helper()
+				m, sess := newInlineRemoteModel(t, size[0], size[1])
+				sess.extra = append(sess.extra, remote.CmdLaunchApp)
+				m.tab().workspace.mode = workspaceRemote
+				m.remoteOpen, m.remoteAppMode, m.remoteAppLoaded = true, true, true
+				m.cfgAppearance.ImageBackend = "none"
+				m.cfgAppearance.RemoteAppsView = "list"
+				if size[0] >= 92 {
+					m.cfgAppearance.RemoteAppsView = "grid"
+				}
+				for i := 0; i < 10; i++ {
+					name := fmt.Sprintf("App %02d", i)
+					if i == 1 {
+						name = "TestApp"
+					}
+					m.remoteAppList = append(m.remoteAppList, remote.App{ID: fmt.Sprintf("id-%02d", i), Name: name})
+				}
+				m.remoteAppIdx = 1
+				_, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				plain := stripANSI(m.View().Content)
+				for y, line := range strings.Split(plain, "\n") {
+					if strings.Contains(line, "TestApp") {
+						return m, sess, line, y
+					}
+				}
+				t.Fatalf("target app label not visible in %dx%d frame: %q", size[0], size[1], plain)
+				return nil, nil, "", 0
+			}
+
+			for _, which := range []string{"icon", "label"} {
+				t.Run(which, func(t *testing.T) {
+					m, sess, line, y := newModel(t)
+					needle := "TestApp"
+					if which == "icon" {
+						if m.cfgAppearance.RemoteAppsView == "grid" {
+							var hit remoteAppHit
+							for _, candidate := range m.layout().appHits {
+								if candidate.id == "id-01" {
+									hit = candidate
+									break
+								}
+							}
+							all := strings.Split(stripANSI(m.View().Content), "\n")
+							if hit.id == "" || hit.y0 >= len(all) {
+								t.Fatalf("target icon hit missing: %+v", hit)
+							}
+							plan := m.remoteAppsGridGeometry(max(20, size[0]-6), remoteAppsPageContentHeight(size[0], size[1], m.workspaceChromeLineCount(m.tab()), false, len(m.remoteAppHeaderLines(size[0]))), len(m.remoteAppList))
+							iconY := hit.y0 + max(0, (plan.iconHeight-3)/2) + 1
+							if iconY >= len(all) {
+								t.Fatalf("target icon row outside frame: hit=%+v plan=%+v", hit, plan)
+							}
+							y, line, needle = iconY, all[iconY], "T"
+						} else {
+							needle = "T TestApp"
+						}
+					}
+					x := strings.Index(line, needle)
+					if x < 0 {
+						t.Fatalf("painted %s not found in line %q", which, line)
+					}
+					_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+					if cmd == nil {
+						t.Fatalf("click on painted %s missed in %dx%d; hits=%+v line=%q", which, size[0], size[1], m.layout().appHits, line)
+					}
+					update(t, m, cmd())
+					if len(sess.calls) != 1 || sess.calls[0] != string(remote.CmdLaunchApp) || len(sess.args) != 1 || sess.args[0] != "id-01" {
+						t.Fatalf("click %s dispatch mismatch: calls=%v args=%v", which, sess.calls, sess.args)
+					}
+				})
+			}
+
+			t.Run("outside panel", func(t *testing.T) {
+				m, sess, _, y := newModel(t)
+				for _, x := range []int{0, size[0] - 1} {
+					_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+					if cmd != nil || len(sess.calls) != 0 {
+						t.Fatalf("outside click x=%d dispatched in %dx%d: calls=%v", x, size[0], size[1], sess.calls)
+					}
+				}
+				update(t, m, key("down"))
+				_, _ = m.Update(mouseToTea(tuiMouseMsg{X: size[0] - 1, Y: y, Action: tuiMouseWheel, Button: tuiMouseButton(tea.MouseWheelDown)}))
+				_, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				if len(sess.calls) != 0 {
+					t.Fatalf("navigation, wheel or resize issued a launch in %dx%d: %v", size[0], size[1], sess.calls)
+				}
+			})
+		})
+	}
+}
+
+func TestRemoteGalleryMissingIconUsesCenteredFullSizeFallback(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 100, 40)
+	m.tab().workspace.mode = workspaceRemote
+	m.remoteOpen, m.remoteAppMode, m.remoteAppLoaded = true, true, true
+	m.cfgAppearance.RemoteAppsView = "grid"
+	m.cfgAppearance.ImageBackend = "none"
+	m.remoteAppList = []remote.App{{ID: "18", Name: "Sin icono"}}
+	plan := m.remoteAppsGridGeometry(94, 32, 1)
+	icon := m.remoteAppGridIconCellSize("18", plan.iconWidth, plan.iconHeight)
+	rows := strings.Split(icon, "\n")
+	if len(rows) != plan.iconHeight {
+		t.Fatalf("fallback tile height=%d, want %d", len(rows), plan.iconHeight)
+	}
+	for y, row := range rows {
+		if lipgloss.Width(row) != plan.iconWidth {
+			t.Fatalf("fallback row %d width=%d, want %d: %q", y, lipgloss.Width(row), plan.iconWidth, row)
+		}
+	}
+	middleY := (plan.iconHeight-3)/2 + 1
+	middle := rows[middleY]
+	initial := strings.Index(middle, "S")
+	if initial < plan.iconWidth/2-2 || initial > plan.iconWidth/2+2 {
+		t.Fatalf("fallback initial is not centered in tile: row=%q x=%d width=%d", middle, initial, plan.iconWidth)
+	}
+	plain := stripANSI(m.View().Content)
+	if !strings.Contains(plain, "Sin icono") {
+		t.Fatalf("full app name missing below fallback tile: %q", plain)
+	}
+}
+
 func maxLineWidth(content string) int {
 	maxWidth := 0
 	for _, line := range strings.Split(content, "\n") {

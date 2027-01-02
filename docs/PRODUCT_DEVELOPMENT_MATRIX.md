@@ -851,3 +851,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Modular player/remote/files workbench preset | NOT STARTED | Next slice needs a shared layout/input/focus budget for browser and player seek geometry. Current independent F1/F2/F3 paths remain unchanged. |
 | Physical Roku/app catalog, LAN, terminal image protocol | NOT TESTED | Synthetic cached artwork and fake ECP only; no device or LAN access. |
 | Hosted CI/Termux Runtime/distribution | PASS — exact code SHA `624f6d6cbcdbe556da3d1e9e5a86dc8f87e11e67` | CI 6/6 ([53243766672](https://github.com/LeonisauroV/castui/actions/runs/53243766672)), Termux Runtime 4/4 ([53243766671](https://github.com/LeonisauroV/castui/actions/runs/53243766671)), distribution 5/5 ([53243766673](https://github.com/LeonisauroV/castui/actions/runs/53243766673)); all run heads match code SHA. |
+
+## Phase LXVIII — F2 gallery click coordinates
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Visible compact/grid app hit targets | PASS — production-model regression | Shared centered panel origin aligns painted apps and hit targets. Clicking visible name/icon routes the exact ID once; blank trailing space and outside clicks do nothing. |
+| Width/mode sweep | PASS — deterministic fixtures | 40, 60, 70, 80, 91, 92, 100 and 120 columns; compact list and grid. Coordinates come from rendered lines. Navigation, wheel, resize and outside-click checks pass. |
+| Missing-icon fallback | PASS — deterministic fixture | Full-size tile matches its planned footprint, centers the initial, and keeps the full app label visible. |
+| Current-source PTY | PASS — visual only | 100x40 grid and centered 60x24 compact list PNG/raw ANSI in `docs/evidence/castui-lxviii-*`. Synthetic catalog/icons only. |
+| Full Go suite / race / vet / build | PASS — local Go 1.27.5 | Full suite, targeted TUI race, vet and build under one-job/1-GiB cap. Exact commands are in `docs/evidence/castui-lxviii-hit-test.md`. |
+| Physical receiver, LAN, real catalog and hardware terminal graphics | NOT TESTED | No receiver, LAN or physical terminal was used. |
+| Hosted exact-SHA CI/Termux/distribution | PENDING | Run after code commit, then reconcile with exact workflow heads. |
+| Modular player/controller/files workbench | NOT STARTED | Next UI slice: shared draw/focus/hit/seek geometry while preserving F1/F2/F3 and compact fallback. |

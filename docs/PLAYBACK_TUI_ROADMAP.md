@@ -864,3 +864,21 @@ the height budget allows. It should preserve one geometry for draw/focus/hit
 and seek input, and retain independent F1/F2/F3 navigation with compact
 fallback. It is not implemented by this correction. Physical Roku, real app
 catalog, LAN and hardware graphics remain NOT TESTED.
+
+## Phase LXVIII checkpoint — gallery click geometry (2027-01-02)
+
+An independent production-model repro found that the compact apps panel at
+60x24 was centered while its hit targets used a different origin. Clicking the
+painted app name missed; clicking trailing blank space launched it. The panel
+is now rendered at its effective planned origin, and list hit bounds cover
+only displayed icon/name content. Tests derive click positions from the
+rendered text/icon rows across compact and grid widths. A missing-icon tile
+keeps its planned footprint and centers its initial.
+
+Current-source controlling PTY captures and local commands are in
+`docs/evidence/castui-lxviii-hit-test.md`. Hosted qualification is pending for
+this code checkpoint. The next UI slice is the modular wide workbench:
+player/artwork and files on the left, narrow remote controller on the right,
+with a shared geometry plan for rendering, focus, mouse and seek. F1/F2/F3
+remain the compact fallback until qualified. No physical device, LAN or
+terminal graphics protocol was tested.

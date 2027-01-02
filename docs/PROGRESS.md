@@ -3041,3 +3041,31 @@ and distribution 5/5 ([53243766673](https://github.com/LeonisauroV/castui/action
 Local Go 1.27.5 `go test -p=1 ./... -count=1 -timeout=180s`,
 `go vet -p=1 ./...`, and `go build -p=1 ./...` exited successfully. The
 focused 88-layout/routing regression suite also passed under `-race`.
+
+## Phase LXVIII — F2 gallery click geometry
+
+The compact F2 gallery at 60x24 had a real mismatch: the panel was drawn
+centered while its app hit targets used a different horizontal origin. A click
+on the visible app name missed, while a click in trailing blank space launched
+the app. The renderer and hit geometry now share the effective panel origin;
+list hits cover only the visible icon/name. Grid placeholders retain their
+planned tile size and center their initial, with the full name below.
+
+Local Linux amd64, Go 1.27.5, serial one-job and 1 GiB cap:
+- PASS full `go test -p=1 ./... -count=1 -timeout=180s`.
+- PASS targeted gallery routing/geometry race suite, `go vet -p=1 ./...`,
+  `go build -p=1 ./...`, and `git diff --check`.
+- Widths 40, 60, 70, 80, 91, 92, 100 and 120 cover compact list and wide
+  grid. Click positions come from actual rendered text and icon rows; exact
+  app ID dispatches once, outside clicks are inert, and navigation, wheel and
+  resize do not launch an app.
+- Current-source controlling PTY output is in
+  `docs/evidence/castui-lxviii-hit-test.md` (100x40 grid and 60x24 compact
+  list, synthetic catalog/icons). It is visual evidence; interaction is
+  separately covered by model tests.
+- Physical Roku, real catalog, LAN and owner terminal remain NOT TESTED.
+  Hosted CI, Termux Runtime and distribution are pending on the code SHA.
+
+The modular player/controller/files workbench remains NOT STARTED. It is the
+next UI slice and needs shared geometry/focus/hit/seek budgeting. This
+checkpoint closes the reproduced accidental-launch defect first.

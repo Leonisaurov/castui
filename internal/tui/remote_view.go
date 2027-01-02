@@ -334,7 +334,7 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 				for col := 0; col < plan.columns && rowStart+col < plan.endIndex; col++ {
 					i := rowStart + col
 					app := m.remoteAppList[i]
-					icons = append(icons, strings.Split(m.remoteAppIconCellSize(app.ID, plan.iconWidth, plan.iconHeight), "\n"))
+					icons = append(icons, strings.Split(m.remoteAppGridIconCellSize(app.ID, plan.iconWidth, plan.iconHeight), "\n"))
 					label := "  " + appLabel(app)
 					if i == m.remoteAppIdx {
 						marker := "▶ "
@@ -378,8 +378,12 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 					label = btnFocus.Render(label)
 				}
 				line := len(lines)
-				rows = append(rows, remoteAppPanelRow{index: i, id: app.ID, line: line, end: line, x0: 0, x1: innerWidth - 1})
-				lines = append(lines, prefix+icon+" "+label)
+				rendered := prefix + icon + " " + label
+				rows = append(rows, remoteAppPanelRow{
+					index: i, id: app.ID, line: line, end: line,
+					x0: lipgloss.Width(prefix), x1: lipgloss.Width(rendered) - 1,
+				})
+				lines = append(lines, rendered)
 			}
 		}
 	}
@@ -457,6 +461,70 @@ func (m *Model) remoteAppIconCellSize(appID string, width, height int) string {
 	return "·"
 }
 
+// remoteAppGridIconCellSize keeps a fallback app identity centered in the same
+// tile footprint as cached artwork. The compact one-character list icon stays
+// deliberately small; the grid tile is a visual card with its name below it.
+func (m *Model) remoteAppGridIconCellSize(appID string, width, height int) string {
+	if m.remoteAppIcons != nil {
+		key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), appID, m.remoteGen)
+		if entry, ok := m.remoteAppIcons[key]; ok && time.Now().Before(entry.expires) {
+			if rendered := m.artworkCache.RenderWithCellPixels(m.remoteAppBackend(), entry.data, max(1, width), max(1, height),
+				m.graphicsCaps.TrueColor, m.cellPixels.Width, m.cellPixels.Height); rendered != "" {
+				return rendered
+			}
+		}
+	}
+	if width < 5 || height < 3 {
+		return m.remoteAppIconCellSize(appID, width, height)
+	}
+	initial := "?"
+	for _, app := range m.remoteAppList {
+		if app.ID != appID {
+			continue
+		}
+		for _, r := range appLabel(app) {
+			if r >= ' ' {
+				initial = strings.ToUpper(string(r))
+				break
+			}
+		}
+		break
+	}
+
+	boxWidth := min(width, 11)
+	left := (width - boxWidth) / 2
+	top := (height - 3) / 2
+	spaceLeft, spaceRight := strings.Repeat(" ", left), strings.Repeat(" ", width-left-boxWidth)
+	topLeft, topRight, boxMiddle, bottomLeft, bottomRight := "+", "+", "|", "+", "+"
+	horizontal := "-"
+	if !m.isASCII() {
+		topLeft, topRight, boxMiddle, bottomLeft, bottomRight, horizontal = "┌", "┐", "│", "└", "┘", "─"
+	}
+	var rows []string
+	for y := 0; y < height; y++ {
+		row := strings.Repeat(" ", width)
+		if y >= top && y < top+3 {
+			inner := boxWidth - 2
+			switch y - top {
+			case 0:
+				row = spaceLeft + topLeft + strings.Repeat(horizontal, inner) + topRight + spaceRight
+			case 1:
+				middle := strings.Repeat(" ", inner)
+				start := max(0, (inner-lipgloss.Width(initial))/2)
+				mid := []rune(middle)
+				if start < len(mid) {
+					copy(mid[start:], []rune(initial))
+				}
+				row = spaceLeft + boxMiddle + string(mid) + boxMiddle + spaceRight
+			case 2:
+				row = spaceLeft + bottomLeft + strings.Repeat(horizontal, inner) + bottomRight + spaceRight
+			}
+		}
+		rows = append(rows, row)
+	}
+	return strings.Join(rows, "\n")
+}
+
 func (m *Model) remoteCompactAppsView(tb *tab) string {
 	return m.remoteAppsPage(tb, true)
 }
@@ -522,7 +590,7 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 	}
 	return strings.Join(header, "\n") + "\n" +
 		m.truncate(infoStyle.Render(count), m.width) + "\n" +
-		panel + "\n" + footerStyle.Render(m.truncate(help, m.width))
+		indentBlock(panel, originX) + "\n" + footerStyle.Render(m.truncate(help, m.width))
 }
 
 // remoteAppHeaderLines names the actual autonomous remote target. The
