@@ -21,6 +21,8 @@ func TestAppIconHTTPDoesNotBlockRemoteStateOrHome(t *testing.T) {
 	releaseIcon := make(chan struct{})
 	homeReceived := make(chan struct{})
 	var once sync.Once
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseIcon) }) }
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/query/icon/12":
@@ -34,7 +36,12 @@ func TestAppIconHTTPDoesNotBlockRemoteStateOrHome(t *testing.T) {
 			http.NotFound(w, r)
 		}
 	}))
-	defer ts.Close()
+	// Release the held request before closing the server on every exit path.
+	// Cleanup is idempotent because the success path also releases explicitly.
+	t.Cleanup(func() {
+		release()
+		ts.Close()
+	})
 
 	c := roku.NewClient("127.0.0.1", 80)
 	c.BaseURL = ts.URL
@@ -75,7 +82,7 @@ func TestAppIconHTTPDoesNotBlockRemoteStateOrHome(t *testing.T) {
 		t.Fatal("Home response blocked behind optional icon HTTP")
 	}
 
-	close(releaseIcon)
+	release()
 	if err := <-iconResult; err == nil {
 		t.Fatal("expected the held icon's 404 to remain an optional-art error")
 	}

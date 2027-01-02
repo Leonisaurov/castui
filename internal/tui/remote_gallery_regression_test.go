@@ -12,6 +12,7 @@ import (
 
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/termimage"
 )
 
 func TestInlineRemoteAppsPageFitsAfterResizeWithWorkspaceChrome(t *testing.T) {
@@ -146,5 +147,64 @@ func TestRemoteIconFailuresBackOffAndStaleCompletionKeepsNewJob(t *testing.T) {
 	}
 	if cmds := m.remoteVisibleAppIconCmds(); len(cmds) != 0 {
 		t.Fatalf("negative-cache backoff reissued %d requests", len(cmds))
+	}
+}
+
+func TestRemoteGalleryUsesSafeTextFallbackForKittyAndSixel(t *testing.T) {
+	for _, configured := range []termimage.Backend{termimage.BackendKitty, termimage.BackendSixel} {
+		t.Run(string(configured), func(t *testing.T) {
+			m, _ := newInlineRemoteModel(t, 100, 40)
+			m.tab().workspace.mode = workspaceRemote
+			m.remoteAppMode, m.remoteAppLoaded = true, true
+			m.remoteAppList = []remote.App{
+				{ID: "12", Name: "Películas"},
+				{ID: "13", Name: "Canal"},
+				{ID: "14", Name: "Música"},
+			}
+			m.remoteAppIdx = 1
+			m.cfgAppearance.ImageBackend = string(configured)
+			m.graphicsCaps = termimage.Caps{Backend: configured, TrueColor: true, Interactive: true, Source: "fixture"}
+			data := artworkPNG(t) // identical bytes in different app rows exercise image-ID sharing
+			m.remoteAppIcons = make(map[string]remoteAppIconEntry)
+			for _, app := range m.remoteAppList {
+				key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), app.ID, m.remoteGen)
+				m.remoteAppIcons[key] = remoteAppIconEntry{data: data, expires: time.Now().Add(time.Minute)}
+			}
+
+			for _, size := range [][2]int{{100, 40}, {40, 18}, {60, 21}} {
+				_, _ = m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+				view := m.View().Content
+				if strings.Contains(view, "\x1b_Ga=T") || strings.Contains(view, "\x1bPq") || strings.Contains(view, "a=d,d=I") {
+					t.Fatalf("gallery emitted untracked Kitty/SIXEL graphics at %dx%d: %q", size[0], size[1], view)
+				}
+				plain := stripANSI(view)
+				if !strings.Contains(plain, "iconos texto") || !strings.Contains(plain, "Películas") || !strings.Contains(plain, "Canal") {
+					t.Fatalf("gallery did not explain safe icon fallback at %dx%d:\n%s", size[0], size[1], plain)
+				}
+				m.remoteAppIdx = (m.remoteAppIdx + 1) % len(m.remoteAppList)
+			}
+
+			// Hiding the gallery never emits cleanup for a placement it did not
+			// create; the F1 video path still honors the same configured backend.
+			m.remoteAppMode = false
+			if view := m.View().Content; strings.Contains(view, "\x1b_Ga=T") || strings.Contains(view, "\x1bPq") {
+				t.Fatalf("leaving gallery emitted image protocol bytes: %q", view)
+			}
+			tb := m.tab()
+			tb.mediaURL = "http://fixture.invalid/video.mp4"
+			tb.artwork = data
+			f1 := m.artworkTile(tb, kindVideo, 2, 1)
+			want := "\x1b_Ga=T"
+			if configured == termimage.BackendSixel {
+				want = "\x1bPq"
+			}
+			if !strings.Contains(f1, want) {
+				t.Fatalf("F1 stopped honoring configured %s backend: %q", configured, f1)
+			}
+			cleanup := m.GraphicsCleanup()
+			if configured == termimage.BackendKitty && !strings.Contains(cleanup, "a=d,d=I") {
+				t.Fatalf("F1 Kitty artwork lost its own targeted cleanup: %q", cleanup)
+			}
+		})
 	}
 }

@@ -10,7 +10,6 @@ import (
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/remote"
-	"github.com/leonisauro/castui/internal/termimage"
 )
 
 // Physical remote rendering.
@@ -278,7 +277,11 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 	} else if len(m.remoteAppList) == 0 {
 		lines = append(lines, mutedStyle.Render("El TV no informó apps."), "", mutedStyle.Render("Esc vuelve al mando"))
 	} else {
-		lines = append(lines, mutedStyle.Render(fmt.Sprintf("%d aplicaciones", len(m.remoteAppList))), "")
+		countLabel := fmt.Sprintf("%d aplicaciones", len(m.remoteAppList))
+		if m.remoteAppUsesTextFallback() {
+			countLabel = fmt.Sprintf("%d apps · iconos texto", len(m.remoteAppList))
+		}
+		lines = append(lines, mutedStyle.Render(m.truncate(countLabel, innerWidth-2)), "")
 		maxRows := max(1, contentHeight-4)
 		start := 0
 		if m.remoteAppIdx >= maxRows {
@@ -325,7 +328,7 @@ func (m *Model) remoteAppIconCell(appID string) string {
 	if m.remoteAppIcons != nil {
 		key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), appID, m.remoteGen)
 		if entry, ok := m.remoteAppIcons[key]; ok && time.Now().Before(entry.expires) {
-			backend := termimage.Resolve(m.appIconImageBackend(), m.graphicsCaps)
+			backend := m.remoteAppBackend()
 			if rendered := m.artworkCache.RenderWithCellPixels(backend, entry.data, 2, 1,
 				m.graphicsCaps.TrueColor, m.cellPixels.Width, m.cellPixels.Height); rendered != "" {
 				return rendered

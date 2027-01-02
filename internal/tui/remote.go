@@ -170,7 +170,7 @@ func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
 		if entry, ok := m.remoteAppIcons[key]; ok && now.Before(entry.expires) {
 			continue
 		}
-		if termimage.Resolve(m.appIconImageBackend(), m.graphicsCaps) == termimage.BackendNone {
+		if m.remoteAppBackend() == termimage.BackendNone {
 			continue
 		}
 		jobKey := remoteAppIconJobKey(key, appGen)
@@ -200,6 +200,25 @@ func (m *Model) appIconImageBackend() string {
 		}
 	}
 	return m.currentImageBackend()
+}
+
+// remoteAppBackend keeps gallery icons out of Kitty and SIXEL. F1 owns a
+// single artwork Display with explicit cleanup; app rows can move, disappear,
+// share bytes, or redraw in another order. Kitty cleanup is image-ID-wide, so
+// deleting one shared icon could delete another placement (or collide with
+// F1). SIXEL has no portable selective delete. Preserve the configured
+// preference for F1 while the gallery uses safe per-cell Unicode rendering.
+func (m *Model) remoteAppBackend() termimage.Backend {
+	backend := termimage.Resolve(m.appIconImageBackend(), m.graphicsCaps)
+	if backend == termimage.BackendKitty || backend == termimage.BackendSixel {
+		return termimage.BackendUnicode
+	}
+	return backend
+}
+
+func (m *Model) remoteAppUsesTextFallback() bool {
+	backend := termimage.Resolve(m.appIconImageBackend(), m.graphicsCaps)
+	return backend == termimage.BackendKitty || backend == termimage.BackendSixel
 }
 
 // remoteButton is one physical control on the remote body. cmd is the
