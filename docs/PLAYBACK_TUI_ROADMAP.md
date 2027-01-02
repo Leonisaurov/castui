@@ -849,3 +849,18 @@ not a physical terminal screenshot. Roku, DLNA, TV and terminal graphics on
 hardware remain NOT TESTED. The next phase is still owner review followed by
 the staged public-core extraction and configurable panel layout; this phase
 does not implement that layout.
+
+## Phase LXVII checkpoint — gallery frame budget (2027-01-02)
+
+The 100x40 F2 artwork overflow was reproduced from the production model and
+fixed by accounting for Lip Gloss border and padding in the outer panel width.
+The full size/mode sweep, commands, pre-fix failure, current PTY output and
+hashes are in `docs/evidence/castui-lxvii-gallery-frame.md`. Both 100x40 and
+120x45 captures show the second row and footer within their PTY frames.
+
+The configurable wide workbench remains the next independent UI increment:
+player/artwork upper left, narrow controller right, optional files below when
+the height budget allows. It should preserve one geometry for draw/focus/hit
+and seek input, and retain independent F1/F2/F3 navigation with compact
+fallback. It is not implemented by this correction. Physical Roku, real app
+catalog, LAN and hardware graphics remain NOT TESTED.

@@ -839,3 +839,15 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Physical Roku/DLNA/TV, owner terminal graphics | NOT TESTED | Synthetic fake sessions and local FFmpeg media only. No physical receiver, LAN, real app catalog or terminal graphics backend was used. Kitty/SIXEL app gallery still uses safe text fallback. |
 | Hosted exact-SHA CI/Termux/distribution | PASS — code SHA `9de4e4559c91af53f05f5dd7012763c03fd1086a` | CI 6/6 ([53240646561](https://github.com/Leonisaurov/castui/actions/runs/53240646561)), Termux Runtime 4/4 ([53240646545](https://github.com/Leonisaurov/castui/actions/runs/53240646545)), distribution 5/5 ([53240646555](https://github.com/Leonisaurov/castui/actions/runs/53240646555)); all exact run heads match code SHA. |
 | Next slice | NOT STARTED | Owner review of the F2 design checkpoint; only then continue the already planned staged reusable-core extraction and configurable panel layout. |
+
+## Phase LXVII — F2 gallery width budget correction
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Reproduced cached-artwork overflow | PASS — production model regression | Before fix, 100x40 with 20 cached PNG icons emitted 64 rows; panel width 94/height 58. Root cause: Lip Gloss `Width` includes border/padding but planner used content width, wrapping four-column rows. |
+| Shared gallery geometry over size/mode sweep | PASS — 88 deterministic cases | Width 40..140 step 10 × heights 18, 24, 40, 50 × ASCII/Unicode. Twenty cached PNG fixtures use 3 source aspect ratios; last scroll window, visible labels/footer, hit bounds/identity, scheduler equivalence and zero render/resize commands checked. |
+| Current-source F2 PTY | PASS — visual capture only | Real controlling PTY output and faithful PNG at 100x40 and 120x45; second row/footer visible and synthetic ID18 “Sin icono” 404 observed. Raw ANSI, render commands and hashes in `docs/evidence/castui-lxvii-gallery-frame.md`. |
+| Targeted gallery/grid/launch tests | PASS — Go 1.27.5 | Five focused tests include spatial selection and exact-ID primary click routing. |
+| Modular player/remote/files workbench preset | NOT STARTED | Next slice needs a shared layout/input/focus budget for browser and player seek geometry. Current independent F1/F2/F3 paths remain unchanged. |
+| Physical Roku/app catalog, LAN, terminal image protocol | NOT TESTED | Synthetic cached artwork and fake ECP only; no device or LAN access. |
+| Hosted CI/Termux Runtime/distribution | PENDING | Run after code/docs checkpoint push. |

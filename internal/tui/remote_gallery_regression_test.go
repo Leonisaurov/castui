@@ -1,14 +1,19 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"strings"
 	"testing"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
@@ -234,6 +239,90 @@ func TestRemoteGalleryLargeTilesScrollFallbackAndFocusMarker(t *testing.T) {
 	if len(sess.iconCalls) != 1 || sess.iconCalls[0] != "18" {
 		t.Fatalf("unexpected icon request set for single visible 404 app: %v endpoint=%q provider=%q backend=%q visible=%v service=%t", sess.iconCalls, m.remoteAppEndpoint(), m.remoteProvider(), m.remoteAppBackend(), m.remoteVisibleAppIndices(), m.devicesSvc != nil)
 	}
+}
+
+func TestRemoteGalleryLargeIconFrameStaysInsideTerminal(t *testing.T) {
+	for width := 40; width <= 140; width += 10 {
+		for _, height := range []int{18, 24, 40, 50} {
+			for _, ascii := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%dx%d/ascii=%t", width, height, ascii), func(t *testing.T) {
+					m, sess := newInlineRemoteModel(t, width, height)
+					m.tab().workspace.mode = workspaceRemote
+					m.remoteAppMode, m.remoteAppLoaded = true, true
+					m.ascii = ascii
+					m.cfgAppearance.ImageBackend = "unicode"
+					m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic fixture"}
+					m.cfgDeviceAppearance = map[string]config.DeviceAppearance{m.remoteDeviceID: {ImageBackend: "unicode"}}
+					m.remoteAppIcons = make(map[string]remoteAppIconEntry)
+					artwork := [][]byte{galleryPNG(t, 20, 12), galleryPNG(t, 9, 31), galleryPNG(t, 63, 7)}
+					for id := 12; id < 32; id++ {
+						app := remote.App{ID: fmt.Sprint(id), Name: fmt.Sprintf("App %02d", id)}
+						m.remoteAppList = append(m.remoteAppList, app)
+						key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), app.ID, m.remoteGen)
+						m.remoteAppIcons[key] = remoteAppIconEntry{data: artwork[(id-12)%len(artwork)], expires: time.Now().Add(time.Minute)}
+					}
+					m.remoteAppIdx = len(m.remoteAppList) - 1 // exercise the final scroll window and partial last row
+					_, _ = m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+					content := m.View().Content
+					plain := stripANSI(content)
+					lines := strings.Split(plain, "\n")
+					maxWidth := maxLineWidth(plain)
+					if len(lines) > height || maxWidth > width {
+						t.Fatalf("gallery exceeds terminal frame: rendered=%dx%d terminal=%dx%d", maxWidth, len(lines), width, height)
+					}
+					footer := "Esc mando"
+					if ascii {
+						footer = "Esc"
+					}
+					if !strings.Contains(plain, footer) {
+						t.Fatalf("footer missing at %dx%d: %q", width, height, plain)
+					}
+					layout := m.layout()
+					visible := m.remoteVisibleAppIndices()
+					if layout == nil || len(layout.appHits) != len(visible) {
+						t.Fatalf("visible scheduler/hits differ: layout=%+v visible=%v", layout, visible)
+					}
+					for i, hit := range layout.appHits {
+						if hit.index != visible[i] || hit.id != m.remoteAppList[visible[i]].ID {
+							t.Fatalf("hit %d does not map to visible ID: hit=%+v visible=%v", i, hit, visible)
+						}
+						if hit.x0 < 0 || hit.y0 < 0 || hit.x1 >= width || hit.y1 >= height || hit.x1 < hit.x0 || hit.y1 < hit.y0 {
+							t.Fatalf("hit outside frame %dx%d: %+v", width, height, hit)
+						}
+						if !strings.Contains(plain, appLabel(m.remoteAppList[hit.index])) {
+							t.Fatalf("visible hit label omitted from frame: %+v plain=%q", hit, plain)
+						}
+					}
+					if len(sess.calls) != 0 {
+						t.Fatalf("render/resize issued remote commands: %v", sess.calls)
+					}
+				})
+			}
+		}
+	}
+}
+
+func maxLineWidth(content string) int {
+	maxWidth := 0
+	for _, line := range strings.Split(content, "\n") {
+		maxWidth = max(maxWidth, lipgloss.Width(line))
+	}
+	return maxWidth
+}
+
+func galleryPNG(t *testing.T, width, height int) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, width, height))
+	for y := 0; y < height; y++ {
+		for x := 0; x < width; x++ {
+			img.Set(x, y, color.RGBA{R: uint8(x * 19), G: uint8(y * 23), B: 140, A: 255})
+		}
+	}
+	var data bytes.Buffer
+	if err := png.Encode(&data, img); err != nil {
+		t.Fatal(err)
+	}
+	return data.Bytes()
 }
 
 func TestLongRemoteTargetNameRemainsReadableAcrossLines(t *testing.T) {

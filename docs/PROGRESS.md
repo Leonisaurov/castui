@@ -3005,3 +3005,31 @@ Termux Runtime 4/4 ([53240646545](https://github.com/Leonisaurov/castui/actions/
 and distribution 5/5 ([53240646555](https://github.com/Leonisaurov/castui/actions/runs/53240646555));
 all 15 job conclusions are success and each run head equals the code SHA.
 Main remains unchanged; no merge or release was made.
+
+## Phase LXVII — bounded F2 gallery width and height
+
+An independent review found a cached-artwork rendering case that the previous
+gallery tests missed. With 20 PNG icons and a four-column grid at 100x40, the
+production `View` returned 64 rows. Lip Gloss `Width` includes border and
+padding, but tile rows were laid out as if the argument were content width; a
+93-cell image row wrapped in the 90-cell inner area. The panel now budgets its
+two-cell border and two-cell horizontal padding in the rendered width. The
+same frame is 40 rows and 98 columns, within a 100x40 terminal.
+
+The regression sweeps 11 widths from 40 through 140 by 10, four heights
+(18, 24, 40, 50), Unicode and ASCII, 20 cached synthetic icons with three
+aspect ratios, and the last scroll window. It checks that text/footer/hits
+stay within the terminal, visible hit IDs equal the icon scheduler range, and
+render/resize sends no device command. Existing grid selection and app-ID
+launch tests continue to cover mouse routing.
+
+The current-source F2 captures at 100x40 and 120x45 both show the second row
+and footer inside the captured terminal; ID 18 is named “Sin icono” and its
+synthetic loopback HTTP 404 is observed. Raw ANSI and faithful PNGs are stored
+in `docs/evidence/castui-lxvii-gallery-frame.md`. The captures are visual-only;
+real Roku app icons and physical graphics behavior are NOT TESTED.
+
+The wide modular workbench preset is NOT STARTED. The next bounded UI phase
+needs a common frame/interaction budget for the player, controller and browser
+before composition, so the existing independent F1/F2/F3 paths remain intact
+in this fix. No protocol behavior, session routing or receiver state changed.

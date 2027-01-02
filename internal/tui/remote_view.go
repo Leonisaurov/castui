@@ -393,7 +393,10 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 	if m.isASCII() {
 		border = lipgloss.Border{Top: "-", Bottom: "-", Left: "|", Right: "|", TopLeft: "+", TopRight: "+", BottomLeft: "+", BottomRight: "+"}
 	}
-	style := lipgloss.NewStyle().Width(innerWidth).Height(contentHeight).Border(border).BorderForeground(accentColor).Padding(0, 1)
+	// Lip Gloss Width includes the border and padding. The row planner receives
+	// innerWidth as the drawable content width, so reserve the four horizontal
+	// cells here or wide image rows wrap underneath the panel and explode height.
+	style := lipgloss.NewStyle().Width(innerWidth+4).Height(contentHeight).Border(border).BorderForeground(accentColor).Padding(0, 1)
 	return style.Render(strings.Join(lines, "\n")), rows
 }
 
@@ -493,9 +496,9 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 		help = "Flechas mover · Enter abrir · Esc mando"
 	}
 	if m.isASCII() {
-		help = "arriba/abajo mover - Enter abrir - Esc mando"
+		help = "arriba/abajo - Enter abrir - Esc"
 		if plan.grid {
-			help = "flechas mover - Enter abrir - Esc mando"
+			help = "flechas - Enter abrir - Esc"
 		}
 	}
 	count := fmt.Sprintf("%d apps", len(m.remoteAppList))
