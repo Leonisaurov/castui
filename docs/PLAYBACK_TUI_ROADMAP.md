@@ -876,8 +876,14 @@ rendered text/icon rows across compact and grid widths. A missing-icon tile
 keeps its planned footprint and centers its initial.
 
 Current-source controlling PTY captures and local commands are in
-`docs/evidence/castui-lxviii-hit-test.md`. Hosted qualification is pending for
-this code checkpoint. The next UI slice is the modular wide workbench:
+`docs/evidence/castui-lxviii-hit-test.md`. Code SHA
+`a687cd99e0f9d761bd66bd057791781499d7e631` passed hosted CI 6/6
+([53246922040](https://github.com/LeonisauroV/castui/actions/runs/53246922040)),
+Termux Runtime 4/4
+([53246922026](https://github.com/LeonisauroV/castui/actions/runs/53246922026))
+and distribution 5/5
+([53246921995](https://github.com/LeonisauroV/castui/actions/runs/53246921995));
+all 15 jobs match the exact code SHA. The next UI slice is the modular wide workbench:
 player/artwork and files on the left, narrow remote controller on the right,
 with a shared geometry plan for rendering, focus, mouse and seek. F1/F2/F3
 remain the compact fallback until qualified. No physical device, LAN or

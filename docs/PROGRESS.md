@@ -3064,7 +3064,11 @@ Local Linux amd64, Go 1.27.5, serial one-job and 1 GiB cap:
   list, synthetic catalog/icons). It is visual evidence; interaction is
   separately covered by model tests.
 - Physical Roku, real catalog, LAN and owner terminal remain NOT TESTED.
-  Hosted CI, Termux Runtime and distribution are pending on the code SHA.
+- Exact code SHA `a687cd99e0f9d761bd66bd057791781499d7e631` passed hosted CI 6/6
+  ([53246922040](https://github.com/LeonisauroV/castui/actions/runs/53246922040)),
+  Termux Runtime 4/4 ([53246922026](https://github.com/LeonisauroV/castui/actions/runs/53246922026)),
+  and distribution 5/5 ([53246921995](https://github.com/LeonisauroV/castui/actions/runs/53246921995)).
+  All 15 jobs completed successfully with the exact code SHA.
 
 The modular player/controller/files workbench remains NOT STARTED. It is the
 next UI slice and needs shared geometry/focus/hit/seek budgeting. This

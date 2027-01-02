@@ -58,6 +58,11 @@ visual evidence; interaction and routing are asserted by the tests above.
 | 100x40 F2 grid | [PNG](castui-lxviii-f2-grid-100x40.png) | [ANSI](castui-lxviii-f2-grid-100x40.ansi) | `c9668a6767fc4eb8fd30f37464d276fdc1e695a7da63f3200be707415dbf498e` | `e3e84579976951d6963edd73661bf3f9fb86756a8f13082a16a3d1ffea5c10f1` |
 | 60x24 F2 compact list | [PNG](castui-lxviii-f2-list-60x24.png) | [ANSI](castui-lxviii-f2-list-60x24.ansi) | `8ad4541f610f2d23e5cd9cdcc25babec039b04139755c06c4b524e3a867912b5` | `43c7307c184c50ac51fc51174026034513e6eb27ad5d05c699eb19cc372c2a3e` |
 
+Hosted qualification for code SHA `a687cd99e0f9d761bd66bd057791781499d7e631`:
+CI 6/6 ([run 53246922040](https://github.com/LeonisauroV/castui/actions/runs/53246922040)),
+Termux Runtime 4/4 ([run 53246922026](https://github.com/LeonisauroV/castui/actions/runs/53246922026)),
+distribution 5/5 ([run 53246921995](https://github.com/LeonisauroV/castui/actions/runs/53246921995)). All 15 jobs completed successfully and each workflow run head is the exact code SHA.
+
 Captures show the real current TUI render, not mockups. The synthetic 404 app
 is named “Sin icono”; the compact list shows its small fallback marker, while
 the grid uses the planned-size centered tile. The modular player/controller/

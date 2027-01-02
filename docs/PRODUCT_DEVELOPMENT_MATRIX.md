@@ -862,5 +862,5 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Current-source PTY | PASS — visual only | 100x40 grid and centered 60x24 compact list PNG/raw ANSI in `docs/evidence/castui-lxviii-*`. Synthetic catalog/icons only. |
 | Full Go suite / race / vet / build | PASS — local Go 1.27.5 | Full suite, targeted TUI race, vet and build under one-job/1-GiB cap. Exact commands are in `docs/evidence/castui-lxviii-hit-test.md`. |
 | Physical receiver, LAN, real catalog and hardware terminal graphics | NOT TESTED | No receiver, LAN or physical terminal was used. |
-| Hosted exact-SHA CI/Termux/distribution | PENDING | Run after code commit, then reconcile with exact workflow heads. |
+| Hosted exact-SHA CI/Termux/distribution | PASS — code SHA `a687cd99e0f9d761bd66bd057791781499d7e631` | CI 6/6 ([53246922040](https://github.com/LeonisauroV/castui/actions/runs/53246922040)), Termux Runtime 4/4 ([53246922026](https://github.com/LeonisauroV/castui/actions/runs/53246922026)), distribution 5/5 ([53246921995](https://github.com/LeonisauroV/castui/actions/runs/53246921995)); all 15 jobs completed successfully at the exact code SHA. |
 | Modular player/controller/files workbench | NOT STARTED | Next UI slice: shared draw/focus/hit/seek geometry while preserving F1/F2/F3 and compact fallback. |
