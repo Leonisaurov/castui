@@ -517,7 +517,7 @@ func workbenchEditorPoint(t *testing.T, m *Model, label string) (int, int) {
 }
 
 func TestWorkbenchLayoutEditorSmallResizeKeepsCancelVisible(t *testing.T) {
-	for _, size := range [][2]int{{40, 18}, {30, 12}, {20, 10}} {
+	for _, size := range [][2]int{{48, 16}, {60, 17}, {40, 18}, {30, 12}, {20, 10}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m, session := newInlineRemoteModel(t, 120, 45)
 			m.cfgAppearance.WorkbenchLayout = "modular"
@@ -554,6 +554,154 @@ func TestWorkbenchLayoutEditorSmallResizeKeepsCancelVisible(t *testing.T) {
 			}
 			if len(session.calls) != 0 {
 				t.Fatalf("small editor resize/input sent remote calls: %v", session.calls)
+			}
+		})
+	}
+}
+
+func TestWorkbenchLayoutEditorDragReturningToOriginRestoresDraft(t *testing.T) {
+	for _, tc := range []struct {
+		label  string
+		dx, dy int
+	}{
+		{"Mando:", -5, 0},
+		{"Ancho del mando:", 4, 0},
+		{"Alto del mando:", 0, 4},
+		{"Alto de archivos:", 0, 4},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			m, session := newInlineRemoteModel(t, 120, 45)
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.layoutEditOpen = true
+			start := config.DefaultWorkbenchPanels()
+			m.layoutEditDraft = start
+			x, y := workbenchEditorPoint(t, m, tc.label)
+			update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+			update(t, m, tuiMouseMsg{X: x + tc.dx, Y: y + tc.dy, Action: tuiMouseMotion, Button: tuiMouseLeft})
+			if m.layoutEditDraft == start {
+				t.Fatal("fixture motion did not change draft")
+			}
+			update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+			if m.layoutEditDraft != start {
+				t.Fatalf("returning to pointer-down position did not restore snapshot: got=%+v want=%+v", m.layoutEditDraft, start)
+			}
+			if m.layoutEditDrag == nil || !m.layoutEditDrag.Moved {
+				t.Fatal("returning to origin incorrectly converted drag into a click")
+			}
+			update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft})
+			if m.layoutEditDraft != start || m.cfgAppearance.WorkbenchPanels != (config.WorkbenchPanels{}) {
+				t.Fatalf("origin release changed or persisted layout: draft=%+v saved=%+v", m.layoutEditDraft, m.cfgAppearance.WorkbenchPanels)
+			}
+			if len(session.calls) != 0 {
+				t.Fatalf("layout drag sent remote commands: %v", session.calls)
+			}
+		})
+	}
+}
+
+func TestWorkbenchLayoutEditorCrossingMoveNeutralReturnsToStart(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 120, 45)
+	m.layoutEditOpen = true
+	start := config.DefaultWorkbenchPanels()
+	x, y := workbenchEditorPoint(t, m, "Mando:")
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: x - 5, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: x + 1, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	if m.layoutEditDraft.RemoteSide != start.RemoteSide {
+		t.Fatalf("neutral zone did not restore original side: got=%q want=%q", m.layoutEditDraft.RemoteSide, start.RemoteSide)
+	}
+	update(t, m, tuiMouseMsg{X: x + 1, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if m.layoutEditDraft != start {
+		t.Fatalf("release in neutral zone retained prior side: got=%+v want=%+v", m.layoutEditDraft, start)
+	}
+}
+
+func TestWorkbenchLayoutEditorLostButtonCancelsDrag(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 120, 45)
+	m.layoutEditOpen = true
+	start := config.DefaultWorkbenchPanels()
+	x, y := workbenchEditorPoint(t, m, "Ancho del mando:")
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: x + 6, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	if m.layoutEditDraft == start {
+		t.Fatal("fixture drag did not change draft")
+	}
+	update(t, m, tuiMouseMsg{X: x + 6, Y: y, Action: tuiMouseMotion, Button: tuiMouseButton(0)})
+	if m.layoutEditDrag != nil || m.layoutEditDraft != start {
+		t.Fatalf("lost button did not cancel capture and restore snapshot: drag=%+v draft=%+v", m.layoutEditDrag, m.layoutEditDraft)
+	}
+	update(t, m, tuiMouseMsg{X: x + 8, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if m.layoutEditDraft != start || len(session.calls) != 0 {
+		t.Fatalf("late release mutated layout or reached device: draft=%+v remote=%v", m.layoutEditDraft, session.calls)
+	}
+}
+
+func TestWorkbenchLayoutEditorPreviewMatchesSharedColumnPlan(t *testing.T) {
+	for _, size := range [][2]int{{60, 24}, {100, 40}, {160, 50}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, _ := newInlineRemoteModel(t, size[0], size[1])
+			m.layoutEditOpen = true
+			m.layoutEditDraft = config.DefaultWorkbenchPanels()
+			preview := strings.Join(m.workbenchLayoutEditorPreview(m.layoutEditDraft), "\n")
+			if !strings.Contains(preview, "REPRODUCTOR") || !strings.Contains(preview, "MANDO") || !strings.Contains(preview, "ARCHIVOS") {
+				t.Fatalf("schematic is missing a visible panel: %q", preview)
+			}
+			actual := workbenchColumnPlan(size[0], m.layoutEditDraft)
+			want := workbenchColumnPlan(size[0], m.layoutEditDraft)
+			if actual != want || actual.RemoteX <= actual.PlayerX {
+				t.Fatalf("shared plan has incorrect default geometry: %+v", actual)
+			}
+			lines := strings.Split(stripANSI(m.workbenchLayoutEditorView()), "\n")
+			for _, control := range []string{"[r] Restablecer", "[c] Guardar", "[Esc] Cancelar"} {
+				if !strings.Contains(strings.Join(lines, "\n"), control) {
+					t.Fatalf("active editor clipped required control %q at %dx%d: %q", control, size[0], size[1], strings.Join(lines, "\n"))
+				}
+			}
+			for row, line := range lines {
+				if lipgloss.Width(line) > size[0] {
+					t.Fatalf("preview row %d overflows %dx%d: width=%d %q", row, size[0], size[1], lipgloss.Width(line), line)
+				}
+			}
+		})
+	}
+}
+
+func TestWorkbenchLayoutEditorPreviewHandleDragsSharedGeometry(t *testing.T) {
+	for _, tc := range []struct {
+		handle           string
+		selected, dx, dy int
+	}{
+		{"[M]", 0, -5, 0}, {"[W]", 1, 3, 0}, {"[R]", 2, 0, 3}, {"[F]", 3, 0, 2},
+	} {
+		t.Run(tc.handle, func(t *testing.T) {
+			m, session := newInlineRemoteModel(t, 100, 40)
+			m.layoutEditOpen = true
+			start := config.DefaultWorkbenchPanels()
+			m.layoutEditDraft = start
+			x, y := workbenchEditorPoint(t, m, tc.handle)
+			selected, ok := m.layoutEditorControlAt(x, y)
+			if !ok || selected != tc.selected {
+				t.Fatalf("preview handle does not own its visible hit: selected=%d want=%d ok=%t", selected, tc.selected, ok)
+			}
+			update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+			update(t, m, tuiMouseMsg{X: x + tc.dx, Y: y + tc.dy, Action: tuiMouseMotion, Button: tuiMouseLeft})
+			update(t, m, tuiMouseMsg{X: x + tc.dx, Y: y + tc.dy, Action: tuiMouseRelease, Button: tuiMouseLeft})
+			want := start
+			switch tc.selected {
+			case 0:
+				want.RemoteSide = "left"
+			case 1:
+				want.RemoteWidth += 2 * tc.dx
+			case 2:
+				want.RemoteHeight += tc.dy
+			case 3:
+				want.FilesHeight += tc.dy
+			}
+			if m.layoutEditDraft != config.NormalizeWorkbenchPanels(want) {
+				t.Fatalf("preview handle did not change the matching draft value: got=%+v want=%+v", m.layoutEditDraft, want)
+			}
+			if m.cfgAppearance.WorkbenchPanels != (config.WorkbenchPanels{}) || len(session.calls) != 0 {
+				t.Fatalf("preview drag persisted or sent device action: saved=%+v remote=%v", m.cfgAppearance.WorkbenchPanels, session.calls)
 			}
 		})
 	}

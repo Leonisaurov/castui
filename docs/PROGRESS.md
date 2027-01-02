@@ -3315,3 +3315,41 @@ Physical mouse behavior, physical terminal rendering, Roku/Cast/DLNA hardware,
 LAN and native Kitty/SIXEL remain NOT TESTED. Next: extend the editor to
 adding/reordering independently rendered modules using the same geometry and
 input ownership model; free-form drag/drop remains outside this slice.
+
+## Phase LXXVI — visual layout preview and drag recovery
+
+The reversible editor now renders a miniature player/controller/files plan,
+not only parameter text. It uses the same `workbenchColumnPlan` as the live
+modular frame. Visible `[M]`, `[W]`, `[R]`, and `[F]` handles move the remote
+side or resize remote width, remote height, and files height. Keyboard
+selection/adjustment and explicit Save/Reset/Escape remain available. At
+60x24 the active editor keeps all actions visible; below 60 columns or 24 rows
+it suspends edits and leaves Escape visible, including 48x16 and 60x17.
+
+Mouse edits derive from the pointer-down snapshot on every motion. Returning
+to the initial point restores the draft; the remote-side neutral zone restores
+its initial side. Losing left-button state cancels capture and restores the
+starting draft. A drag returned to origin remains a drag, not a click. Preview,
+drag and reset do not persist before explicit confirmation or issue device
+commands. Production tests cover all four drag values, return-to-origin,
+neutral crossing, lost-button/late-release, compact suspension, visible
+handles, save/reload and shared frame bounds.
+
+Real controlling-PTY streams use synthetic FFmpeg media, a loopback Roku
+fixture and in-memory remote state. Raw ANSI/log and PNG evidence is in
+[`docs/evidence/castui-lxxvi/README.md`](evidence/castui-lxxvi/README.md). At
+100x40 an actual SGR drag on `[W]` changes draft width 32→40 while saved width
+remains 32 and remote commands remain zero. A keyboard PTY changes width to
+34, saves it, reloads config and observes zero remote commands. A 60x24 PTY
+shows the active editor; a 48x16 PTY confirms the suspended Escape-only path.
+
+Local Go suite, selected race, vet/build and diff checks passed under Go
+1.27.5 with the 1-worker/1-GiB cap. Hosted exact-SHA CI, Termux and distribution
+qualification are pending this checkpoint push. Physical terminal, physical
+mouse, Roku/Cast/DLNA, LAN, Kitty and SIXEL remain NOT TESTED.
+
+Next: add an Apps panel as a separately selectable, show/hide-able module in
+the same normalized draft and geometry plan. Preserve app identity, selected
+ID, scroll and remote target; layout editing must not launch apps. Free
+drag/drop, arbitrary panel trees, native Kitty/SIXEL placement, GUI/APK/FFI
+remain separate work.

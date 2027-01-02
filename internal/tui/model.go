@@ -1974,7 +1974,7 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	}
-	if m.modularWorkbenchEnabled() && key == "e" && m.currentMainInputActive() {
+	if m.currentWorkbenchLayout() == "modular" && key == "e" && m.currentMainInputActive() {
 		if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
 			tb.cancelSeek()
 		}

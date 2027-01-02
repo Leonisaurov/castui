@@ -126,6 +126,11 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		}
 		m.browserIdx = 1
 	}
+	if os.Getenv("CASTUI_PTY_LAYOUT_EDITOR") == "1" || os.Getenv("CASTUI_PTY_LAYOUT_EDITOR_SAVE") == "1" {
+		// Capture a complete pre-editor workbench frame before the PTY drives
+		// the production editor and its save flow.
+		fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H", m.View().Content, "\n")
+	}
 	queriesBefore := receiver.queryCount()
 	p := tea.NewProgram(m)
 	if _, err := p.Run(); err != nil {
@@ -146,11 +151,22 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Logf("real F1 workbench PTY file flow %dx%d: Ctrl+F, Down, Enter selected and loaded %q exactly once; queue=%d", m.width, m.height, current.Title, tb.q.Len())
 		return
 	}
+	if os.Getenv("CASTUI_PTY_LAYOUT_EDITOR_SAVE") == "1" {
+		loaded, loadErr := config.Load()
+		want := config.DefaultWorkbenchPanels()
+		want.RemoteWidth += 2
+		if loadErr != nil || m.layoutEditOpen || m.cfgAppearance.WorkbenchPanels != want || loaded.Appearance.WorkbenchPanels != want || workbenchRemote == nil || len(workbenchRemote.calls) != 0 {
+			t.Fatalf("PTY layout editor save/reopen mismatch: err=%v open=%t model=%+v reloaded=%+v remote=%v", loadErr, m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels, loaded.Appearance.WorkbenchPanels, workbenchRemote.calls)
+		}
+		t.Logf("real PTY layout editor %dx%d: keyboard draft saved and reloaded (%+v); remote commands=0", m.width, m.height, loaded.Appearance.WorkbenchPanels)
+		fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H", m.View().Content, "\n")
+		return
+	}
 	if os.Getenv("CASTUI_PTY_LAYOUT_EDITOR") == "1" {
 		if !m.layoutEditOpen || m.cfgAppearance.WorkbenchPanels.RemoteWidth != config.DefaultWorkbenchPanels().RemoteWidth || workbenchRemote == nil || len(workbenchRemote.calls) != 0 {
 			t.Fatalf("layout editor preview escaped into saved config or remote: open=%t saved=%+v remote=%v", m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels, workbenchRemote)
 		}
-		x, y := workbenchEditorPoint(t, m, "Ancho del mando:")
+		x, y := workbenchEditorPoint(t, m, "[W]")
 		t.Logf("real PTY layout editor %dx%d: draft preview rendered; width handle at %d,%d; saved panel geometry unchanged; remote commands=%d", m.width, m.height, x, y, len(workbenchRemote.calls))
 		if os.Getenv("CASTUI_PTY_EMIT_FINAL_VIEW") == "1" {
 			fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H", m.View().Content, "\n")
@@ -160,11 +176,12 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	if os.Getenv("CASTUI_PTY_LAYOUT_EDITOR_MOUSE") == "1" {
 		want := config.DefaultWorkbenchPanels()
 		want.RemoteWidth += 8 // scripted primary-button drag moves four cells
-		x, y := workbenchEditorPoint(t, m, "Ancho del mando:")
+		x, y := workbenchEditorPoint(t, m, "[W]")
+		t.Logf("visible [W] handle screen coordinate is %d,%d", x, y)
 		if !m.layoutEditOpen || m.layoutEditDraft.RemoteWidth != want.RemoteWidth || m.cfgAppearance.WorkbenchPanels != config.DefaultWorkbenchPanels() || workbenchRemote == nil || len(workbenchRemote.calls) != 0 {
 			t.Fatalf("real PTY mouse edit did not remain a preview: open=%t draft=%+v saved=%+v remote=%v", m.layoutEditOpen, m.layoutEditDraft, m.cfgAppearance.WorkbenchPanels, workbenchRemote)
 		}
-		t.Logf("real PTY editor mouse drag at %dx%d: remote width preview=%d; saved layout unchanged; remote commands=0", x, y, m.layoutEditDraft.RemoteWidth)
+		t.Logf("real PTY editor mouse drag at visible [W] handle %dx%d: remote width preview=%d; saved layout unchanged; remote commands=0", x, y, m.layoutEditDraft.RemoteWidth)
 		if os.Getenv("CASTUI_PTY_EMIT_FINAL_VIEW") == "1" {
 			fmt.Fprint(os.Stdout, "\x1b[2J\x1b[H", m.View().Content, "\n")
 		}

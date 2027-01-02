@@ -30,6 +30,29 @@ type workbenchRect struct {
 	X, Y, W, H int
 }
 
+type workbenchColumns struct {
+	PlayerX, PlayerW int
+	RemoteX, RemoteW int
+}
+
+// workbenchColumnPlan is shared by the live frame and layout preview.
+func workbenchColumnPlan(width int, panels config.WorkbenchPanels) workbenchColumns {
+	width = max(1, width)
+	panels = config.NormalizeWorkbenchPanels(panels)
+	plan := workbenchColumns{PlayerX: 0, PlayerW: width}
+	if panels.HideRemote {
+		return plan
+	}
+	plan.RemoteW = panels.RemoteWidth + 6 // shell border and padding
+	plan.PlayerW = max(1, width-plan.RemoteW-1)
+	if panels.RemoteSide == "left" {
+		plan.RemoteX, plan.PlayerX = 0, plan.RemoteW+1
+	} else {
+		plan.PlayerX, plan.RemoteX = 0, plan.PlayerW+1
+	}
+	return plan
+}
+
 type layoutEditPointerDrag struct {
 	Selected int
 	StartX   int
@@ -118,34 +141,24 @@ func (m *Model) workbenchLayoutEditorView() string {
 		}
 		lines = append(lines, prefix+value)
 	}
-	lines = append(lines, "")
-	if p.HideRemote {
-		lines = append(lines, "PREVISUALIZACIÓN: REPRODUCTOR A TODO EL ANCHO")
-	} else if p.RemoteSide == "left" {
-		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [MANDO %d × %d] [REPRODUCTOR %d]", p.RemoteWidth+6, p.RemoteHeight+2, max(0, m.width-p.RemoteWidth-7)))
-	} else {
-		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [REPRODUCTOR %d] [MANDO %d × %d]", max(0, m.width-p.RemoteWidth-7), p.RemoteWidth+6, p.RemoteHeight+2))
-	}
-	if p.HideFiles {
-		lines = append(lines, "Archivos: ocultos (abre el explorador con la tecla configurada).")
-	} else {
-		lines = append(lines, fmt.Sprintf("Archivos: debajo del reproductor, hasta %d filas.", p.FilesHeight))
-	}
+	preview := m.workbenchLayoutEditorPreview(p)
+	lines = append(lines, "", "VISTA PREVIA · distribución efectiva")
+	lines = append(lines, preview...)
 	lines = append(lines, "")
 	if m.isASCII() {
 		lines = append(lines, "up/down select - left/right adjust - Enter toggle - r reset")
-		lines = append(lines, "Drag [move]/[width]/[height] handles; click boxes to toggle")
+		lines = append(lines, "Drag preview [M] move [W] width [R] remote height [F] files height")
 		lines = append(lines, "[r] Restablecer · [c] Guardar · [Esc] Cancelar")
 	} else {
 		lines = append(lines, "↑/↓ elegir · ←/→ cambiar · Enter alternar · r restablecer")
-		lines = append(lines, "Arrastra ↔ para mover/ancho · ↕ para alturas · clic alterna casillas")
+		lines = append(lines, "Arrastra [M] mover · [W] ancho · [R] alto mando · [F] alto archivos")
 		lines = append(lines, "[r] Restablecer · [c] Guardar · [Esc] Cancelar")
 	}
 	lines = append(lines, "Vista local; no envía órdenes a dispositivos")
 	if m.layoutEditErr != "" {
 		lines = append(lines, "", m.layoutEditErr)
 	}
-	width := min(90, max(40, m.width-4))
+	width := min(140, max(40, m.width-4))
 	contentWidth := max(1, width-4) // panel border and horizontal padding
 	for i := range lines {
 		lines[i] = m.truncate(lines[i], contentWidth)
@@ -171,7 +184,76 @@ func (m *Model) workbenchLayoutEditorView() string {
 }
 
 func (m *Model) layoutEditorCompact() bool {
-	return m.width < 48 || m.height < 16
+	// The schematic preview needs a real viewport. Below this point every
+	// editor action is suspended except Escape, which remains visible.
+	return m.width < 60 || m.height < 24
+}
+
+func (m *Model) workbenchLayoutEditorPreview(p config.WorkbenchPanels) []string {
+	w := min(132, max(34, m.width-12))
+	h := min(16, max(5, (m.height-12)/2))
+	actual := workbenchColumnPlan(max(1, m.width), p)
+	scale := func(v int) int { return v * w / max(1, m.width) }
+	columns := workbenchColumns{
+		PlayerX: scale(actual.PlayerX), PlayerW: scale(actual.PlayerW),
+		RemoteX: scale(actual.RemoteX), RemoteW: scale(actual.RemoteW),
+	}
+	canvas := make([][]rune, h)
+	for y := range canvas {
+		canvas[y] = []rune(strings.Repeat(" ", w))
+	}
+	put := func(x, y int, s string) {
+		if y < 0 || y >= h {
+			return
+		}
+		for _, r := range s {
+			if x >= 0 && x < w {
+				canvas[y][x] = r
+			}
+			x++
+		}
+	}
+	box := func(x, y, bw, bh int, label, handle string) {
+		if bw < 4 || bh < 3 || x < 0 || x+bw > w || y < 0 || y+bh > h {
+			return
+		}
+		put(x, y, "+"+strings.Repeat("-", bw-2)+"+")
+		for yy := y + 1; yy < y+bh-1; yy++ {
+			put(x, yy, "|")
+			put(x+bw-1, yy, "|")
+		}
+		put(x, y+bh-1, "+"+strings.Repeat("-", bw-2)+"+")
+		put(x+1, y+1, label)
+		if handle != "" {
+			// Keep the drag affordance on the top border. Small player tiles
+			// have only one interior row, so an interior handle would collide
+			// with the panel name and make the schematic hard to read.
+			put(max(x+1, x+bw-len(handle)-2), y, handle)
+		}
+	}
+	remoteH := min(h-2, max(3, p.RemoteHeight/3+3))
+	playerH := max(3, h-remoteH-1)
+	if p.HideRemote {
+		box(0, 0, w, playerH, "REPRODUCTOR", "[W]")
+	} else {
+		box(columns.PlayerX, 0, columns.PlayerW, playerH, "REPRODUCTOR", "[W]")
+		box(columns.RemoteX, 0, columns.RemoteW, remoteH, "MANDO", "[M]")
+		put(columns.RemoteX+columns.RemoteW-6, max(1, remoteH-2), "[R]")
+	}
+	if !p.HideFiles && playerH+1 < h {
+		filesH := min(h-playerH, max(3, p.FilesHeight/3+2))
+		box(columns.PlayerX, playerH, columns.PlayerW, filesH, "ARCHIVOS", "[F]")
+	}
+	rows := make([]string, 0, h+1)
+	for _, row := range canvas {
+		rows = append(rows, strings.TrimRight(string(row), " "))
+	}
+	if p.HideFiles {
+		rows = append(rows, "Archivos ocultos")
+	} else {
+		rows = append(rows, fmt.Sprintf("Archivos bajo el reproductor · %d filas", p.FilesHeight))
+	}
+	return rows
 }
 
 func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
@@ -272,10 +354,20 @@ func (m *Model) workbenchLayoutEditorMouse(msg tuiMouseMsg) (tea.Model, tea.Cmd)
 		if m.layoutEditDrag == nil {
 			return m, nil
 		}
+		if msg.Button != tuiMouseLeft {
+			m.layoutEditDraft = m.layoutEditDrag.Start
+			m.layoutEditDrag = nil
+			return m, nil
+		}
 		m.applyWorkbenchLayoutDrag(msg.X, msg.Y)
 	case tuiMouseRelease:
 		drag := m.layoutEditDrag
-		if drag == nil || msg.Button != tuiMouseLeft {
+		if drag == nil {
+			m.layoutEditDrag = nil
+			return m, nil
+		}
+		if msg.Button != tuiMouseLeft {
+			m.layoutEditDraft = drag.Start
 			m.layoutEditDrag = nil
 			return m, nil
 		}
@@ -331,6 +423,33 @@ func (m *Model) layoutEditorControlAt(x, y int) (int, bool) {
 			}
 		}
 	}
+	previewStart := -1
+	for row, line := range frame {
+		if strings.Contains(line, "VISTA PREVIA") {
+			previewStart = row + 1
+			break
+		}
+	}
+	for row := previewStart; row >= 0 && row < len(frame); row++ {
+		line := frame[row]
+		if strings.TrimSpace(line) == "" {
+			break
+		}
+		for _, handle := range []struct {
+			text     string
+			selected int
+		}{{"[M]", 0}, {"[W]", 1}, {"[R]", 2}, {"[F]", 3}} {
+			at := strings.Index(line, handle.text)
+			if at < 0 {
+				continue
+			}
+			x0 := lipgloss.Width(line[:at])
+			x1 := x0 + lipgloss.Width(handle.text) - 1
+			if y == row && x >= x0 && x <= x1 {
+				return handle.selected, true
+			}
+		}
+	}
 	return 0, false
 }
 
@@ -355,10 +474,9 @@ func (m *Model) applyWorkbenchLayoutDrag(x, y int) {
 		return
 	}
 	dx, dy := x-drag.StartX, y-drag.StartY
-	if dx == 0 && dy == 0 {
-		return
+	if dx != 0 || dy != 0 {
+		drag.Moved = true
 	}
-	drag.Moved = true
 	p := drag.Start
 	switch drag.Selected {
 	case 0:
@@ -366,6 +484,8 @@ func (m *Model) applyWorkbenchLayoutDrag(x, y int) {
 			p.RemoteSide = "left"
 		} else if dx >= 2 {
 			p.RemoteSide = "right"
+		} else {
+			p.RemoteSide = drag.Start.RemoteSide
 		}
 	case 1:
 		p.RemoteWidth += 2 * dx
@@ -377,7 +497,9 @@ func (m *Model) applyWorkbenchLayoutDrag(x, y int) {
 		return
 	}
 	m.layoutEditDraft = config.NormalizeWorkbenchPanels(p)
-	m.layoutEditErr = ""
+	if dx != 0 || dy != 0 {
+		m.layoutEditErr = ""
+	}
 }
 
 func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
@@ -386,19 +508,10 @@ func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 		w = 100
 	}
 	panels := m.effectiveWorkbenchPanels()
+	columns := workbenchColumnPlan(w, panels)
 	remoteBodyW := panels.RemoteWidth
-	remoteW := remoteBodyW + 6 // shell border and padding
-	gap := 1
-	playerX, remoteX := 0, 0
-	playerW := w
-	if !panels.HideRemote {
-		playerW = w - remoteW - gap
-		if panels.RemoteSide == "left" {
-			playerX = remoteW + gap
-		} else {
-			remoteX = playerW + gap
-		}
-	}
+	remoteW := columns.RemoteW
+	playerX, remoteX, playerW := columns.PlayerX, columns.RemoteX, columns.PlayerW
 	if playerW < 40 || m.height < 30 {
 		m.workbench = nil
 		m.renderWidePanels(b, tb, w)

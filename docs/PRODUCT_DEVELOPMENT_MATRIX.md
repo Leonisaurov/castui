@@ -970,3 +970,16 @@ all 15 jobs have that exact head SHA. A docs-only follow-up records this result.
 | Physical mouse/terminal, receiver, LAN, Kitty/SIXEL | NOT TESTED | PTY and synthetic/local fixtures only. |
 | Hosted exact-source CI / Termux Runtime / distribution | PASS — 15/15 jobs | Code SHA `e07207dcd97ace81eca19281256d810dcfedbe39`: CI 6/6 ([53277697415](https://github.com/LeonisauroV/castui/actions/runs/53277697415)), Termux Runtime 4/4 ([53277697318](https://github.com/LeonisauroV/castui/actions/runs/53277697318)), distribution 5/5 ([53277697362](https://github.com/LeonisauroV/castui/actions/runs/53277697362)); exact run heads match. |
 | Next slice | NOT STARTED | Add/reorder independent modules within the same reversible editor and shared geometry/input ownership. Free-form drag/drop remains separate. |
+
+## Phase LXXVI — visual layout preview and drag recovery
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Schematic editor | PASS — production model | Actual panel order/relative widths derive from the same horizontal workbench plan as the live frame. `[M]`, `[W]`, `[R]`, `[F]` preview handles route to side/width/remote-height/files-height draft changes. |
+| Drag reversal/capture loss | PASS — deterministic model tests | Return-to-origin and neutral-side zone restore pointer-down snapshot; lost primary-button motion cancels and restores. No click action is triggered by a completed drag. |
+| Compact controls | PASS — production view + PTY | 60x24 keeps Save/Reset/Cancel visible. Below width 60 or height 24, editing suspends with visible Escape; 48x16 PTY exercises cancel. Tests include 60x17. |
+| Persistence and no device side effects | PASS — production model/config/PTY | Draft and preview remain local; keyboard confirmation saves/reloads width 34; PTY mouse preview changes 32→40 but persisted width remains 32; device commands=0. |
+| PTY evidence | PASS — synthetic | Before, preview, SGR mouse, save/reload, 60x24 and 160x50 raw ANSI/log and PNG replays are versioned in `docs/evidence/castui-lxxvi/`. Not a physical terminal photo. |
+| Go suite/race/vet/build | PASS — workspace cap | Full suite and focused editor/workbench race; exact commands/output in evidence README. |
+| Physical devices and terminal graphics | NOT TESTED | No physical Roku/Cast/DLNA, LAN, Kitty/SIXEL, or owner terminal used. |
+| Next slice | NOT STARTED | Add an Apps workbench module with independent visibility/selection; preserve app identity, scroll, selection, and remote target; no launch while editing. Free drag/drop remains separate. |

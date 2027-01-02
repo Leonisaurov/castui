@@ -655,3 +655,26 @@ editing only through the reversible local draft model.
 Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
 
 The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.
+
+## Phase LXXVI — visual layout editor checkpoint
+
+Continue the reversible panel editor with a real schematic preview and
+pointer-based handles. `[M]` moves the remote; `[W]` adjusts remote width;
+`[R]` adjusts remote height; `[F]` adjusts files height. The schematic uses
+the same normalized horizontal column plan as the live workbench. Pointer
+motion recalculates from the drag's initial snapshot, so returning to origin
+restores the starting value; losing primary-button state cancels the gesture.
+All edits remain draft-only until Save. At 60x24 all actions remain visible;
+below width 60 or height 24 the editor suspends with Escape as its only active
+action.
+
+Local suite, selected editor/workbench race, vet and build passed on Go 1.27.5
+under the 1-worker/1-GiB cap. Real controlling PTYs with synthetic media and
+local fixtures are documented in `docs/evidence/castui-lxxvi/README.md`.
+Physical devices, physical terminal mouse/rendering and native Kitty/SIXEL
+remain NOT TESTED.
+
+Next requested stage: add Apps as an independently selectable/show-hide-able
+module in the reversible panel editor, preserving app identity/selection,
+scroll, remote destination, and no launch side effect during editing. Keep
+free drag/drop, GUI/APK/FFI and native Kitty/SIXEL placement separate.

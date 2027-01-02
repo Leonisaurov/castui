@@ -1007,3 +1007,27 @@ Physical devices and terminal graphics remain NOT TESTED. Next: qualify
 explicit pointer-driven panel move/resize within the existing reversible editor
 and shared hit geometry; do not begin free drag/drop, GUI/APK, or native image
 placement until their own lifecycle gates are met.
+
+## Phase LXXVI — visual reversible layout editor
+
+The editor now includes a schematic of the actual normalized player, remote,
+and files layout, using the live workbench's shared horizontal geometry plan.
+Pointer handles `[M]`, `[W]`, `[R]`, and `[F]` operate on the local draft and
+are hit-tested from the rendered preview. Keyboard adjustment and Save,
+Reset, and Escape remain available. Draft motion is always calculated from
+the pointer-down snapshot, so returning to origin restores its original value
+and the move handle's neutral zone restores its starting side. Losing the
+primary-button state cancels capture and restores the starting snapshot.
+
+At 60x24 the active editor shows all three action controls; below 60 columns
+or 24 rows it suspends all actions except Escape. Tests also cover 48x16 and
+60x17. Controlling-PTY evidence in `docs/evidence/castui-lxxvi/` includes
+before, preview, SGR mouse drag, keyboard save/reload, 60x24 active, 160x50
+wide, and 48x16 suspended frames. All use synthetic fixtures; images replay
+captured ANSI and are not physical terminal photos.
+
+Next: expose Apps as an independently selectable/show-hide-able workbench
+module while preserving app ID, scroll, selected app, remote identity, and no
+launch during layout editing. Free drag/drop and native Kitty/SIXEL gallery
+placement remain separate lifecycle work. Physical devices and terminals stay
+NOT TESTED.
