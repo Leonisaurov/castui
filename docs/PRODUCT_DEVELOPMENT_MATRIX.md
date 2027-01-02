@@ -796,5 +796,5 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Color/artifact handling | PASS — local renderer | Fixture child alone unsets inherited `NO_COLOR`; ANSI renderer handles CSI X/L/M. F1 landscape is an FFmpeg frame from a synthetic MP4 without a cover. |
 | Full Go suite, race, vet, build | PASS — Go 1.27.5 | Serial under one-job/1-GiB cap; exact commands and summary in `docs/evidence/castui-9b252-pty-gallery.md`. |
 | Physical Roku, actual app icons, physical terminal graphics | NOT TESTED | No LAN or receiver used. Gallery intentionally uses text fallback for Kitty/SIXEL; physical terminal behavior remains unknown. |
-| Hosted exact-SHA workflows | PENDING | Runs for code SHA `9b25210dce68a61702a560d8deca0093377324f7`: CI `53223504977`, Termux Runtime `53223504925`, distribution `53223504987`. Reconcile after all jobs complete. |
+| Hosted exact-SHA workflows | PASS | Code SHA `9b25210dce68a61702a560d8deca0093377324f7`: CI 6/6 ([53223504977](https://github.com/Leonisaurov/castui/actions/runs/53223504977)), Termux Runtime 4/4 ([53223504925](https://github.com/Leonisaurov/castui/actions/runs/53223504925)), distribution 5/5 ([53223504987](https://github.com/Leonisaurov/castui/actions/runs/53223504987)). |
 | Next slice | NOT STARTED | Reusable Go playback/device core extraction after owner review; no extraction in this phase. |

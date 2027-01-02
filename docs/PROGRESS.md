@@ -2780,6 +2780,12 @@ owner terminal was used.
 Local Go 1.27.5 Linux/amd64 qualification: targeted gallery/HTTP tests passed;
 full `go test -p=1 -count=1 -timeout=10m ./...`, selected race packages,
 `go vet -p=1 ./...`, and `go build -p=1 ./...` passed under the one-job/1-GiB
-resource cap. Hosted exact-SHA workflow results are pending at this entry and
-will be reconciled after their completion. Next: owner review, then the planned
-reusable Go core extraction; extraction has not started.
+resource cap. Exact code-SHA hosted qualification passed: CI 6/6
+([53223504977](https://github.com/Leonisaurov/castui/actions/runs/53223504977)),
+Termux Runtime 4/4
+([53223504925](https://github.com/Leonisaurov/castui/actions/runs/53223504925)),
+and distribution 5/5
+([53223504987](https://github.com/Leonisaurov/castui/actions/runs/53223504987)).
+Each run belongs to code SHA `9b25210dce68a61702a560d8deca0093377324f7`.
+Next: owner review, then the planned reusable Go core extraction; extraction
+has not started.
