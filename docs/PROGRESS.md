@@ -3274,3 +3274,44 @@ Termux Runtime 4/4 ([53273352195](https://github.com/LeonisauroV/castui/actions/
 and distribution 5/5 ([53273352190](https://github.com/LeonisauroV/castui/actions/runs/53273352190));
 15/15 jobs, each run head matches the code SHA. The subsequent docs-only commit
 adds these run links without changing the qualified source.
+
+## Phase LXXV — pointer-driven reversible layout editing
+
+The local layout editor now supports primary-button drag handles for moving
+the remote controller left/right, changing its width and height, and changing
+the file panel height. Checkbox, reset, save, and cancel controls are clickable
+only on their rendered labels. Keyboard editing remains available. Draft changes
+stay local until Save; Cancel discards them and Reset only changes the draft.
+The persisted result is normalized, and the next live workbench uses the same
+remote geometry. Any key input or terminal resize clears pointer capture, so a
+late mouse release cannot finish a stale gesture. The editor captures pointer
+input before normal playback/remote routing. Suspended small-terminal editor
+behavior remains unchanged: Escape is the only active action below 48x16.
+
+Local text Backspace now deletes one extended grapheme with `uniseg`; a
+decomposed accent, paired flag, and joined emoji are each removed atomically.
+This path is local-only and does not send remote commands.
+
+Production-model tests cover drag left/right, width/height/files-height,
+checkbox, save/reload, cancel, reset, outside and non-primary buttons, resize
+and late release, compact suspension, and zero remote calls. The same folder
+contains controlling-PTY ANSI/log captures and PNG replays: [Phase LXXV
+evidence](evidence/castui-lxxv/README.md). At 100x40 the mouse fixture changes
+the draft remote width from 32 to 40; the saved width stays 32 and remote
+command count is zero. At 40x18 the suspended view shows Escape.
+
+Exact code checkpoint: `e07207dcd97ace81eca19281256d810dcfedbe39`, pushed to
+`work/product-maturation-distribution`. Local Go 1.27.5 full suite, focused TUI
+race, vet and build passed under the one-worker/1GiB cap. Hosted exact-SHA CI,
+Termux Runtime and distribution passed 15/15: CI 6/6
+([53277697415](https://github.com/Leonisaurov/castui/actions/runs/53277697415)),
+Termux Runtime 4/4
+([53277697318](https://github.com/Leonisaurov/castui/actions/runs/53277697318)),
+and distribution 5/5
+([53277697362](https://github.com/Leonisaurov/castui/actions/runs/53277697362));
+each run is tied to the exact code SHA above. `main` stayed at
+`6ca3f74b9a851ec70ed5ebc0144330a1532fbec0`.
+Physical mouse behavior, physical terminal rendering, Roku/Cast/DLNA hardware,
+LAN and native Kitty/SIXEL remain NOT TESTED. Next: extend the editor to
+adding/reordering independently rendered modules using the same geometry and
+input ownership model; free-form drag/drop remains outside this slice.

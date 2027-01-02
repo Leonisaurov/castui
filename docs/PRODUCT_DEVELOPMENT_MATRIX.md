@@ -956,3 +956,17 @@ Phase LXXIV exact source `ee01443715212aa4b8717393816a1b1c2b0d895c` passed hoste
 Termux Runtime 4/4 ([53273352195](https://github.com/LeonisauroV/castui/actions/runs/53273352195)),
 and distribution 5/5 ([53273352190](https://github.com/LeonisauroV/castui/actions/runs/53273352190));
 all 15 jobs have that exact head SHA. A docs-only follow-up records this result.
+
+## Phase LXXV — pointer-driven reversible layout editing
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Local Unicode Backspace | PASS — production TUI test | One Backspace removes the complete grapheme for decomposed acute accent, a flag, and a joined emoji. Local buffer only; zero remote actions. |
+| Mouse layout editor | PASS — production Model.Update/View | Primary drag moves remote left/right, adjusts controller width/height and file-panel height. Shared rendered-row hit detection; checkbox/reset/save/cancel actions only inside their visible labels. |
+| Reversible persistence | PASS — config/TUI fixture | Draft changes do not save until Save. Cancel discards, reset is draft-only, Save/reload persists normalized settings and live workbench geometry matches. |
+| Input safety | PASS — production model tests | Right/middle/outside clicks are inert. Key input and resize clear capture; late releases cannot apply changes. Compact suspended editor permits Escape only. Zero remote commands during pointer edits, resizing, cancellation and stale release. |
+| Controlling PTY | PASS — synthetic fixtures | Before/after 100x40 ANSI+PNG show width 32→40 from injected SGR mouse drag; saved width remains unchanged and remote commands=0. 40x18 screenshot shows suspended editor and visible Escape. Raster is from captured ANSI, not a physical terminal photograph. |
+| Local Go test/race/vet/build | PASS — Go 1.27.5 Linux amd64, 1 worker / 1 GiB | Full suite; focused TUI race; `go vet -p=1 ./...`; `go build -p=1 ./...`. Exact command/output: [`docs/evidence/castui-lxxv/README.md`](evidence/castui-lxxv/README.md). |
+| Physical mouse/terminal, receiver, LAN, Kitty/SIXEL | NOT TESTED | PTY and synthetic/local fixtures only. |
+| Hosted exact-source CI / Termux Runtime / distribution | PASS — 15/15 jobs | Code SHA `e07207dcd97ace81eca19281256d810dcfedbe39`: CI 6/6 ([53277697415](https://github.com/LeonisauroV/castui/actions/runs/53277697415)), Termux Runtime 4/4 ([53277697318](https://github.com/LeonisauroV/castui/actions/runs/53277697318)), distribution 5/5 ([53277697362](https://github.com/LeonisauroV/castui/actions/runs/53277697362)); exact run heads match. |
+| Next slice | NOT STARTED | Add/reorder independent modules within the same reversible editor and shared geometry/input ownership. Free-form drag/drop remains separate. |
