@@ -140,6 +140,10 @@ func (m *Model) currentRemoteLayout() string {
 	return config.NormalizeRemoteLayout(m.cfgAppearance.RemoteLayout)
 }
 
+func (m *Model) currentRemoteAppsView() string {
+	return config.NormalizeRemoteAppsView(m.cfgAppearance.RemoteAppsView)
+}
+
 func (m *Model) activeVisualDeviceID() string {
 	if tb := m.tab(); tb != nil {
 		physical := tb.dev.Physical()
@@ -249,6 +253,19 @@ func cycleRemoteLayout(cur string, delta int) string {
 	return values[idx]
 }
 
+func cycleRemoteAppsView(cur string, delta int) string {
+	values := []string{"auto", "grid", "list"}
+	idx := 0
+	for i, value := range values {
+		if value == config.NormalizeRemoteAppsView(cur) {
+			idx = i
+			break
+		}
+	}
+	idx = ((idx+delta)%len(values) + len(values)) % len(values)
+	return values[idx]
+}
+
 func (m *Model) openFullSettings() {
 	m.fullSettingsOpen = true
 	m.fullSettingsTab = 0
@@ -272,7 +289,7 @@ func (m *Model) closeFullSettings() {
 func (m *Model) fullSettingsRowCount() int {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
-		return 5
+		return 6
 	case fullTabPlayback:
 		return 2
 	case fullTabKeybindings:
@@ -326,6 +343,10 @@ func (m *Model) fullSettingsAdjust(delta int) tea.Cmd {
 			m.cfgAppearance.RemoteLayout = next
 			m.fullSettingsMsg = "diseño remoto: " + next
 		} else if m.fullSettingsIdx == 3 {
+			next := cycleRemoteAppsView(m.currentRemoteAppsView(), delta)
+			m.cfgAppearance.RemoteAppsView = next
+			m.fullSettingsMsg = "vista de aplicaciones: " + next
+		} else if m.fullSettingsIdx == 4 {
 			next := cycleSetting(m.currentDeviceVideoArtwork(), []string{"global", "auto", "off"}, delta)
 			value := next
 			if next == "global" {
@@ -617,8 +638,9 @@ func (m *Model) fullSettingsRows(inner int) []string {
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 0, "backend de imágenes", m.currentImageBackend(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 1, "fotograma de vídeo", m.currentVideoArtwork(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 2, "diseño remoto", m.currentRemoteLayout(), inner))
-		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 3, "fotograma del dispositivo", m.currentDeviceVideoArtwork(), inner))
-		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 4, "backend del dispositivo", m.currentDeviceImageBackend(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 3, "vista de aplicaciones", m.currentRemoteAppsView(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 4, "fotograma del dispositivo", m.currentDeviceVideoArtwork(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 5, "backend del dispositivo", m.currentDeviceImageBackend(), inner))
 		// Keep the five preference rows as the complete compact content. The
 		// old renderer hint consumed the last line at 40x18 and pushed Settings
 		// outside the viewport; global inheritance is already explicit in both
@@ -770,7 +792,9 @@ func (m *Model) fullSettingsView() string {
 		if m.fullSettingsErr != "" || m.fullSettingsMsg != "" || m.fullSettingsCapture {
 			statusRows = 1
 		}
-		available := m.height - chrome - 1 - 2 - 1 - 2 - 2 - statusRows
+		// Keep four preference rows visible at 40x18; the explicit row-range
+		// hint accounts for the remainder without pushing the footer offscreen.
+		available := m.height - chrome - 1 - 2 - 1 - 2 - 4 - statusRows
 		if available < 1 {
 			available = 1
 		}

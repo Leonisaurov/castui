@@ -2868,3 +2868,65 @@ post-load PLAYING observation. The final SHA's entire selected race suite
 passed. No production DLNA behavior changed in that follow-up. Next: audit the
 API surface and continue the staged core boundary with an explicit
 remote-session provider and lifecycle in a separate increment.
+
+## Phase LXV — core session lifetime, DLNA finish proof and F2 app launcher
+
+This checkpoint fixes two verified playback defects before widening F2. The
+core's successful built-in DLNA open now outlives its short request context:
+the open handshake remains cancellable, but session polling is owned by the
+core/session until `Close`. Public loads on the built-in adapter receive
+nonzero monotonic load generations. A real `httptest` SOAP renderer proves
+polling continues after `OpenPlayback` returns and after the request context
+is canceled, then stops after session close; it also observes generations 1
+and 2 on successive public loads.
+
+DLNA's opt-in ambiguous `STOPPED` completion policy no longer trusts a single
+inherited `PLAYING` sample after a replacement URI. It requires authoritative
+position movement within the current load generation; equal repeated samples
+preserve that proof, backwards movement resets it. STOP/PAUSE, seek, no-media,
+query error, identity contradiction, unknown state and invalid timing still
+clear or consume the proof. The default remains fail-closed. The production
+Session-to-TUI event-pump fixture now advances its synthetic receiver clock so
+the real poller may interleave without manufacturing progress.
+
+F2 app mode is a dedicated launcher view with auto/grid/list preference in
+Settings. Wide screens use a multi-column tile grid with visibly larger local
+Roku fixture icons and app names; compact screens use a one-column list. Arrow
+navigation is spatial in grid mode, launch and click route by the app's exact
+ID, and the same rendered rectangles drive hit testing and visible-icon
+scheduling. The normal controller view drops the redundant navigation and
+D-pad headings. The compact Settings viewport scrolls the six appearance rows
+without overflowing 40x18.
+
+Local Linux amd64, Go 1.27.5, one job, memory constrained:
+
+```text
+$ go test -p=1 ./... -count=1 -timeout=180s
+PASS — every package, including internal/tui and pkg/core
+
+$ go vet -p=1 ./... && go build -p=1 ./...
+PASS — both commands exit 0
+
+$ go test -race -p=1 ./pkg/core ./internal/dlna -count=1 -timeout=120s
+PASS — pkg/core and internal/dlna
+
+$ go test -race -p=1 ./internal/tui -run '^TestDLNASessionEventPumpAutoAdvancePolicies$' -count=5
+PASS — production DLNA loopback event pump, 5 runs
+
+$ go test -p=1 ./internal/tui -run '^TestRemoteAppLauncherGridUsesStableIDsAndCompactList$' -count=1
+PASS — duplicate names, exact app ID, grid/list, compact resize
+
+$ (cd testdata/core-consumer && go test -p=1 -count=1 ./...)
+ok example.invalid/castui-core-consumer 0.010s
+```
+
+Current-source PTY fixture evidence is stored in
+[`docs/evidence/castui-lxv-f2-apps-100x40.png`](evidence/castui-lxv-f2-apps-100x40.png),
+[`docs/evidence/castui-lxv-f2-apps-40x18.png`](evidence/castui-lxv-f2-apps-40x18.png)
+and matching `.ansi` captures. They are real controlling-PTY output rendered
+faithfully to PNG with synthetic apps and a local fake Roku session, not a
+photo of a terminal or a physical Roku. The PTY screenshot run is visual-only;
+key/click/ID routing is covered by deterministic production-handler tests.
+Actual Roku, DLNA renderer, TV network, and physical terminal behavior remain
+NOT TESTED. Hosted CI/Termux/distribution results are recorded below after
+exact-SHA completion.

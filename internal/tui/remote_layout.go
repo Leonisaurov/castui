@@ -42,7 +42,7 @@ type remoteLayout struct {
 // row after an asynchronous app-list refresh.
 type remoteAppHit struct {
 	x0, x1 int
-	y      int
+	y0, y1 int
 	index  int
 	id     string
 }
@@ -347,7 +347,7 @@ func (l *remoteLayout) hitAt(sx, sy int) (remoteHit, bool) {
 		return remoteHit{}, false
 	}
 	for _, app := range l.appHits {
-		if sy == app.y && sx >= app.x0 && sx <= app.x1 {
+		if sy >= app.y0 && sy <= app.y1 && sx >= app.x0 && sx <= app.x1 {
 			return remoteHit{kind: "app", index: app.index, appID: app.id}, true
 		}
 	}

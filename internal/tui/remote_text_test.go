@@ -265,7 +265,7 @@ func TestRemoteAppPickerResponsiveAndMouseSelectsOnlyVisibleRows(t *testing.T) {
 				t.Fatalf("app-only hit geometry missing: %+v", l)
 			}
 			hit := l.appHits[1]
-			_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: hit.x0, Y: hit.y, Action: tuiMousePress, Button: tuiMouseLeft}))
+			_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: hit.x0, Y: hit.y0, Action: tuiMousePress, Button: tuiMouseLeft}))
 			if cmd == nil {
 				t.Fatal("visible app click did not dispatch")
 			}

@@ -196,10 +196,13 @@ func TestDedicatedRemoteUsesSpaceAndNamesControlGroups(t *testing.T) {
 			t.Fatalf("remote width at terminal %d = %d, want %d", tc.width, got, tc.want)
 		}
 		body := plain(m.remoteBodyWith(m.beginRemoteLayoutForWidth(nil, tc.want), nil))
-		for _, label := range []string{"NAVEGACIÓN", "CRUCETA", "REPRODUCCIÓN", "VOLUMEN", "PROGRESO"} {
+		for _, label := range []string{"REPRODUCCIÓN", "VOLUMEN", "PROGRESO", "[▲]", "( OK )"} {
 			if !strings.Contains(body, label) {
-				t.Errorf("wide remote omitted group label %q", label)
+				t.Errorf("wide remote omitted primary control/group %q", label)
 			}
+		}
+		if strings.Contains(body, "NAVEGACIÓN") || strings.Contains(body, "CRUCETA") {
+			t.Errorf("wide remote retained redundant D-pad headings: %q", body)
 		}
 	}
 }

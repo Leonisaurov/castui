@@ -151,6 +151,29 @@ func TestFullSettingsRemoteLayoutPersistsAndRestores(t *testing.T) {
 	}
 }
 
+func TestFullSettingsRemoteAppsViewPersistsAndRestores(t *testing.T) {
+	m, _ := newTestModel(t)
+	if got := m.currentRemoteAppsView(); got != "auto" {
+		t.Fatalf("legacy/default apps view = %q, want auto", got)
+	}
+	m.fullSettingsOpen = true
+	m.fullSettingsTab = fullTabAppearance
+	m.fullSettingsIdx = 3
+	m.fullSettingsAdjust(1)
+	if got := m.currentRemoteAppsView(); got != "grid" {
+		t.Fatalf("apps view after Settings toggle = %q, want grid", got)
+	}
+	state, err := config.Load()
+	if err != nil || state.Appearance.RemoteAppsView != "grid" {
+		t.Fatalf("apps view did not persist: view=%q err=%v", state.Appearance.RemoteAppsView, err)
+	}
+	restored := New(context.Background(), Options{State: &state})
+	defer restored.Shutdown()
+	if got := restored.currentRemoteAppsView(); got != "grid" {
+		t.Fatalf("reloaded apps view = %q, want grid", got)
+	}
+}
+
 func TestFullSettingsKeybindingCaptureConflictAndReset(t *testing.T) {
 	m, _ := newTestModel(t)
 	update(t, m, key("C"))

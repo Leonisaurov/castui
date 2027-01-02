@@ -811,3 +811,18 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Credentials/remote, media server, UI extraction | NOT IN THIS SLICE | Credential provider is not initialized or exported. Remote lifecycle, path/token ownership, queue/events and TUI state remain documented next stages. |
 | Hosted CI, Termux Runtime, distribution | PASS — exact SHA | `9fd389a1e3f9ba82ec37b40f4168d8d4369ca21a`: CI 6/6 ([53230191835](https://github.com/Leonisaurov/castui/actions/runs/53230191835)), Termux Runtime 4/4 ([53230191838](https://github.com/Leonisaurov/castui/actions/runs/53230191838)), distribution 5/5 ([53230191831](https://github.com/Leonisaurov/castui/actions/runs/53230191831)). The final attempt-1 CI run passed. |
 | Physical Roku/TV and LAN | NOT TESTED | No real receiver or discovery operation was run. |
+
+## Phase LXV — session lifetime, DLNA finish proof and F2 launcher
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Core-owned playback lifetime | PASS — real DLNA SOAP loopback | Established built-in adapter keeps polling beyond `OpenPlayback` and caller-context cancellation; polling stops on session close. Public loads carry generations 1, 2, … |
+| DLNA replacement finish proof | PASS — production session fixture | A stale `PLAYING`/position inherited by new URI cannot authorize `FINISHED`; current-generation advancing receiver samples are required. Default ambiguous `STOPPED` policy remains off. |
+| DLNA event pump | PASS — real loopback→TUI | Auto-advance-on, opt-out, repeat and end-of-queue fixtures traverse production Session events into the TUI; monotonic fixture time prevents scheduling races. |
+| F2 application launcher | PASS — TUI fixture + real PTY render | Auto/grid/list preference persists through Settings; wide grid and compact list share ID-based hit geometry, duplicate names launch by exact ID, icons load only for visible cells. |
+| F2 controller labels and Settings viewport | PASS — regression tests | Redundant “NAVEGACIÓN”/“CRUCETA” headings removed from normal controller; 40x18 Settings stays within frame with explicit row scrolling. |
+| PTY app gallery images | PASS — current-source controlling PTY | [`castui-lxv-f2-apps-100x40.png`](evidence/castui-lxv-f2-apps-100x40.png) and [`castui-lxv-f2-apps-40x18.png`](evidence/castui-lxv-f2-apps-40x18.png), with raw ANSI. Synthetic ECP/apps/icons only; visual capture did not exercise live key/mouse input. |
+| External public-core consumer | PASS — separate module | `testdata/core-consumer` discovers/loads/status/closes without TUI dependencies; no network or credentials. |
+| Full suite, vet/build, race | PENDING exact final SHA | Results will be recorded after the final source audit and full rerun. |
+| Physical Roku/DLNA, network and terminal graphics | NOT TESTED | No device, LAN or actual receiver used. |
+| Hosted exact-SHA CI/Termux/distribution | PENDING | Feature branch push only; no merge/release. |

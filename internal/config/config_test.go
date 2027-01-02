@@ -192,6 +192,17 @@ func TestRemoteLayoutDefaultsPhysicalAndNormalizes(t *testing.T) {
 	}
 }
 
+func TestRemoteAppsViewDefaultsAutoAndNormalizes(t *testing.T) {
+	for input, want := range map[string]string{"": "auto", "auto": "auto", "grid": "grid", "list": "list", "wide": "auto"} {
+		if got := NormalizeRemoteAppsView(input); got != want {
+			t.Errorf("NormalizeRemoteAppsView(%q) = %q, want %q", input, got, want)
+		}
+	}
+	if got := Migrate(State{}).Appearance.RemoteAppsView; got != "auto" {
+		t.Fatalf("legacy app view = %q, want auto", got)
+	}
+}
+
 func TestDeviceAppearanceOverridesAreOptionalAndSanitized(t *testing.T) {
 	state := Migrate(State{DeviceAppearance: map[string]DeviceAppearance{
 		"fixture-a": {ImageBackend: "kitty", VideoArtwork: "off"},

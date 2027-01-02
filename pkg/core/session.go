@@ -16,6 +16,10 @@ func (h *streamingHandle) Capabilities() PlaybackCapabilities {
 }
 
 func (h *streamingHandle) Load(ctx context.Context, media Media) error {
+	return h.load(ctx, media, 0)
+}
+
+func (h *streamingHandle) load(ctx context.Context, media Media, generation uint64) error {
 	if ctx == nil {
 		return failure(CodeInvalid, "load")
 	}
@@ -23,6 +27,7 @@ func (h *streamingHandle) Load(ctx context.Context, media Media) error {
 		URL: media.URL, MIME: media.MIME, Title: media.Title, StartAt: media.StartAt,
 		Size: media.Size, Duration: media.Duration, Bitrate: media.Bitrate,
 		Width: media.Width, Height: media.Height, Local: media.Local,
+		LoadGeneration: generation,
 	}))
 }
 
@@ -71,11 +76,13 @@ func (h *streamingHandle) Close() error {
 }
 
 type sessionHandle struct {
-	owner *Core
-	inner PlaybackSession
-	once  sync.Once
-	err   error
-	opMu  sync.Mutex
+	owner          *Core
+	inner          PlaybackSession
+	cancelLife     context.CancelFunc
+	nextGeneration uint64
+	once           sync.Once
+	err            error
+	opMu           sync.Mutex
 }
 
 func (h *sessionHandle) withOpen(parent context.Context, operation string, fn func(context.Context) error) error {
@@ -118,7 +125,16 @@ func (h *sessionHandle) Load(ctx context.Context, media Media) error {
 	if media.Local && !caps.LoadLocal || !media.Local && !caps.LoadURL {
 		return failure(CodeUnsupported, "load")
 	}
-	return h.withOpen(ctx, "load", func(ctx context.Context) error { return h.inner.Load(ctx, media) })
+	return h.withOpen(ctx, "load", func(ctx context.Context) error {
+		h.nextGeneration++
+		if h.nextGeneration == 0 {
+			h.nextGeneration++
+		}
+		if native, ok := h.inner.(*streamingHandle); ok {
+			return native.load(ctx, media, h.nextGeneration)
+		}
+		return h.inner.Load(ctx, media)
+	})
 }
 
 func (h *sessionHandle) Play(ctx context.Context) error {
@@ -190,6 +206,9 @@ func (h *sessionHandle) Close() error {
 	h.once.Do(func() {
 		h.opMu.Lock()
 		defer h.opMu.Unlock()
+		if h.cancelLife != nil {
+			h.cancelLife()
+		}
 		h.err = operationError("close session", h.inner.Close())
 		h.owner.mu.Lock()
 		delete(h.owner.sessions, h)

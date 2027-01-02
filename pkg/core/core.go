@@ -192,40 +192,45 @@ func (c *Core) OpenPlayback(ctx context.Context, deviceID string) (PlaybackSessi
 	c.openWG.Add(1)
 	c.mu.Unlock()
 	defer c.openWG.Done()
-	ctx, cancel := c.scopedContext(ctx)
-	defer cancel()
-	if ctx.Err() != nil {
+	sessionCtx, finishOpen, cancelSession := c.sessionContext(ctx)
+	if sessionCtx.Err() != nil {
+		_ = finishOpen(false)
 		return nil, failure(CodeCanceled, "open playback")
 	}
 
 	var opened PlaybackSession
 	var err error
 	if c.options.OpenPlayback != nil {
-		opened, err = c.options.OpenPlayback(ctx, selected)
+		opened, err = c.options.OpenPlayback(sessionCtx, selected)
 	} else if hasNative {
 		var session streaming.Session
-		session, _, err = playback.Open(ctx, c.streaming, native)
+		session, _, err = playback.Open(sessionCtx, c.streaming, native)
 		if err == nil {
 			opened = &streamingHandle{inner: session}
 		}
 	} else {
+		_ = finishOpen(false)
 		return nil, failure(CodeUnavailable, "open playback")
 	}
 	if err != nil {
-		if ctx.Err() != nil {
+		wasCanceled := sessionCtx.Err() != nil
+		_ = finishOpen(false)
+		if wasCanceled {
 			return nil, failure(CodeCanceled, "open playback")
 		}
 		return nil, operationError("open playback", err)
 	}
 	if opened == nil {
+		_ = finishOpen(false)
 		return nil, failure(CodeUnavailable, "open playback")
 	}
-	if ctx.Err() != nil {
+	if err := finishOpen(true); err != nil {
+		cancelSession()
 		_ = opened.Close()
-		return nil, failure(CodeCanceled, "open playback")
+		return nil, err
 	}
 
-	handle := &sessionHandle{owner: c, inner: opened}
+	handle := &sessionHandle{owner: c, inner: opened, cancelLife: cancelSession}
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
@@ -289,6 +294,37 @@ func (c *Core) scopedContext(parent context.Context) (context.Context, context.C
 		stop()
 		cancel()
 	}
+}
+
+// sessionContext links request cancellation only until OpenPlayback has
+// successfully returned. The opened adapter's poller/session lifetime then
+// remains bound to Core and PlaybackSession.Close, not to the caller's short
+// request context.
+func (c *Core) sessionContext(request context.Context) (context.Context, func(bool) error, context.CancelFunc) {
+	sessionCtx, cancelSession := context.WithCancel(c.lifeCtx)
+	requestDone := make(chan struct{})
+	stopRequest := context.AfterFunc(request, func() {
+		cancelSession()
+		close(requestDone)
+	})
+	finish := func(opened bool) error {
+		if !opened {
+			if !stopRequest() {
+				<-requestDone
+			}
+			cancelSession()
+			return nil
+		}
+		if !stopRequest() {
+			<-requestDone
+		}
+		if request.Err() != nil || sessionCtx.Err() != nil {
+			cancelSession()
+			return failure(CodeCanceled, "open playback")
+		}
+		return nil
+	}
+	return sessionCtx, finish, cancelSession
 }
 
 func (c *Core) replaceDevices(public []Device, native []device.Device) {

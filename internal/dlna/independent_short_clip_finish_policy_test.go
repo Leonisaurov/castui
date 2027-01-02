@@ -85,6 +85,10 @@ func TestIndependentDLNANoMediaInvalidatesFinishEvidence(t *testing.T) {
 	if st, err = s.Status(context.Background()); err != nil || st.LoadGeneration != 74 || st.PlayerState != "PLAYING" {
 		t.Fatalf("new owned playback did not restore generation evidence: %+v err=%v", st, err)
 	}
+	r.set("PLAYING", "OK", "00:00:09.500", "00:00:10.000", "")
+	if st, err = s.Status(context.Background()); err != nil || st.LoadGeneration != 74 || st.PlayerState != "PLAYING" {
+		t.Fatalf("new generation did not show fresh progress: %+v err=%v", st, err)
+	}
 	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
 	if st, err = s.Status(context.Background()); err != nil || st.IdleReason != "FINISHED" {
 		t.Fatalf("new generation could not finish after valid playback: %+v err=%v", st, err)
@@ -95,7 +99,7 @@ func TestIndependentDLNANoMediaInvalidatesFinishEvidence(t *testing.T) {
 }
 
 func TestIndependentDLNAQueryFailureConsumesFinishEvidence(t *testing.T) {
-	s, r := newAmbiguousFinishFixture(t, true)
+	s, r := newAmbiguousFinishFixture(t, true, time.Hour)
 	r.failNext("GetPositionInfo")
 	if _, err := s.Status(context.Background()); err == nil {
 		t.Fatal("expected synthetic SOAP query failure")
@@ -146,10 +150,38 @@ func TestIndependentDLNAStartupTransitioningPreservesLegitimateBuffering(t *test
 	if st, err := s.Status(context.Background()); err != nil || st.PlayerState != "PLAYING" || st.LoadGeneration != 74 {
 		t.Fatalf("startup did not become observed playback: %+v err=%v", st, err)
 	}
+	r.set("PLAYING", "OK", "00:00:09.500", "00:00:10.000", "")
+	if st, err := s.Status(context.Background()); err != nil || st.PlayerState != "PLAYING" || st.LoadGeneration != 74 {
+		t.Fatalf("startup did not show fresh progress: %+v err=%v", st, err)
+	}
 	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
 	if st, err := s.Status(context.Background()); err != nil || st.IdleReason != "FINISHED" {
 		t.Fatalf("startup buffering blocked valid natural-finish evidence: %+v err=%v", st, err)
 	}
+}
+
+func TestIndependentDLNAReplacementRequiresFreshPostLoadPlaybackProgress(t *testing.T) {
+	s, r := newAmbiguousFinishFixture(t, true, time.Hour)
+	if err := s.Load(context.Background(), streaming.Media{
+		URL: "http://127.0.0.1/replacement.mp4", MIME: "video/mp4",
+		Duration: 10 * time.Second, LoadGeneration: 74,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The fixture intentionally keeps the receiver's old nine-second position
+	// through SetAVTransportURI. A fresh PLAYING state at that same position is
+	// not evidence that generation 74 advanced.
+	state, err := s.Status(context.Background())
+	if err != nil || state.PlayerState != "PLAYING" || state.LoadGeneration != 74 || state.Position != 9*time.Second {
+		t.Fatalf("replacement's inherited playing sample=%+v err=%v", state, err)
+	}
+	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
+	state, err = s.Status(context.Background())
+	t.Logf("new generation inherited PLAYING at 8s then STOPPED at 10s: idle_reason=%s generation=%d", state.IdleReason, state.LoadGeneration)
+	if err != nil || state.IdleReason == "FINISHED" || s.ConfirmsFinish(74) {
+		t.Fatalf("stale PLAYING/position authorized replacement natural finish: %+v err=%v", state, err)
+	}
+	assertNoDLNAFinish(t, s)
 }
 
 func TestIndependentDLNATrackURIContradictionConsumesFinishEvidence(t *testing.T) {
@@ -230,6 +262,10 @@ func TestIndependentDLNAPolicyToggleRequiresFreshPlaybackObservation(t *testing.
 	r.set("PLAYING", "OK", "00:00:08.000", "00:00:10.000", "")
 	if st, err = s.Status(context.Background()); err != nil || st.PlayerState != "PLAYING" {
 		t.Fatalf("fresh explicit playback observation=%+v err=%v", st, err)
+	}
+	r.set("PLAYING", "OK", "00:00:09.000", "00:00:10.000", "")
+	if st, err = s.Status(context.Background()); err != nil || st.PlayerState != "PLAYING" {
+		t.Fatalf("fresh advancing playback observation=%+v err=%v", st, err)
 	}
 	r.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
 	st, err = s.Status(context.Background())

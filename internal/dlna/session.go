@@ -67,6 +67,8 @@ type Session struct {
 	finishedGeneration         uint64
 	finishEventGeneration      uint64
 	observedPlayingGeneration  uint64
+	finishBaselinePosition     time.Duration
+	finishBaselineSet          bool
 	finishEligibleGeneration   uint64
 	seekFinishAwaitingProgress bool
 	seekFinishBaselineSet      bool
@@ -265,6 +267,8 @@ func (s *Session) Load(ctx context.Context, media streaming.Media) error {
 	s.finishedGeneration = 0
 	s.finishEventGeneration = 0
 	s.observedPlayingGeneration = 0
+	s.finishBaselinePosition = 0
+	s.finishBaselineSet = false
 	s.finishEligibleGeneration = media.LoadGeneration
 	s.seekFinishAwaitingProgress = false
 	s.seekFinishBaselineSet = false
@@ -356,6 +360,8 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 		// STOPPED sample can be considered natural completion again.
 		s.finishEligibleGeneration = 0
 		s.observedPlayingGeneration = 0
+		s.finishBaselinePosition = 0
+		s.finishBaselineSet = false
 	}
 	state.Duration = s.state.Duration
 	state.Position = s.state.Position
@@ -370,6 +376,8 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 			s.finishedGeneration = 0
 			s.finishEventGeneration = 0
 			s.observedPlayingGeneration = 0
+			s.finishBaselinePosition = 0
+			s.finishBaselineSet = false
 			s.finishEligibleGeneration = s.loadGeneration
 			s.seekFinishAwaitingProgress = false
 			s.seekFinishBaselineSet = false
@@ -380,6 +388,8 @@ func (s *Session) transportAction(ctx context.Context, action string, state stre
 		s.finishEligibleGeneration = 0
 		s.seekFinishAwaitingProgress = false
 		s.seekFinishBaselineSet = false
+		s.finishBaselinePosition = 0
+		s.finishBaselineSet = false
 	}
 	if action == "Stop" {
 		s.ownsPlayback = false
@@ -453,6 +463,8 @@ func (s *Session) seekLocked(ctx context.Context, position time.Duration) error 
 	// authorize natural-finish inference. Require observed forward progress.
 	s.mu.Lock()
 	s.observedPlayingGeneration = 0
+	s.finishBaselinePosition = 0
+	s.finishBaselineSet = false
 	s.seekFinishAwaitingProgress = true
 	s.seekFinishBaselineSet = false
 	s.seekFinishTarget = position
@@ -588,7 +600,26 @@ func (s *Session) Status(ctx context.Context) (streaming.State, error) {
 							s.observedPlayingGeneration = 0
 						}
 					} else {
-						s.observedPlayingGeneration = s.loadGeneration
+						// A newly loaded URI can inherit a stale PLAYING transport
+						// state and position from the previous item. Require two
+						// authoritative, increasing positions for this generation
+						// before STOPPED can be inferred as natural completion.
+						if !positionKnown {
+							s.finishBaselineSet = false
+							s.observedPlayingGeneration = 0
+						} else if !s.finishBaselineSet {
+							s.finishBaselinePosition = positionValue
+							s.finishBaselineSet = true
+							s.observedPlayingGeneration = 0
+						} else if positionValue > s.finishBaselinePosition {
+							s.finishBaselinePosition = positionValue
+							s.observedPlayingGeneration = s.loadGeneration
+						} else if positionValue < s.finishBaselinePosition {
+							// A backwards jump invalidates the motion proof and becomes
+							// a new baseline; an equal repeated sample is harmless.
+							s.finishBaselinePosition = positionValue
+							s.observedPlayingGeneration = 0
+						}
 					}
 				} else {
 					s.observedPlayingGeneration = 0

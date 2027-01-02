@@ -28,6 +28,13 @@ goroutine.
   for that selected device. It does not return protocol names, endpoint
   addresses or media URLs. Session methods accept caller contexts and expose
   value capabilities/state; media URL is request input only.
+- The caller context controls admission and the opening handshake. After a
+  successful open, the adapter's session context is owned by the core and
+  remains live until `PlaybackSession.Close` or `Core.Close`; canceling the
+  short-lived request context does not stop an established poller. A canceled
+  or failed open is still closed fail-closed. Public `Load` calls receive a
+  per-session, nonzero monotonic generation for adapters that can use it to
+  distinguish load-scoped terminal events.
 - `Core.Close()` is idempotent, cancels core-scoped work, waits for discovery,
   resolution and opens to settle, then closes owned sessions and registry.
   Injected discovery/open functions must honor the supplied context.

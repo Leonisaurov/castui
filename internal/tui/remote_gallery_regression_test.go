@@ -73,6 +73,68 @@ func TestRemoteAppPageIdentityAndLaunchUseRemoteTarget(t *testing.T) {
 	}
 }
 
+func TestRemoteAppLauncherGridUsesStableIDsAndCompactList(t *testing.T) {
+	m, sess := newInlineRemoteModel(t, 100, 40)
+	m.cfgAppearance.ImageBackend = "none"
+	sess.extra = append(sess.extra, remote.CmdLaunchApp)
+	m.remoteOpen = true
+	m.tab().workspace.mode = workspaceRemote
+	m.remoteAppMode, m.remoteAppLoaded = true, true
+	m.remoteAppList = []remote.App{
+		{ID: "a1", Name: "Canal"}, {ID: "b2", Name: "Canal"},
+		{ID: "c3", Name: "Noticias"}, {ID: "d4", Name: "Deportes"},
+		{ID: "e5", Name: "Cine"}, {ID: "f6", Name: "Música"}, {ID: "g7", Name: "Sin icono"},
+	}
+	view := stripANSI(m.View().Content)
+	layout := m.layout()
+	if layout == nil {
+		t.Fatalf("wide launcher has no geometry: %s", view)
+	}
+	if !strings.Contains(view, "Noticias") || len(layout.appHits) != len(m.remoteAppList) {
+		t.Fatalf("wide launcher did not show fixture grid/hits: hits=%d view=%s", len(layout.appHits), view)
+	}
+	if layout.appHits[0].x0 == layout.appHits[1].x0 {
+		t.Fatalf("wide apps did not occupy distinct grid columns: %+v", layout.appHits[:2])
+	}
+	m.cfgAppearance.RemoteAppsView = "list"
+	_ = m.View().Content
+	if hits := m.layout().appHits; len(hits) < 2 || hits[0].x0 != hits[1].x0 {
+		t.Fatalf("configured list did not stack app hits: %+v", hits)
+	}
+	m.cfgAppearance.RemoteAppsView = "grid"
+	_ = m.View().Content
+	// Move spatially, then ensure same-name entries still launch by exact ID.
+	update(t, m, key("right"))
+	if m.remoteAppIdx != 1 {
+		t.Fatalf("right arrow selected index %d, want second same-name app", m.remoteAppIdx)
+	}
+	_ = m.View().Content
+	hit := m.layout().appHits[1]
+	_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: hit.x0, Y: hit.y0, Action: tuiMousePress, Button: tuiMouseLeft})
+	if cmd == nil {
+		t.Fatal("primary click did not launch selected app")
+	}
+	update(t, m, cmd())
+	if got := sess.calls; len(got) != 1 || got[0] != string(remote.CmdLaunchApp) || len(sess.args) != 1 || sess.args[0] != "b2" {
+		t.Fatalf("duplicate-name app routed by label/incorrectly: commands=%v args=%v", got, sess.args)
+	}
+
+	compact, _ := newInlineRemoteModel(t, 100, 40)
+	compact.cfgAppearance.ImageBackend = "none"
+	compact.remoteOpen = true
+	compact.remoteAppMode, compact.remoteAppLoaded = true, true
+	compact.remoteAppList = append([]remote.App(nil), m.remoteAppList...)
+	compact.remoteAppIdx = 4
+	_, _ = compact.Update(tea.WindowSizeMsg{Width: 40, Height: 18})
+	compactView := stripANSI(compact.View().Content)
+	if !strings.Contains(compactView, "Cine") || compact.layout() == nil || len(compact.layout().appHits) == 0 {
+		t.Fatalf("compact launcher lost selected list entry/hit after resize: %s", compactView)
+	}
+	if compact.remoteAppIdx != 4 {
+		t.Fatalf("resize changed selected app: %d", compact.remoteAppIdx)
+	}
+}
+
 func TestRemoteAppsVisibilityMatchesRenderedHitRowsAndDisabledImages(t *testing.T) {
 	for _, size := range [][2]int{{40, 18}, {60, 21}, {60, 30}, {100, 24}, {100, 40}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {

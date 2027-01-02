@@ -80,26 +80,31 @@ func (m *Model) remoteVisibleAppIndices() []int {
 	if !m.remoteAppMode || len(m.remoteAppList) == 0 {
 		return nil
 	}
-	chrome, compact := 0, m.currentRemoteLayout() == "compact"
+	chrome, compact := 0, m.width < 92 || m.height > 0 && m.height <= 20
 	if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
 		chrome = m.workspaceChromeLineCount(tb)
 	}
-	page := compact || (m.height > 0 && m.height <= 20) || m.width < 92 || m.height <= 0 || m.height < 24
-	count := 0
-	if page {
-		if !compact && (m.width < 92 || m.height > 0 && m.height <= 20) {
-			compact = true
-		}
-		content := remoteAppsPageContentHeight(m.width, m.height, chrome, compact, len(m.remoteAppHeaderLines(m.width)))
-		count = remoteAppsVisibleCount(content)
+	content := remoteAppsPageContentHeight(m.width, m.height, chrome, compact, len(m.remoteAppHeaderLines(m.width)))
+	innerWidth := max(20, m.width-6)
+	if compact && innerWidth > remoteBodyW {
+		innerWidth = remoteBodyW
+	}
+	count := remoteAppsVisibleCount(content)
+	cols := remoteAppsGridColumns(innerWidth)
+	if m.remoteAppsGridActive(content) {
+		count = cols * max(1, (content-3)/4)
 	} else {
-		count = remoteAppsVisibleCount(bodyYVolume + 1)
+		cols = 1
 	}
 	if count <= 0 {
 		return nil
 	}
 	start := 0
-	if m.remoteAppIdx >= count {
+	if cols > 1 {
+		rows := count / cols
+		selectedRow := m.remoteAppIdx / cols
+		start = max(0, selectedRow-rows+1) * cols
+	} else if m.remoteAppIdx >= count {
 		start = m.remoteAppIdx - count + 1
 	}
 	end := min(len(m.remoteAppList), start+count)
@@ -967,6 +972,21 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	// App mode.
+	appStep := 1
+	if m.width >= 36 && m.height >= 12 {
+		innerWidth := max(20, m.width-6)
+		if m.width < 92 && innerWidth > remoteBodyW {
+			innerWidth = remoteBodyW
+		}
+		chrome := 0
+		if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
+			chrome = m.workspaceChromeLineCount(tb)
+		}
+		content := remoteAppsPageContentHeight(m.width, m.height, chrome, m.width < 92, len(m.remoteAppHeaderLines(m.width)))
+		if cols := remoteAppsGridColumns(innerWidth); m.remoteAppsGridActive(content) {
+			appStep = cols
+		}
+	}
 	switch key {
 	case "esc":
 		m.cancelRemoteAppWork()
@@ -974,12 +994,24 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 		return m, nil
 	case "up", "k":
 		// 'k' moves up here (it does not close the overlay in app mode).
-		if len(m.remoteAppList) > 0 && m.remoteAppIdx > 0 {
-			m.remoteAppIdx--
+		if len(m.remoteAppList) > 0 && m.remoteAppIdx >= appStep {
+			m.remoteAppIdx -= appStep
 		}
 		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	case "down", "j":
-		if m.remoteAppIdx < len(m.remoteAppList)-1 {
+		if m.remoteAppIdx+appStep < len(m.remoteAppList) {
+			m.remoteAppIdx += appStep
+		} else if appStep > 1 && m.remoteAppIdx+1 < len(m.remoteAppList) {
+			m.remoteAppIdx = len(m.remoteAppList) - 1
+		}
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
+	case "left":
+		if appStep > 1 && m.remoteAppIdx > 0 {
+			m.remoteAppIdx--
+		}
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
+	case "right":
+		if appStep > 1 && m.remoteAppIdx < len(m.remoteAppList)-1 {
 			m.remoteAppIdx++
 		}
 		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)

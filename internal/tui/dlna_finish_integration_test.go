@@ -72,6 +72,14 @@ func (r *tuiDLNAFinishRenderer) handler(w http.ResponseWriter, req *http.Request
 		writeTUIDLNASOAPResponse(w, action, `<CurrentTransportState>`+r.state+`</CurrentTransportState><CurrentTransportStatus>`+r.status+`</CurrentTransportStatus><CurrentSpeed>1</CurrentSpeed>`)
 	case "GetPositionInfo":
 		writeTUIDLNASOAPResponse(w, action, `<TrackDuration>`+r.duration+`</TrackDuration><RelTime>`+r.position+`</RelTime>`)
+		// This loopback renderer advances its receiver clock on every fresh
+		// PLAYING observation so the real poller cannot consume one fixture
+		// sample and leave the test's later read looking like a stale duplicate.
+		if r.state == "PLAYING" {
+			if position, err := time.Parse("15:04:05.000", r.position); err == nil {
+				r.position = position.Add(100 * time.Millisecond).Format("15:04:05.000")
+			}
+		}
 	case "GetMediaInfo":
 		writeTUIDLNASOAPResponse(w, action, `<CurrentURI>`+xmlEscapeTUI(r.uri)+`</CurrentURI><MediaDuration>`+r.duration+`</MediaDuration>`)
 	default:
@@ -152,10 +160,12 @@ func TestDLNASessionEventPumpAutoAdvancePolicies(t *testing.T) {
 			// renderer report STOPPED at the end. The production DLNA poller
 			// emits the one-shot FINISHED event consumed by the TUI pump below.
 			renderer.mu.Lock()
-			renderer.state, renderer.position = "PLAYING", "00:00:01.800"
+			renderer.state, renderer.position = "PLAYING", "00:00:01.000"
 			renderer.mu.Unlock()
-			if _, err := session.Status(context.Background()); err != nil {
-				t.Fatal(err)
+			for i := 0; i < 4; i++ {
+				if _, err := session.Status(context.Background()); err != nil {
+					t.Fatal(err)
+				}
 			}
 			renderer.finishAtEnd()
 

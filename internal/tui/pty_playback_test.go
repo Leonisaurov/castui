@@ -172,9 +172,13 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 		m.remoteAppMode = true
 		m.remoteAppLoaded = true
 		m.remoteAppList = []remote.App{
-			{ID: "12", Name: "Películas de ejemplo"},
-			{ID: "13", Name: "Canal de pruebas"},
-			{ID: "14", Name: "Música de muestra"},
+			{ID: "12", Name: "Canal"},
+			{ID: "13", Name: "Canal"}, // same label, different app identity
+			{ID: "14", Name: "Noticias"},
+			{ID: "15", Name: "Deportes"},
+			{ID: "16", Name: "Películas"},
+			{ID: "17", Name: "Música"},
+			{ID: "18", Name: "Sin icono"},
 		}
 		m.remoteAppIdx = 1
 		m.cfgAppearance.ImageBackend = "unicode"

@@ -236,6 +236,9 @@ type Appearance struct {
 	// the spacious hardware-inspired arrangement; compact keeps the same
 	// capability-gated buttons in a short layout. Empty defaults to physical.
 	RemoteLayout string `json:"remote_layout,omitempty"`
+	// RemoteAppsView chooses the app launcher presentation: auto adapts to the
+	// terminal, grid uses tiles, and list uses a compact row list.
+	RemoteAppsView string `json:"remote_apps_view,omitempty"`
 	// Theme names a future palette; empty is the built-in theme.
 	Theme string `json:"theme,omitempty"`
 }
@@ -284,6 +287,15 @@ func NormalizeRemoteLayout(value string) string {
 		return value
 	default:
 		return "physical"
+	}
+}
+
+func NormalizeRemoteAppsView(value string) string {
+	switch value {
+	case "grid", "list":
+		return value
+	default:
+		return "auto"
 	}
 }
 
@@ -356,6 +368,7 @@ func Migrate(st State) State {
 	st.Appearance.ImageBackend = NormalizeImageBackend(st.Appearance.ImageBackend)
 	st.Appearance.VideoArtwork = NormalizeVideoArtwork(st.Appearance.VideoArtwork)
 	st.Appearance.RemoteLayout = NormalizeRemoteLayout(st.Appearance.RemoteLayout)
+	st.Appearance.RemoteAppsView = NormalizeRemoteAppsView(st.Appearance.RemoteAppsView)
 	st.DeviceAppearance = SanitizeDeviceAppearance(st.DeviceAppearance)
 	st.Alignment = NormalizeAlignment(st.Alignment)
 	if len(st.PerScreenAlignment) > 0 {

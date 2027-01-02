@@ -32,6 +32,10 @@ func TestIndependentDLNASeekToEndRequiresFreshPlaybackEvidence(t *testing.T) {
 	if state, err := s.Status(context.Background()); err != nil || state.PlayerState != "PLAYING" {
 		t.Fatalf("post-seek explicit playback sample=%+v err=%v", state, err)
 	}
+	renderer.set("PLAYING", "OK", "00:00:09.500", "00:00:10.000", "")
+	if state, err := s.Status(context.Background()); err != nil || state.PlayerState != "PLAYING" {
+		t.Fatalf("post-seek advancing playback sample=%+v err=%v", state, err)
+	}
 	renderer.set("STOPPED", "OK", "00:00:10.000", "00:00:10.000", "")
 	state, err = s.Status(context.Background())
 	if err != nil || state.IdleReason != "FINISHED" {

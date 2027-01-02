@@ -34,7 +34,7 @@ func TestDeviceArtworkPreferencesInheritAndPersistByStableID(t *testing.T) {
 
 	m.active = tabIndex(m, a)
 	m.fullSettingsOpen = true
-	m.fullSettingsTab, m.fullSettingsIdx = fullTabAppearance, 3
+	m.fullSettingsTab, m.fullSettingsIdx = fullTabAppearance, 4
 	if got := m.currentDeviceVideoArtwork(); got != "off" {
 		t.Fatalf("Settings did not show active-device value: %q", got)
 	}

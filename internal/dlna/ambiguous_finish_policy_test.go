@@ -129,6 +129,11 @@ func newAmbiguousFinishFixture(t *testing.T, optIn bool, pollIntervals ...time.D
 	if state, err := s.Status(context.Background()); err != nil || state.PlayerState != "PLAYING" || state.LoadGeneration != 73 {
 		t.Fatalf("owned PLAYING sample=%+v err=%v", state, err)
 	}
+	// Require actual position movement within the newly loaded generation.
+	renderer.set("PLAYING", "OK", "00:00:09.000", "00:00:10.000", "")
+	if state, err := s.Status(context.Background()); err != nil || state.PlayerState != "PLAYING" || state.LoadGeneration != 73 {
+		t.Fatalf("owned advancing PLAYING sample=%+v err=%v", state, err)
+	}
 	return s, renderer
 }
 
