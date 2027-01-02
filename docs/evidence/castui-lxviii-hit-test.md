@@ -58,6 +58,21 @@ visual evidence; interaction and routing are asserted by the tests above.
 | 100x40 F2 grid | [PNG](castui-lxviii-f2-grid-100x40.png) | [ANSI](castui-lxviii-f2-grid-100x40.ansi) | `c9668a6767fc4eb8fd30f37464d276fdc1e695a7da63f3200be707415dbf498e` | `e3e84579976951d6963edd73661bf3f9fb86756a8f13082a16a3d1ffea5c10f1` |
 | 60x24 F2 compact list | [PNG](castui-lxviii-f2-list-60x24.png) | [ANSI](castui-lxviii-f2-list-60x24.ansi) | `8ad4541f610f2d23e5cd9cdcc25babec039b04139755c06c4b524e3a867912b5` | `43c7307c184c50ac51fc51174026034513e6eb27ad5d05c699eb19cc372c2a3e` |
 
+Capture was run against the Go test binary for the current production TUI and
+then rendered from its captured ANSI stream with the repository renderer:
+
+```bash
+$ go test -p=1 -c -o .castui-lxviii-tui-pty.test ./internal/tui
+$ CASTUI_PTY_TEST_BIN=./.castui-lxviii-tui-pty.test python3 docs/evidence/capture_castui_pty.py 100 40 f2 docs/evidence/castui-lxviii-f2-grid-100x40.ansi
+PASS (exit 0; 13,804 ANSI bytes)
+$ python3 docs/evidence/render_ansi_capture.py docs/evidence/castui-lxviii-f2-grid-100x40.ansi docs/evidence/castui-lxviii-f2-grid-100x40.png 100 40
+PASS (exit 0; 1200x800 PNG, 2,629 rendered cells)
+$ CASTUI_PTY_TEST_BIN=./.castui-lxviii-tui-pty.test python3 docs/evidence/capture_castui_pty.py 60 24 f2 docs/evidence/castui-lxviii-f2-list-60x24.ansi
+PASS (exit 0; 2,168 ANSI bytes)
+$ python3 docs/evidence/render_ansi_capture.py docs/evidence/castui-lxviii-f2-list-60x24.ansi docs/evidence/castui-lxviii-f2-list-60x24.png 60 24
+PASS (exit 0; 720x480 PNG, 412 rendered cells)
+```
+
 Hosted qualification for code SHA `a687cd99e0f9d761bd66bd057791781499d7e631`:
 CI 6/6 ([run 53246922040](https://github.com/LeonisauroV/castui/actions/runs/53246922040)),
 Termux Runtime 4/4 ([run 53246922026](https://github.com/LeonisauroV/castui/actions/runs/53246922026)),
