@@ -31,38 +31,15 @@ no playback mutation on remote clicks, and zero remote commands on resize.
 ## Current-source PTY capture commands
 
 ```sh
-GOCACHE=/workspace/.tools/castui-cache \
-GOPATH=/workspace/.tools/castui-gopath \
-GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod \
-GOMAXPROCS=1 GOMEMLIMIT=1GiB \
-/workspace/.tools/castui-go/go/bin/go test -p=1 -c \
-  -o .castui-workbench-tui.test ./internal/tui
-
-CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test \
-  python3 docs/evidence/capture_castui_pty.py 100 40 f1-workbench \
-  docs/evidence/castui-lxix/workbench-100x40.ansi
-CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test \
-  python3 docs/evidence/capture_castui_pty.py 120 45 f1-workbench \
-  docs/evidence/castui-lxix/workbench-120x45.ansi
-CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test \
-  python3 docs/evidence/capture_castui_pty.py 60 24 f1-workbench \
-  docs/evidence/castui-lxix/fallback-60x24.ansi
-CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test \
-  python3 docs/evidence/capture_castui_pty.py 40 18 f1-workbench \
-  docs/evidence/castui-lxix/fallback-40x18.ansi
-
-python3 docs/evidence/render_ansi_capture.py \
-  docs/evidence/castui-lxix/workbench-100x40.ansi \
-  docs/evidence/castui-lxix/workbench-100x40.png 100 40
-python3 docs/evidence/render_ansi_capture.py \
-  docs/evidence/castui-lxix/workbench-120x45.ansi \
-  docs/evidence/castui-lxix/workbench-120x45.png 120 45
-python3 docs/evidence/render_ansi_capture.py \
-  docs/evidence/castui-lxix/fallback-60x24.ansi \
-  docs/evidence/castui-lxix/fallback-60x24.png 60 24
-python3 docs/evidence/render_ansi_capture.py \
-  docs/evidence/castui-lxix/fallback-40x18.ansi \
-  docs/evidence/castui-lxix/fallback-40x18.png 40 18
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go test -p=1 -c -o .castui-workbench-tui.test ./internal/tui
+CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test python3 docs/evidence/capture_castui_pty.py 100 40 f1-workbench docs/evidence/castui-lxix/workbench-100x40.ansi
+CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test python3 docs/evidence/capture_castui_pty.py 120 45 f1-workbench docs/evidence/castui-lxix/workbench-120x45.ansi
+CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test python3 docs/evidence/capture_castui_pty.py 60 24 f1-workbench docs/evidence/castui-lxix/fallback-60x24.ansi
+CASTUI_PTY_TEST_BIN=./.castui-workbench-tui.test python3 docs/evidence/capture_castui_pty.py 40 18 f1-workbench docs/evidence/castui-lxix/fallback-40x18.ansi
+python3 docs/evidence/render_ansi_capture.py docs/evidence/castui-lxix/workbench-100x40.ansi docs/evidence/castui-lxix/workbench-100x40.png 100 40
+python3 docs/evidence/render_ansi_capture.py docs/evidence/castui-lxix/workbench-120x45.ansi docs/evidence/castui-lxix/workbench-120x45.png 120 45
+python3 docs/evidence/render_ansi_capture.py docs/evidence/castui-lxix/fallback-60x24.ansi docs/evidence/castui-lxix/fallback-60x24.png 60 24
+python3 docs/evidence/render_ansi_capture.py docs/evidence/castui-lxix/fallback-40x18.ansi docs/evidence/castui-lxix/fallback-40x18.png 40 18
 ```
 
 Observed harness results:
@@ -114,12 +91,12 @@ Environment: Linux amd64, repository Go 1.27.5 toolchain, `GOMAXPROCS=1`,
 `GOMEMLIMIT=1GiB`, and `-p=1`.
 
 ```sh
-go test -p=1 ./... -count=1 -timeout=180s
-go test -race -p=1 ./internal/tui \
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go test -p=1 ./... -count=1 -timeout=180s
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go test -race -p=1 ./internal/tui \
   -run '^(TestRemoteGalleryGridSeparatorIsNotClickable|TestModularWorkbenchUsesOneFramePlanWithoutResizeActions|TestModularWorkbenchFallsBackAtCompactSizesWithoutActions|TestModularPresetCanBeSelectedWithoutOpeningRemote)$' \
   -count=1 -timeout=180s
-go vet -p=1 ./...
-go build -p=1 ./...
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go vet -p=1 ./...
+GOCACHE=/workspace/.tools/castui-cache GOPATH=/workspace/.tools/castui-gopath GOMODCACHE=/workspace/.tools/castui-gopath/pkg/mod GOMAXPROCS=1 GOMEMLIMIT=1GiB /workspace/.tools/castui-go/go/bin/go build -p=1 ./...
 git diff --check
 ```
 
