@@ -6,10 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"charm.land/bubbletea/v2"
+	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
+	"github.com/leonisauro/castui/internal/remote"
 )
 
 func TestModularWorkbenchUsesOneFramePlanWithoutResizeActions(t *testing.T) {
@@ -386,16 +387,16 @@ func TestWorkbenchLayoutEditorMouseMovesAndResizesDraftOnly(t *testing.T) {
 	if m.layoutEditDraft.RemoteSide != "right" {
 		t.Fatalf("dragging the move handle right did not move the remote: %+v", m.layoutEditDraft)
 	}
-	dragLabel("Ancho del mando:", 4, 0)
-	if m.layoutEditDraft.RemoteWidth != config.DefaultWorkbenchPanels().RemoteWidth+8 {
+	dragLabel("Ancho del mando:", -4, 0)
+	if m.layoutEditDraft.RemoteWidth != config.DefaultWorkbenchPanels().RemoteWidth+scaleWorkbenchDragDelta(4, m.width, min(132, max(34, m.width-12))) {
 		t.Fatalf("horizontal resize did not update remote width: %+v", m.layoutEditDraft)
 	}
-	dragLabel("Alto del mando:", 0, 3)
-	if m.layoutEditDraft.RemoteHeight != config.DefaultWorkbenchPanels().RemoteHeight+3 {
+	dragLabel("Alto del mando:", 0, 1)
+	if m.layoutEditDraft.RemoteHeight != config.DefaultWorkbenchPanels().RemoteHeight+scaleWorkbenchDragDelta(1, m.height, min(22, max(5, (m.height-12)/2))) {
 		t.Fatalf("vertical resize did not update remote height: %+v", m.layoutEditDraft)
 	}
-	dragLabel("Alto de archivos:", 0, -2)
-	if m.layoutEditDraft.FilesHeight != config.DefaultWorkbenchPanels().FilesHeight-2 {
+	dragLabel("Alto de archivos:", 0, -1)
+	if m.layoutEditDraft.FilesHeight != config.DefaultWorkbenchPanels().FilesHeight-scaleWorkbenchDragDelta(1, m.height, min(22, max(5, (m.height-12)/2))) {
 		t.Fatalf("file-panel resize did not update its height: %+v", m.layoutEditDraft)
 	}
 
@@ -449,7 +450,7 @@ func TestWorkbenchLayoutEditorMouseMovesAndResizesDraftOnly(t *testing.T) {
 	}
 	update(t, m, key("e"))
 	cancelX, cancelY := workbenchEditorPoint(t, m, "[Esc] Cancelar")
-	if selected, ok := m.layoutEditorControlAt(cancelX, cancelY); !ok || selected != 8 {
+	if selected, ok := m.layoutEditorControlAt(cancelX, cancelY); !ok || selected != 9 {
 		t.Fatalf("visible cancel button hit mismatch: point=%d,%d selected=%d ok=%t frame=%q", cancelX, cancelY, selected, ok, stripANSI(m.workbenchLayoutEditorView()))
 	}
 	update(t, m, tuiMouseMsg{X: cancelX, Y: cancelY, Action: tuiMousePress, Button: tuiMouseLeft})
@@ -486,7 +487,7 @@ func TestWorkbenchLayoutEditorResizeCancelsPointerCaptureAndConfirmPersists(t *t
 	}
 	m.Update(tea.WindowSizeMsg{Width: 120, Height: 45})
 	saveX, saveY := workbenchEditorPoint(t, m, "[c] Guardar")
-	if selected, ok := m.layoutEditorControlAt(saveX, saveY); !ok || selected != 7 {
+	if selected, ok := m.layoutEditorControlAt(saveX, saveY); !ok || selected != 8 {
 		t.Fatalf("visible save button hit mismatch: point=%d,%d selected=%d ok=%t frame=%q", saveX, saveY, selected, ok, stripANSI(m.workbenchLayoutEditorView()))
 	}
 	update(t, m, tuiMouseMsg{X: saveX, Y: saveY, Action: tuiMousePress, Button: tuiMouseLeft})
@@ -640,11 +641,22 @@ func TestWorkbenchLayoutEditorPreviewMatchesSharedColumnPlan(t *testing.T) {
 	for _, size := range [][2]int{{60, 24}, {100, 40}, {160, 50}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m, _ := newInlineRemoteModel(t, size[0], size[1])
+			m.tab().workspace.mode = workspaceCast
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.View()
 			m.layoutEditOpen = true
 			m.layoutEditDraft = config.DefaultWorkbenchPanels()
-			preview := strings.Join(m.workbenchLayoutEditorPreview(m.layoutEditDraft), "\n")
+			preview := stripANSI(m.workbenchLayoutEditorView())
+			if size[0] < 100 || size[1] < 30 {
+				schematic := strings.Join(m.workbenchLayoutEditorPreview(m.layoutEditDraft), "\n")
+				if !strings.Contains(preview, "VISTA ACTUAL") || !strings.Contains(schematic, "REPRODUCTOR") || strings.Contains(schematic, "[W]") || strings.Contains(schematic, "[R]") || strings.Contains(schematic, "[F]") {
+					t.Fatalf("compact preview claimed unavailable modular panels or handles: %q", preview)
+				}
+				return
+			}
 			if !strings.Contains(preview, "REPRODUCTOR") || !strings.Contains(preview, "MANDO") || !strings.Contains(preview, "ARCHIVOS") {
-				t.Fatalf("schematic is missing a visible panel: %q", preview)
+				t.Fatalf("schematic is missing an available panel: %q", preview)
 			}
 			actual := workbenchColumnPlan(size[0], m.layoutEditDraft)
 			want := workbenchColumnPlan(size[0], m.layoutEditDraft)
@@ -666,6 +678,265 @@ func TestWorkbenchLayoutEditorPreviewMatchesSharedColumnPlan(t *testing.T) {
 	}
 }
 
+func TestWorkbenchEditorResizeShowsActualFallbackUntilWideAgain(t *testing.T) {
+	for _, size := range [][2]int{{60, 24}, {80, 28}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, session := newInlineRemoteModel(t, 120, 45)
+			m.tab().workspace.mode = workspaceCast
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.View()
+			if !m.modularWorkbenchEnabled() || m.workbench == nil || !m.workbench.Active {
+				t.Fatal("wide fixture did not begin in the active modular layout")
+			}
+			m.layoutEditOpen = true
+			m.layoutEditDraft = config.DefaultWorkbenchPanels()
+			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			content := stripANSI(m.View().Content)
+			if !strings.Contains(content, "VISTA ACTUAL") || !strings.Contains(content, "modo clásico; modular al ampliar") {
+				t.Fatalf("resized editor described a future layout as effective at %dx%d: %q", size[0], size[1], content)
+			}
+			schematic := strings.Join(m.workbenchLayoutEditorPreview(m.layoutEditDraft), "\n")
+			if strings.Contains(schematic, "[W]") || strings.Contains(schematic, "[R]") || strings.Contains(schematic, "[F]") {
+				t.Fatalf("fallback schematic exposed handles for hidden panels at %dx%d: %q", size[0], size[1], schematic)
+			}
+			m.layoutEditOpen = false
+			m.cfgAppearance.WorkbenchPanels = config.NormalizeWorkbenchPanels(m.layoutEditDraft)
+			content = stripANSI(m.View().Content)
+			if m.workbench != nil || strings.Contains(content, "ARCHIVOS") {
+				t.Fatalf("runtime did not use the same compact fallback at %dx%d: plan=%+v content=%q", size[0], size[1], m.workbench, content)
+			}
+			if len(session.calls) != 0 {
+				t.Fatalf("resize/fallback sent remote actions: %v", session.calls)
+			}
+		})
+	}
+}
+
+func previewHandlePoint(t *testing.T, m *Model, handle string) (int, int) {
+	t.Helper()
+	lines := strings.Split(stripANSI(m.workbenchLayoutEditorView()), "\n")
+	preview := -1
+	for i, line := range lines {
+		if strings.Contains(line, "VISTA PREVIA · esquema modular") {
+			preview = i + 1
+			break
+		}
+	}
+	for y := preview; y >= 0 && y < len(lines); y++ {
+		if i := strings.Index(lines[y], handle); i >= 0 {
+			return lipgloss.Width(lines[y][:i]), y
+		}
+	}
+	t.Fatalf("preview handle %q is not visible: %q", handle, strings.Join(lines, "\n"))
+	return 0, 0
+}
+
+func TestWorkbenchWidthHandleTracksSharedEdgeForBothRemoteSides(t *testing.T) {
+	for _, side := range []string{"right", "left"} {
+		t.Run(side, func(t *testing.T) {
+			m, session := newInlineRemoteModel(t, 120, 45)
+			m.tab().workspace.mode = workspaceCast
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.View()
+			m.layoutEditOpen = true
+			start := config.DefaultWorkbenchPanels()
+			start.RemoteSide = side
+			m.layoutEditDraft = start
+			x0, y := previewHandlePoint(t, m, "[W]")
+			dx := -6
+			if side == "left" {
+				dx = 6
+			}
+			update(t, m, tuiMouseMsg{X: x0, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+			update(t, m, tuiMouseMsg{X: x0 + dx, Y: y, Action: tuiMouseMotion, Button: tuiMouseLeft})
+			if m.layoutEditDraft.RemoteWidth <= start.RemoteWidth {
+				t.Fatalf("drag toward the remote's outside edge did not grow it: side=%s start=%d got=%d", side, start.RemoteWidth, m.layoutEditDraft.RemoteWidth)
+			}
+			x1, _ := previewHandlePoint(t, m, "[W]")
+			if side == "right" && x1 >= x0 || side == "left" && x1 <= x0 {
+				t.Fatalf("shared edge did not follow pointer direction: side=%s handle=%d→%d pointer delta=%d", side, x0, x1, dx)
+			}
+			update(t, m, tuiMouseMsg{X: x0 + dx, Y: y, Action: tuiMouseRelease, Button: tuiMouseLeft})
+			if m.cfgAppearance.WorkbenchPanels != config.DefaultWorkbenchPanels() || len(session.calls) != 0 {
+				t.Fatalf("draft drag persisted or controlled receiver: saved=%+v commands=%v", m.cfgAppearance.WorkbenchPanels, session.calls)
+			}
+		})
+	}
+}
+
+func TestWorkbenchRemoteHeightDragDoesNotResizePlayerPreview(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 120, 45)
+	m.tab().workspace.mode = workspaceCast
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.View()
+	m.layoutEditOpen = true
+	m.layoutEditDraft = config.DefaultWorkbenchPanels()
+	_, playerY := previewHandlePoint(t, m, "REPRODUCTOR")
+	x, y := previewHandlePoint(t, m, "[R]")
+	update(t, m, tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
+	update(t, m, tuiMouseMsg{X: x, Y: y + 2, Action: tuiMouseMotion, Button: tuiMouseLeft})
+	if m.layoutEditDraft.RemoteHeight <= config.DefaultWorkbenchPanels().RemoteHeight {
+		t.Fatalf("remote bottom-edge drag did not grow remote height: %+v", m.layoutEditDraft)
+	}
+	_, playerYAfter := previewHandlePoint(t, m, "REPRODUCTOR")
+	if playerYAfter != playerY {
+		t.Fatalf("remote height drag moved player panel: y=%d→%d", playerY, playerYAfter)
+	}
+	update(t, m, tuiMouseMsg{X: x, Y: y + 2, Action: tuiMouseRelease, Button: tuiMouseLeft})
+	if len(session.calls) != 0 {
+		t.Fatalf("remote height preview sent commands: %v", session.calls)
+	}
+}
+
+func TestWorkbenchAppsEditorPersistsPlacementAndWidth(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.tab().workspace.mode = workspaceCast
+	m.layoutEditOpen = true
+	m.layoutEditDraft = config.DefaultWorkbenchPanels()
+	for i := 0; i < 6; i++ {
+		update(t, m, key("down"))
+	}
+	if m.layoutEditSelected != 6 {
+		t.Fatalf("Apps row selected %d, want 6", m.layoutEditSelected)
+	}
+	update(t, m, key("enter"))
+	update(t, m, key("ctrl+right"))
+	if m.layoutEditDraft.AppsSide != "right" || m.layoutEditDraft.AppsWidth != config.DefaultWorkbenchPanels().AppsWidth+2 {
+		t.Fatalf("Apps draft placement/width = %+v", m.layoutEditDraft)
+	}
+	if len(session.calls) != 0 {
+		t.Fatalf("layout editor sent remote actions: %v", session.calls)
+	}
+	update(t, m, key("c"))
+	if m.layoutEditOpen || m.cfgAppearance.WorkbenchPanels.AppsSide != "right" || m.cfgAppearance.WorkbenchPanels.AppsWidth != config.DefaultWorkbenchPanels().AppsWidth+2 {
+		t.Fatalf("Apps layout did not persist on explicit confirm: open=%t panels=%+v", m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels)
+	}
+	_ = m.View()
+	if !m.workbenchAppsVisible() || m.workbench.Apps.W <= 0 {
+		t.Fatalf("Apps panel is not in the effective frame: %+v", m.workbench)
+	}
+}
+
+func TestWorkbenchAppsUseStableIdentityAndExplicitLaunch(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 120, 45)
+	session.extra = append(session.extra, remote.CmdLaunchApp)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+	m.tab().workspace.mode = workspaceCast
+	m.remoteAppList = []remote.App{{ID: "a1", Name: "Canal"}, {ID: "b2", Name: "Canal"}, {ID: "c3", Name: "Música"}}
+	m.remoteAppLoaded = true
+	m.remoteAppDeviceID = m.remoteDeviceID
+	m.remoteAppProtocol = m.remoteProvider()
+	m.remoteAppTargetEndpoint = m.remoteAppEndpoint()
+	m.workbenchAppsID = "a1"
+	_ = m.View()
+	if !m.workbenchAppsVisible() || len(m.workbench.AppHits) != len(m.remoteAppList) {
+		t.Fatalf("visible app rows/hits mismatch: frame=%+v hits=%+v", m.workbench, m.workbench.AppHits)
+	}
+	m.workbenchAppsFocus = true
+	if cmd := update(t, m, key("down")); cmd != nil || m.workbenchAppsID != "b2" || len(session.calls) != 0 {
+		t.Fatalf("selection navigation launched or chose wrong duplicate-name app: id=%q cmd=%t calls=%v", m.workbenchAppsID, cmd != nil, session.calls)
+	}
+	cmd := update(t, m, key("enter"))
+	if cmd == nil {
+		t.Fatal("explicit Enter did not produce app launch")
+	}
+	update(t, m, cmd())
+	if len(session.calls) != 1 || session.calls[0] != string(remote.CmdLaunchApp) || len(session.args) != 1 || session.args[0] != "b2" {
+		t.Fatalf("duplicate-name app did not launch exact ID once: calls=%v args=%v", session.calls, session.args)
+	}
+}
+
+func TestWorkbenchAppsRejectStaleTargetAndOutsideClick(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 120, 45)
+	session.extra = append(session.extra, remote.CmdLaunchApp)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+	m.tab().workspace.mode = workspaceCast
+	m.remoteAppList = []remote.App{{ID: "target-app", Name: "Canal"}}
+	m.remoteAppLoaded = true
+	m.remoteAppDeviceID = m.remoteDeviceID
+	m.remoteAppProtocol = m.remoteProvider()
+	m.remoteAppTargetEndpoint = m.remoteAppEndpoint()
+	_ = m.View()
+	if len(m.workbench.AppHits) != 1 {
+		t.Fatalf("fixture has no visible app hit: %+v", m.workbench.AppHits)
+	}
+	hit := m.workbench.AppHits[0]
+	if cmd := update(t, m, tuiMouseMsg{X: hit.X0, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseRight}); cmd != nil || len(session.calls) != 0 {
+		t.Fatalf("non-primary app click dispatched: cmd=%t calls=%v", cmd != nil, session.calls)
+	}
+	if cmd := update(t, m, tuiMouseMsg{X: m.workbench.Apps.X, Y: m.workbench.Apps.Y, Action: tuiMousePress, Button: tuiMouseLeft}); cmd != nil || len(session.calls) != 0 {
+		t.Fatalf("panel chrome click dispatched: cmd=%t calls=%v", cmd != nil, session.calls)
+	}
+	m.remoteDeviceID = "physical:replacement"
+	_ = m.View()
+	if len(m.workbench.AppHits) != 0 {
+		t.Fatalf("stale target retained app hits: %+v", m.workbench.AppHits)
+	}
+	m.workbenchAppsFocus = true
+	if cmd := update(t, m, key("enter")); cmd != nil || len(session.calls) != 0 {
+		t.Fatalf("stale identity launched an app: cmd=%t calls=%v", cmd != nil, session.calls)
+	}
+}
+
+func TestWorkbenchAppsVisiblePrimaryClickLaunchesExactIDOnce(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 120, 45)
+	session.extra = append(session.extra, remote.CmdLaunchApp)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels.AppsSide = "left"
+	m.tab().workspace.mode = workspaceCast
+	m.remoteAppList = []remote.App{{ID: "same-1", Name: "Canal"}, {ID: "same-2", Name: "Canal"}}
+	m.remoteAppLoaded = true
+	m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
+	m.workbenchAppsID = "same-2"
+	view := stripANSI(m.View().Content)
+	if !strings.Contains(view, "Canal") || len(m.workbench.AppHits) != 2 {
+		t.Fatalf("visible fixture app rows missing: hits=%+v view=%s", m.workbench.AppHits, view)
+	}
+	hit := m.workbench.AppHits[1]
+	cmd := update(t, m, tuiMouseMsg{X: hit.X0, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseLeft})
+	if cmd == nil {
+		t.Fatal("primary click on visible app did not launch")
+	}
+	update(t, m, cmd())
+	if len(session.calls) != 1 || session.calls[0] != string(remote.CmdLaunchApp) || len(session.args) != 1 || session.args[0] != "same-2" {
+		t.Fatalf("mouse launch did not use exact duplicate-name ID once: calls=%v args=%v", session.calls, session.args)
+	}
+}
+
+func TestWorkbenchAppsRemainVisibleWhenFilesHiddenAndAfterResize(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels.AppsSide = "left"
+	m.cfgAppearance.WorkbenchPanels.HideFiles = true
+	m.tab().workspace.mode = workspaceCast
+	m.remoteAppList = []remote.App{{ID: "stable-1", Name: "Noticias"}, {ID: "stable-2", Name: "Cine"}}
+	m.remoteAppLoaded = true
+	m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
+	m.workbenchAppsID = "stable-2"
+	_ = m.View()
+	if !m.workbenchAppsVisible() || len(m.workbench.AppHits) != 2 || m.workbench.Files.W != 0 {
+		t.Fatalf("hidden Files suppressed the visible Apps module: frame=%+v hits=%+v", m.workbench, m.workbench.AppHits)
+	}
+	if m.workbenchAppsID != "stable-2" {
+		t.Fatalf("stable app selection changed on render: %q", m.workbenchAppsID)
+	}
+	_, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 28})
+	_ = m.View()
+	if m.workbenchAppsID != "stable-2" {
+		t.Fatalf("stable app selection changed on resize: %q", m.workbenchAppsID)
+	}
+	if m.workbenchAppsVisible() {
+		t.Fatal("compact fallback exposed a workbench Apps hit surface")
+	}
+}
+
 func TestWorkbenchLayoutEditorPreviewHandleDragsSharedGeometry(t *testing.T) {
 	for _, tc := range []struct {
 		handle           string
@@ -675,6 +946,10 @@ func TestWorkbenchLayoutEditorPreviewHandleDragsSharedGeometry(t *testing.T) {
 	} {
 		t.Run(tc.handle, func(t *testing.T) {
 			m, session := newInlineRemoteModel(t, 100, 40)
+			m.tab().workspace.mode = workspaceCast
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.View()
 			m.layoutEditOpen = true
 			start := config.DefaultWorkbenchPanels()
 			m.layoutEditDraft = start
@@ -691,16 +966,16 @@ func TestWorkbenchLayoutEditorPreviewHandleDragsSharedGeometry(t *testing.T) {
 			case 0:
 				want.RemoteSide = "left"
 			case 1:
-				want.RemoteWidth += 2 * tc.dx
+				want.RemoteWidth -= scaleWorkbenchDragDelta(tc.dx, m.width, min(132, max(34, m.width-12)))
 			case 2:
-				want.RemoteHeight += tc.dy
+				want.RemoteHeight += scaleWorkbenchDragDelta(tc.dy, m.height, min(22, max(5, (m.height-12)/2)))
 			case 3:
-				want.FilesHeight += tc.dy
+				want.FilesHeight += scaleWorkbenchDragDelta(tc.dy, m.height, min(22, max(5, (m.height-12)/2)))
 			}
 			if m.layoutEditDraft != config.NormalizeWorkbenchPanels(want) {
 				t.Fatalf("preview handle did not change the matching draft value: got=%+v want=%+v", m.layoutEditDraft, want)
 			}
-			if m.cfgAppearance.WorkbenchPanels != (config.WorkbenchPanels{}) || len(session.calls) != 0 {
+			if m.cfgAppearance.WorkbenchPanels != start || len(session.calls) != 0 {
 				t.Fatalf("preview drag persisted or sent device action: saved=%+v remote=%v", m.cfgAppearance.WorkbenchPanels, session.calls)
 			}
 		})

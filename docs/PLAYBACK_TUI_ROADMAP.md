@@ -1035,3 +1035,27 @@ NOT TESTED.
 Exact source qualification: code SHA `0ba72f47a0c4d24e58cb41e2e4f8dea02cea3b57`
 passed hosted CI 6/6 (`53282270209`), Termux Runtime 4/4 (`53282270240`),
 and distribution 5/5 (`53282270227`).
+
+## Phase LXXVII — compact-accurate editor and workbench Apps module
+
+The responsive editor now uses the live layout eligibility rule. Its compact
+preview names the real fallback, and the remote-width handle follows the
+shared boundary in either orientation. Remote-height edits do not change the
+player preview height. Apps adds a hidden/left/right persisted placement and
+width alongside Files, or occupies the lower area when Files is hidden.
+The module uses the existing explicit app enumeration and is bound to remote
+device ID, protocol and endpoint. Visible rows launch by app ID only after
+Enter or a primary click; focus, scroll, resize, and layout editing issue no
+launch command. The text module reuses F2's existing app gallery for artwork.
+
+Regression coverage includes resize fallback, both-side handle direction,
+remote-height isolation, editor save, stable duplicate-name IDs, stale target
+rejection, and explicit one-time launch. Current-source controlling-PTY
+evidence is documented in `docs/evidence/castui-lxxvii/README.md`. Physical
+terminal/device behavior and native Kitty/SIXEL app placement remain NOT
+TESTED.
+
+Next: review current-source PTY evidence and then improve the Apps module's
+visual presentation with the existing cached icon lifecycle, without adding
+native multi-placement until its cleanup contract is qualified. Free-form
+panel trees, GUI/APK/FFI and device validation remain separate gates.

@@ -1034,7 +1034,11 @@ func (m *Model) beginRemoteLayoutForSize(tb *tab, bodyW, bodyH int, compact bool
 }
 
 func (m *Model) remoteBodyHeight() int {
-	height := config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels).RemoteHeight
+	return m.remoteBodyHeightFor(config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels))
+}
+
+func (m *Model) remoteBodyHeightFor(panels config.WorkbenchPanels) int {
+	height := config.NormalizeWorkbenchPanels(panels).RemoteHeight
 	// Dedicated F2 owns the full terminal column. Use the available vertical
 	// space there so the physical controller is actually spacious on tall
 	// terminals; the modular workbench still follows its persisted panel height.

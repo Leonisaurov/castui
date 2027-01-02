@@ -97,7 +97,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Fatal("F1 did not accept the generated local frame")
 	}
 	var workbenchRemote *fakeRemoteSession
-	if os.Getenv("CASTUI_PTY_WORKBENCH") == "1" || os.Getenv("CASTUI_PTY_LAYOUT_EDITOR_TINY") == "1" {
+	if os.Getenv("CASTUI_PTY_WORKBENCH") == "1" || os.Getenv("CASTUI_PTY_LAYOUT_EDITOR_TINY") == "1" || os.Getenv("CASTUI_PTY_WORKBENCH_APPS") == "1" {
 		// A second, in-memory remote adapter exposes the preset's right-hand
 		// controls. It shares the synthetic Roku identity but never touches the
 		// loopback playback receiver or the host network.
@@ -109,6 +109,16 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		}
 		m.showRemoteInline = ptyWidth >= 100
 		m.cfgAppearance.WorkbenchLayout = "modular"
+		if os.Getenv("CASTUI_PTY_WORKBENCH_APPS") == "1" {
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+			m.remoteAppList = []remote.App{{ID: "fixture-news", Name: "Noticias"}, {ID: "fixture-cinema", Name: "Cine"}, {ID: "fixture-music", Name: "Música"}}
+			m.remoteAppLoaded = true
+			m.remoteAppDeviceID = m.remoteDeviceID
+			m.remoteAppProtocol = m.remoteProvider()
+			m.remoteAppTargetEndpoint = m.remoteAppEndpoint()
+			m.workbenchAppsID = "fixture-cinema"
+		}
 		m.remoteFocus = "ok"
 		m.focusArea = focusTransport
 		secondPath := filepath.Join(filepath.Dir(mediaPath), "Siguiente muestra.mp4")

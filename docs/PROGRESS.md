@@ -3356,3 +3356,36 @@ the same normalized draft and geometry plan. Preserve app identity, selected
 ID, scroll and remote target; layout editing must not launch apps. Free
 drag/drop, arbitrary panel trees, native Kitty/SIXEL placement, GUI/APK/FFI
 remain separate work.
+
+## Phase LXXVII — compact-accurate preview and Apps workbench module
+
+The editor uses the same modular-layout eligibility predicate as the live
+workbench. After resizing to 60x24 or 80x28, it labels the actual classic
+fallback instead of calling the modular arrangement effective. The remote
+width handle is placed on the real shared edge, and pointer movement maps to
+width changes consistently for either remote side. Remote-height editing
+remains independent of the player preview height.
+
+Apps is an optional, persisted lower-workbench module with hidden/left/right
+placement and a bounded width. It can sit beside Files or use the lower area
+when Files is hidden. Its list is populated only by the existing explicit
+remote app enumeration path. The panel binds its cached list to the remote
+device ID, protocol, and verified endpoint; rows launch only on Enter or a
+primary click on a visible row, using app ID rather than display name.
+Navigation, resize, and layout editing do not launch apps. The editor's Apps
+row and `[A]` width handle only change the local draft until Save. Compact
+terminals keep the existing fallback behavior.
+
+Focused model regressions cover compact resize preview, both remote sides,
+remote-height isolation, placement/width persistence, duplicate app names,
+stale target rejection, non-primary/outside clicks, and exact one-time launch
+on visible primary click or Enter. The lower-panel plan is shared by preview,
+render, and hit geometry. This is a text launcher; artwork remains in the
+existing F2 app gallery. Physical terminals/devices and Kitty/SIXEL behavior
+remain NOT TESTED.
+
+Fresh controlling-PTY ANSI/log and PNG evidence is in
+[`docs/evidence/castui-lxxvii/README.md`](evidence/castui-lxxvii/README.md); it
+shows the 120x45 modular Apps panel and editor using synthetic fixtures. The
+full local suite and exact hosted CI/Termux/distribution qualification are
+recorded below after completion.

@@ -75,6 +75,18 @@ func (m *Model) remoteAppEndpoint() string {
 	return ep.Endpoint.Addr()
 }
 
+func containsRemoteAppID(apps []remote.App, id string) bool {
+	if id == "" {
+		return false
+	}
+	for _, app := range apps {
+		if app.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // remoteVisibleAppIndices derives the visible range from the current layout
 // mode. Only this bounded range is ever scheduled for icon retrieval.
 func (m *Model) remoteVisibleAppIndices() []int {
@@ -659,6 +671,9 @@ func (m *Model) openRemoteForDeviceWithProto(deviceID, protocol string) (tea.Mod
 	m.remoteAppLoaded = false
 	m.remoteAppIdx = 0
 	m.remoteAppErr = ""
+	m.remoteAppDeviceID = ""
+	m.remoteAppProtocol = ""
+	m.remoteAppTargetEndpoint = ""
 	m.remoteAppMode = false
 	m.remoteAppManual = false
 	m.remoteAppInput = ""
@@ -961,6 +976,7 @@ func (m *Model) remoteAppsStart() tea.Cmd {
 	svc := m.devicesSvc
 	deviceID := m.remoteDeviceID
 	parent, proto := m.remoteAppScope, m.remoteProvider()
+	endpoint := m.remoteAppEndpoint()
 	return func() tea.Msg {
 		ctx, cancel := context.WithTimeout(parent, 5*time.Second)
 		defer cancel()
@@ -968,7 +984,7 @@ func (m *Model) remoteAppsStart() tea.Cmd {
 			return nil
 		}
 		apps, err := svc.RemoteAppsFor(ctx, deviceID, proto)
-		return remoteAppsMsg{deviceID: deviceID, gen: gen, apps: apps, err: err}
+		return remoteAppsMsg{deviceID: deviceID, protocol: proto, endpoint: endpoint, gen: gen, apps: apps, err: err}
 	}
 }
 

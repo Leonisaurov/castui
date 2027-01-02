@@ -187,6 +187,8 @@ type (
 	// and dropped, mirroring the scan-generation guard.
 	remoteAppsMsg struct {
 		deviceID string
+		protocol string
+		endpoint string
 		gen      int
 		apps     []remote.App
 		err      error
@@ -449,6 +451,9 @@ type Model struct {
 	// workbenchFilesFocus gives the embedded file list an explicit keyboard
 	// focus without opening the full-screen browser or changing playback.
 	workbenchFilesFocus bool
+	workbenchAppsFocus  bool
+	workbenchAppsID     string
+	workbenchAppsOffset int
 	// layoutEditDraft is a local preview only until the user confirms it.
 	layoutEditOpen     bool
 	layoutEditDraft    config.WorkbenchPanels
@@ -525,24 +530,27 @@ type Model struct {
 	// loaded for the current device). All are reset whenever the
 	// overlay opens for a (possibly different) device, and results are
 	// matched against remoteDeviceID so stale async replies drop.
-	remoteTextOpen    bool
-	remoteTextInput   string
-	remoteTextDirect  bool
-	remoteTextBusy    bool
-	remoteTextQueue   []remoteTextAction
-	remoteTextGen     uint64
-	remoteTextDevice  string
-	remoteTextCancel  context.CancelFunc
-	remoteAppList     []remote.App
-	remoteAppLoaded   bool
-	remoteAppIdx      int
-	remoteAppErr      string
-	remoteAppMode     bool
-	remoteAppGen      int
-	remoteAppIcons    map[string]remoteAppIconEntry
-	remoteAppIconJobs map[string]bool
-	remoteAppScope    context.Context
-	remoteAppCancel   context.CancelFunc
+	remoteTextOpen          bool
+	remoteTextInput         string
+	remoteTextDirect        bool
+	remoteTextBusy          bool
+	remoteTextQueue         []remoteTextAction
+	remoteTextGen           uint64
+	remoteTextDevice        string
+	remoteTextCancel        context.CancelFunc
+	remoteAppList           []remote.App
+	remoteAppLoaded         bool
+	remoteAppIdx            int
+	remoteAppErr            string
+	remoteAppDeviceID       string
+	remoteAppProtocol       string
+	remoteAppTargetEndpoint string
+	remoteAppMode           bool
+	remoteAppGen            int
+	remoteAppIcons          map[string]remoteAppIconEntry
+	remoteAppIconJobs       map[string]bool
+	remoteAppScope          context.Context
+	remoteAppCancel         context.CancelFunc
 	// Generic pairing sub-mode (remote.PairField declared by the adapter):
 	// values are transient in-memory pairing input (secret fields are
 	// masked and cleared after submit/cancel/reset); nothing here is ever
@@ -950,6 +958,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.mainSeek = nil
 		m.workbench = nil
 		m.workbenchFilesFocus = false
+		m.workbenchAppsFocus = false
 		m.alignOffX, m.alignOffY, m.alignOffScreen = 0, 0, ""
 		if (m.remoteOpen || m.showRemoteInline) && m.remoteFocus != "" {
 			m.ensureRemoteFocus()
@@ -1343,7 +1352,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case remoteAppsMsg:
 		// Same stale-first rule as remoteOpenedMsg: a reply for another
 		// device or an older enumeration request is dropped entirely.
-		if msg.deviceID != m.remoteDeviceID || msg.gen != m.remoteAppGen {
+		if msg.deviceID != m.remoteDeviceID || msg.gen != m.remoteAppGen || msg.protocol != m.remoteProvider() || msg.endpoint != m.remoteAppEndpoint() {
 			return m, nil
 		}
 		if msg.err != nil {
@@ -1368,6 +1377,15 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.remoteAppList = msg.apps
 		m.remoteAppLoaded = true
 		m.remoteAppErr = ""
+		m.remoteAppDeviceID = msg.deviceID
+		m.remoteAppProtocol = msg.protocol
+		m.remoteAppTargetEndpoint = msg.endpoint
+		if !containsRemoteAppID(msg.apps, m.workbenchAppsID) {
+			m.workbenchAppsID = ""
+		}
+		if m.workbenchAppsID == "" && len(msg.apps) > 0 {
+			m.workbenchAppsID = msg.apps[min(max(0, m.workbenchAppsOffset), len(msg.apps)-1)].ID
+		}
 		if m.remoteAppIdx >= len(msg.apps) {
 			m.remoteAppIdx = max(0, len(msg.apps)-1)
 		}
@@ -1645,6 +1663,16 @@ func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
 			}
 		}
 	}
+	if m.modularWorkbenchEnabled() && m.workbenchAppsVisible() && mouse.Action == tuiMousePress && mouse.Button == tuiMouseLeft {
+		for _, hit := range m.workbench.AppHits {
+			if mouse.Y != hit.Y || mouse.X < hit.X0 || mouse.X > hit.X1 || !m.workbenchAppsTargetCurrent() || hit.Index < 0 || hit.Index >= len(m.remoteAppList) || m.remoteAppList[hit.Index].ID != hit.AppID {
+				continue
+			}
+			m.workbenchAppsID = hit.AppID
+			m.workbenchAppsOffset = hit.Index
+			return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, hit.AppID, "app "+safeWorkbenchAppName(m.remoteAppList[hit.Index].Name), "apps")
+		}
+	}
 	if m.remoteOpen || m.workbenchRemoteVisible() {
 		// Route by the geometry published by the last render, not by the
 		// visibility flag. Inline remotes share a frame with the player; a
@@ -1822,8 +1850,9 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 
 func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
-	if m.workbenchFilesFocus && (m.browserOpen || m.queueOpen || m.fullSettingsOpen || m.settingsOpen || m.showHelp || m.urlOpen || m.deviceOpen || m.remoteOpen || m.remotePairOpen || m.remoteTargetOpen || m.remoteTransportOpen || !m.currentMainInputActive()) {
+	if (m.workbenchFilesFocus || m.workbenchAppsFocus) && (m.browserOpen || m.queueOpen || m.fullSettingsOpen || m.settingsOpen || m.showHelp || m.urlOpen || m.deviceOpen || m.remoteOpen || m.remotePairOpen || m.remoteTargetOpen || m.remoteTransportOpen || !m.currentMainInputActive()) {
 		m.workbenchFilesFocus = false
+		m.workbenchAppsFocus = false
 	}
 	if key == "ctrl+c" {
 		return m.quit()
@@ -1872,6 +1901,43 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	// remote shortcuts (see remoteTextKey in remote.go).
 	if (m.remoteOpen || m.showRemoteInline) && (m.remoteTextInputActive() || m.remoteAppMode || m.remoteAppManual) {
 		return m.remoteTextKey(k, key)
+	}
+	if m.workbenchAppsFocus && m.workbenchAppsVisible() {
+		switch key {
+		case "esc":
+			m.workbenchAppsFocus = false
+			return m, nil
+		case "up", "k":
+			m.moveWorkbenchAppSelection(-1)
+			return m, nil
+		case "down", "j":
+			m.moveWorkbenchAppSelection(1)
+			return m, nil
+		case "pgup":
+			m.moveWorkbenchAppSelection(-5)
+			return m, nil
+		case "pgdown":
+			m.moveWorkbenchAppSelection(5)
+			return m, nil
+		case "enter":
+			if !m.workbenchAppsTargetCurrent() {
+				return m, nil
+			}
+			idx := remoteAppIndexByID(m.remoteAppList, m.workbenchAppsID)
+			if idx < 0 {
+				return m, nil
+			}
+			app := m.remoteAppList[idx]
+			m.workbenchAppsFocus = false
+			return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, app.ID, "app "+safeWorkbenchAppName(app.Name), "apps")
+		}
+	}
+	if key == "a" && m.currentMainInputActive() && m.modularWorkbenchEnabled() && m.workbenchAppsVisible() {
+		m.workbenchAppsFocus = true
+		if !m.workbenchAppsTargetCurrent() {
+			return m, m.remoteAppsStart()
+		}
+		return m, nil
 	}
 	if tb := m.tab(); tb != nil && !m.picker && !m.showHelp && !m.deviceOpen && !m.urlOpen && !m.settingsOpen && !m.fullSettingsOpen && !m.libraryRename {
 		mode := tb.workspace.mode
@@ -2035,6 +2101,19 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.globalKey(tb, key)
+}
+
+func (m *Model) moveWorkbenchAppSelection(delta int) {
+	if !m.workbenchAppsTargetCurrent() || len(m.remoteAppList) == 0 {
+		return
+	}
+	idx := remoteAppIndexByID(m.remoteAppList, m.workbenchAppsID)
+	if idx < 0 {
+		idx = 0
+	}
+	idx = max(0, min(len(m.remoteAppList)-1, idx+delta))
+	m.workbenchAppsID = m.remoteAppList[idx].ID
+	m.workbenchAppsOffset = idx
 }
 
 func (m *Model) pickerKey(key string) (tea.Model, tea.Cmd) {

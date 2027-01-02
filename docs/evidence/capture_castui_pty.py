@@ -16,6 +16,7 @@ if pid==0:
    if mode == 'f2-text-long': e['CASTUI_PTY_REMOTE_TEXT_LONG']='1'
  else: e['CASTUI_PTY_PLAYBACK']='1'
  if mode.startswith('f1-workbench') or mode in ('f1-layout-editor','f1-layout-editor-tiny','f1-layout-editor-mouse','f1-layout-editor-save'): e['CASTUI_PTY_WORKBENCH']='1'
+ if mode == 'f1-workbench-apps': e['CASTUI_PTY_WORKBENCH_APPS']='1'
  if mode=='f1-layout-editor': e['CASTUI_PTY_LAYOUT_EDITOR']='1'
  if mode=='f1-layout-editor-save': e['CASTUI_PTY_LAYOUT_EDITOR_SAVE']='1'; e['XDG_CONFIG_HOME']=tempfile.mkdtemp(prefix='castui-pty-editor-')
  if mode in ('f1-layout-editor','f1-layout-editor-mouse'): e['CASTUI_PTY_EMIT_FINAL_VIEW']='1'
@@ -58,6 +59,7 @@ try:
    fcntl.ioctl(m,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0))
    os.kill(pid,signal.SIGWINCH)
  elif mode == 'f1-workbench-files': os.write(m,b'\x06\x1b[B\r')
+ elif mode == 'f1-workbench-apps': pass
  elif mode.startswith('f2-text'): os.write(m,b'\x15Prueba\x7f')
  else: os.write(m,b'\t' if mode=='f2' else b'\x1b[C')
 except OSError: pass

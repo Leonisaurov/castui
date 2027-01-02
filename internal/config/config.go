@@ -268,10 +268,15 @@ type WorkbenchPanels struct {
 	FilesHeight  int    `json:"files_height,omitempty"`
 	HideFiles    bool   `json:"hide_files,omitempty"`
 	HideRemote   bool   `json:"hide_remote,omitempty"`
+	// AppsSide places the optional remote-app launcher beside the file list;
+	// "hidden" is the backward-compatible default.
+	AppsSide string `json:"apps_side,omitempty"`
+	// AppsWidth is the app panel's requested inner width in terminal cells.
+	AppsWidth int `json:"apps_width,omitempty"`
 }
 
 func DefaultWorkbenchPanels() WorkbenchPanels {
-	return WorkbenchPanels{RemoteSide: "right", RemoteWidth: 32, RemoteHeight: 22, FilesHeight: 10}
+	return WorkbenchPanels{RemoteSide: "right", RemoteWidth: 32, RemoteHeight: 22, FilesHeight: 10, AppsSide: "hidden", AppsWidth: 24}
 }
 
 func NormalizeWorkbenchPanels(v WorkbenchPanels) WorkbenchPanels {
@@ -291,6 +296,13 @@ func NormalizeWorkbenchPanels(v WorkbenchPanels) WorkbenchPanels {
 		v.FilesHeight = d.FilesHeight
 	}
 	v.FilesHeight = max(4, min(16, v.FilesHeight))
+	if v.AppsSide != "left" && v.AppsSide != "right" && v.AppsSide != "hidden" {
+		v.AppsSide = d.AppsSide
+	}
+	if v.AppsWidth == 0 {
+		v.AppsWidth = d.AppsWidth
+	}
+	v.AppsWidth = max(18, min(40, v.AppsWidth))
 	return v
 }
 
