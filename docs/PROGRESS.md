@@ -2999,6 +2999,9 @@ ID routing, 404 fallback, seek and playback commands are asserted separately by
 production-handler/fixture tests. No physical terminal, Roku, DLNA renderer or
 LAN was used. See the evidence manifest for exact commands, output and hashes.
 
-The code SHA and hosted CI/Termux/distribution results are recorded in the
-Phase LXVI matrix row and the project coordination board. Main remains
-unchanged; no merge or release was made.
+Exact code SHA `9de4e4559c91af53f05f5dd7012763c03fd1086a` passed hosted CI 6/6
+([53240646561](https://github.com/Leonisaurov/castui/actions/runs/53240646561)),
+Termux Runtime 4/4 ([53240646545](https://github.com/Leonisaurov/castui/actions/runs/53240646545)),
+and distribution 5/5 ([53240646555](https://github.com/Leonisaurov/castui/actions/runs/53240646555));
+all 15 job conclusions are success and each run head equals the code SHA.
+Main remains unchanged; no merge or release was made.
