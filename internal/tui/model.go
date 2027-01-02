@@ -679,6 +679,22 @@ type Model struct {
 	shutdownOnce sync.Once
 }
 
+type workbenchPanelFocus uint8
+
+const (
+	workbenchFocusNone workbenchPanelFocus = iota
+	workbenchFocusFiles
+	workbenchFocusApps
+)
+
+// setWorkbenchPanelFocus is the sole production write path for embedded
+// workbench focus. The two existing booleans are presentation/input adapters
+// for their panels; this setter makes them mutually exclusive atomically.
+func (m *Model) setWorkbenchPanelFocus(focus workbenchPanelFocus) {
+	m.workbenchFilesFocus = focus == workbenchFocusFiles
+	m.workbenchAppsFocus = focus == workbenchFocusApps
+}
+
 // New builds a model. The parent context should be the process context; the
 // model derives its own cancellable child that shutdown cancels.
 func New(parent context.Context, opts Options) *Model {
@@ -957,8 +973,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.remoteLayout.Store(nil)
 		m.mainSeek = nil
 		m.workbench = nil
-		m.workbenchFilesFocus = false
-		m.workbenchAppsFocus = false
+		m.setWorkbenchPanelFocus(workbenchFocusNone)
 		m.alignOffX, m.alignOffY, m.alignOffScreen = 0, 0, ""
 		if (m.remoteOpen || m.showRemoteInline) && m.remoteFocus != "" {
 			m.ensureRemoteFocus()
@@ -1397,7 +1412,8 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.remoteAppIconJobs != nil {
 			delete(m.remoteAppIconJobs, remoteAppIconJobKey(key, msg.appGen))
 		}
-		if msg.deviceID != m.remoteDeviceID || msg.protocol != m.remoteProvider() || msg.endpoint == "" || msg.endpoint != m.remoteAppEndpoint() || msg.appGen != m.remoteAppGen || msg.remoteGen != m.remoteGen || !m.remoteAppMode {
+		workbenchApps := m.modularWorkbenchEnabled() && m.workbenchAppsVisible() && m.workbenchAppsTargetCurrent()
+		if msg.deviceID != m.remoteDeviceID || msg.protocol != m.remoteProvider() || msg.endpoint == "" || msg.endpoint != m.remoteAppEndpoint() || msg.appGen != m.remoteAppGen || msg.remoteGen != m.remoteGen || (!m.remoteAppMode && !workbenchApps) {
 			return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 		}
 		if m.remoteAppIcons == nil {
@@ -1657,7 +1673,7 @@ func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
 		for _, hit := range m.workbench.FileHits {
 			if mouse.Y == hit.Y && mouse.X >= hit.X0 && mouse.X <= hit.X1 {
 				m.browserIdx = hit.Index
-				m.workbenchFilesFocus = true
+				m.setWorkbenchPanelFocus(workbenchFocusFiles)
 				m.ensureBrowserVisible()
 				return m, nil // selection is explicit; Enter is the playback action
 			}
@@ -1665,12 +1681,13 @@ func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.modularWorkbenchEnabled() && m.workbenchAppsVisible() && mouse.Action == tuiMousePress && mouse.Button == tuiMouseLeft {
 		for _, hit := range m.workbench.AppHits {
-			if mouse.Y != hit.Y || mouse.X < hit.X0 || mouse.X > hit.X1 || !m.workbenchAppsTargetCurrent() || hit.Index < 0 || hit.Index >= len(m.remoteAppList) || m.remoteAppList[hit.Index].ID != hit.AppID {
+			if mouse.Y < hit.Y0 || mouse.Y >= hit.Y1 || mouse.X < hit.X0 || mouse.X > hit.X1 || !m.workbenchAppsTargetCurrent() || hit.Index < 0 || hit.Index >= len(m.remoteAppList) || m.remoteAppList[hit.Index].ID != hit.AppID {
 				continue
 			}
 			m.workbenchAppsID = hit.AppID
 			m.workbenchAppsOffset = hit.Index
-			return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, hit.AppID, "app "+safeWorkbenchAppName(m.remoteAppList[hit.Index].Name), "apps")
+			m.setWorkbenchPanelFocus(workbenchFocusApps)
+			return m, nil // select and focus; Enter is the explicit launch action
 		}
 	}
 	if m.remoteOpen || m.workbenchRemoteVisible() {
@@ -1851,8 +1868,7 @@ func (m *Model) handleCastEvent(tb *tab, ev cast.Event) tea.Cmd {
 func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	key := k.String()
 	if (m.workbenchFilesFocus || m.workbenchAppsFocus) && (m.browserOpen || m.queueOpen || m.fullSettingsOpen || m.settingsOpen || m.showHelp || m.urlOpen || m.deviceOpen || m.remoteOpen || m.remotePairOpen || m.remoteTargetOpen || m.remoteTransportOpen || !m.currentMainInputActive()) {
-		m.workbenchFilesFocus = false
-		m.workbenchAppsFocus = false
+		m.setWorkbenchPanelFocus(workbenchFocusNone)
 	}
 	if key == "ctrl+c" {
 		return m.quit()
@@ -1902,23 +1918,33 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	if (m.remoteOpen || m.showRemoteInline) && (m.remoteTextInputActive() || m.remoteAppMode || m.remoteAppManual) {
 		return m.remoteTextKey(k, key)
 	}
+	if m.currentMainInputActive() && m.modularWorkbenchEnabled() && (m.workbenchFilesVisible() || m.workbenchAppsVisible()) {
+		switch key {
+		case "tab":
+			m.moveWorkbenchPanelFocus(false)
+			return m, nil
+		case "shift+tab":
+			m.moveWorkbenchPanelFocus(true)
+			return m, nil
+		}
+	}
 	if m.workbenchAppsFocus && m.workbenchAppsVisible() {
 		switch key {
 		case "esc":
-			m.workbenchAppsFocus = false
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
 			return m, nil
 		case "up", "k":
 			m.moveWorkbenchAppSelection(-1)
-			return m, nil
+			return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 		case "down", "j":
 			m.moveWorkbenchAppSelection(1)
-			return m, nil
+			return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 		case "pgup":
 			m.moveWorkbenchAppSelection(-5)
-			return m, nil
+			return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 		case "pgdown":
 			m.moveWorkbenchAppSelection(5)
-			return m, nil
+			return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 		case "enter":
 			if !m.workbenchAppsTargetCurrent() {
 				return m, nil
@@ -1928,16 +1954,18 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 				return m, nil
 			}
 			app := m.remoteAppList[idx]
-			m.workbenchAppsFocus = false
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
 			return m, m.dispatchRemoteCmd(remote.CmdLaunchApp, app.ID, "app "+safeWorkbenchAppName(app.Name), "apps")
+		case "space":
+			return m, nil // a focused launcher never doubles as playback control
 		}
 	}
 	if key == "a" && m.currentMainInputActive() && m.modularWorkbenchEnabled() && m.workbenchAppsVisible() {
-		m.workbenchAppsFocus = true
+		m.setWorkbenchPanelFocus(workbenchFocusApps)
 		if !m.workbenchAppsTargetCurrent() {
 			return m, m.remoteAppsStart()
 		}
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	}
 	if tb := m.tab(); tb != nil && !m.picker && !m.showHelp && !m.deviceOpen && !m.urlOpen && !m.settingsOpen && !m.fullSettingsOpen && !m.libraryRename {
 		mode := tb.workspace.mode
@@ -1999,7 +2027,7 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 		return m.pickerKey(key)
 	}
 	if m.workbenchFilesFocus && !m.workbenchFilesVisible() {
-		m.workbenchFilesFocus = false
+		m.setWorkbenchPanelFocus(workbenchFocusNone)
 		switch key {
 		case "up", "down", "pgup", "pgdown", "home", "end", "left", "backspace", "enter":
 			// The cached selection is outside the current frame. Consume this
@@ -2009,11 +2037,11 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.modularWorkbenchEnabled() && key == "ctrl+f" {
 		if m.workbenchFilesFocus {
-			m.workbenchFilesFocus = false
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
 			return m, nil
 		}
 		if m.workbenchFilesVisible() {
-			m.workbenchFilesFocus = true
+			m.setWorkbenchPanelFocus(workbenchFocusFiles)
 			if len(m.browserList) == 0 {
 				if tb := m.tab(); tb != nil {
 					m.openBrowser(tb)
@@ -2029,13 +2057,13 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 	}
 	if m.modularWorkbenchEnabled() && key == m.effectiveKey(config.KeyBrowser) {
 		if m.workbenchFilesVisible() {
-			m.workbenchFilesFocus = true
+			m.setWorkbenchPanelFocus(workbenchFocusFiles)
 			if tb := m.tab(); tb != nil {
 				m.openBrowser(tb)
 				m.browserOpen = false
 			}
 		} else if tb := m.tab(); tb != nil {
-			m.workbenchFilesFocus = false
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
 			m.openBrowser(tb)
 		}
 		return m, nil
@@ -2047,15 +2075,17 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 		m.layoutEditOpen = true
 		m.layoutEditDraft = config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels)
 		m.layoutEditSelected = 0
-		m.workbenchFilesFocus = false
+		m.setWorkbenchPanelFocus(workbenchFocusNone)
 		return m, func() tea.Msg { return tea.ClearScreen() }
 	}
 	if m.modularWorkbenchEnabled() && m.workbenchFilesFocus {
 		switch key {
 		case "up", "down", "pgup", "pgdown", "home", "end", "left", "backspace", "enter":
 			return m.browserKeyMsgCore(k)
+		case "space":
+			return m, nil // panel focus must not leak a media shortcut
 		case "esc":
-			m.workbenchFilesFocus = false
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
 			return m, nil
 		}
 	}
@@ -2101,6 +2131,43 @@ func (m *Model) handleKey(k tuiKeyMsg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	return m.globalKey(tb, key)
+}
+
+func (m *Model) moveWorkbenchPanelFocus(reverse bool) {
+	files, apps := m.workbenchFilesVisible(), m.workbenchAppsVisible()
+	if !files && !apps {
+		m.setWorkbenchPanelFocus(workbenchFocusNone)
+		return
+	}
+	if files && !apps {
+		if m.workbenchFilesFocus {
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
+		} else {
+			m.setWorkbenchPanelFocus(workbenchFocusFiles)
+		}
+		return
+	}
+	if apps && !files {
+		if m.workbenchAppsFocus {
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
+		} else {
+			m.setWorkbenchPanelFocus(workbenchFocusApps)
+		}
+		return
+	}
+	if reverse {
+		if m.workbenchFilesFocus || !m.workbenchFilesFocus && !m.workbenchAppsFocus {
+			m.setWorkbenchPanelFocus(workbenchFocusApps)
+		} else {
+			m.setWorkbenchPanelFocus(workbenchFocusFiles)
+		}
+		return
+	}
+	if m.workbenchAppsFocus || !m.workbenchAppsFocus && !m.workbenchFilesFocus {
+		m.setWorkbenchPanelFocus(workbenchFocusFiles)
+	} else {
+		m.setWorkbenchPanelFocus(workbenchFocusApps)
+	}
 }
 
 func (m *Model) moveWorkbenchAppSelection(delta int) {
@@ -2235,14 +2302,14 @@ func (m *Model) globalKey(tb *tab, key string) (tea.Model, tea.Cmd) {
 		if m.modularWorkbenchEnabled() {
 			m.openBrowser(tb)
 			m.browserOpen = false // load via the existing browser; stay in the workbench
-			m.workbenchFilesFocus = true
+			m.setWorkbenchPanelFocus(workbenchFocusFiles)
 			return m, nil
 		}
 		m.openBrowser(tb)
 		return m, nil
 	}
 	if key == "ctrl+f" && m.modularWorkbenchEnabled() {
-		m.workbenchFilesFocus = true
+		m.setWorkbenchPanelFocus(workbenchFocusFiles)
 		if len(m.browserList) == 0 {
 			m.openBrowser(tb)
 			m.browserOpen = false

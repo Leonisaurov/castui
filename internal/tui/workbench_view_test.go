@@ -11,6 +11,7 @@ import (
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
+	"github.com/leonisauro/castui/internal/termimage"
 )
 
 func TestModularWorkbenchUsesOneFramePlanWithoutResizeActions(t *testing.T) {
@@ -267,7 +268,7 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	m.cfgAppearance.WorkbenchLayout = "modular"
 	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
 	m.tab().workspace.mode = workspaceCast
-	m.workbenchFilesFocus = true
+	m.setWorkbenchPanelFocus(workbenchFocusFiles)
 	m.View()
 	if got := update(t, m, key("e")); got == nil || !m.layoutEditOpen {
 		t.Fatalf("editor did not open and request a clear frame: cmd=%t open=%t", got != nil, m.layoutEditOpen)
@@ -838,7 +839,7 @@ func TestWorkbenchAppsUseStableIdentityAndExplicitLaunch(t *testing.T) {
 	if !m.workbenchAppsVisible() || len(m.workbench.AppHits) != len(m.remoteAppList) {
 		t.Fatalf("visible app rows/hits mismatch: frame=%+v hits=%+v", m.workbench, m.workbench.AppHits)
 	}
-	m.workbenchAppsFocus = true
+	m.setWorkbenchPanelFocus(workbenchFocusApps)
 	if cmd := update(t, m, key("down")); cmd != nil || m.workbenchAppsID != "b2" || len(session.calls) != 0 {
 		t.Fatalf("selection navigation launched or chose wrong duplicate-name app: id=%q cmd=%t calls=%v", m.workbenchAppsID, cmd != nil, session.calls)
 	}
@@ -849,6 +850,176 @@ func TestWorkbenchAppsUseStableIdentityAndExplicitLaunch(t *testing.T) {
 	update(t, m, cmd())
 	if len(session.calls) != 1 || session.calls[0] != string(remote.CmdLaunchApp) || len(session.args) != 1 || session.args[0] != "b2" {
 		t.Fatalf("duplicate-name app did not launch exact ID once: calls=%v args=%v", session.calls, session.args)
+	}
+}
+
+func TestWorkbenchFocusTransferCannotLaunchOtherPanelApp(t *testing.T) {
+	for _, transfer := range []string{"file-click", "ctrl-f"} {
+		t.Run(transfer, func(t *testing.T) {
+			m, session := newInlineRemoteModel(t, 120, 45)
+			session.extra = append(session.extra, remote.CmdLaunchApp)
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+			m.tab().workspace.mode = workspaceCast
+			m.browserList = []browserEntry{{name: "Folder", path: t.TempDir(), kind: kindDir}}
+			m.remoteAppList = []remote.App{{ID: "a1", Name: "Canal"}}
+			m.remoteAppLoaded = true
+			m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
+			m.workbenchAppsID = "a1"
+			_ = m.View()
+			if cmd := update(t, m, key("a")); cmd != nil {
+				update(t, m, cmd())
+			}
+			if !m.workbenchAppsFocus {
+				t.Fatal("Apps did not receive focus")
+			}
+			if transfer == "file-click" {
+				_ = m.View()
+				hit := m.workbench.FileHits[0]
+				if cmd := update(t, m, tuiMouseMsg{X: hit.X0, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseLeft}); cmd != nil {
+					t.Fatal("clicking a file row issued a command")
+				}
+			} else if cmd := update(t, m, key("ctrl+f")); cmd != nil {
+				t.Fatal("Ctrl+F focus transfer issued a command")
+			}
+			if !m.workbenchFilesFocus || m.workbenchAppsFocus {
+				t.Fatalf("focus was not exclusive after transfer: files=%t apps=%t", m.workbenchFilesFocus, m.workbenchAppsFocus)
+			}
+			if cmd := update(t, m, key("enter")); cmd != nil {
+				update(t, m, cmd())
+			}
+			if len(session.calls) != 0 {
+				t.Fatalf("Enter on Files launched a stale focused app: calls=%v args=%v", session.calls, session.args)
+			}
+		})
+	}
+}
+
+func TestWorkbenchTabEscapeAndSpaceKeepPanelFocusExclusive(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 120, 45)
+	session.extra = append(session.extra, remote.CmdLaunchApp)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+	m.tab().workspace.mode = workspaceCast
+	m.browserList = []browserEntry{{name: "Clip.mp4", path: t.TempDir() + "/Clip.mp4", kind: kindVideo}}
+	m.remoteAppList = []remote.App{{ID: "a1", Name: "Canal"}, {ID: "b2", Name: "Música"}}
+	m.remoteAppLoaded = true
+	m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
+	m.workbenchAppsID = "a1"
+	_ = m.View()
+
+	update(t, m, key("a"))
+	if !m.workbenchAppsFocus || m.workbenchFilesFocus {
+		t.Fatalf("Apps focus was not exclusive: files=%t apps=%t", m.workbenchFilesFocus, m.workbenchAppsFocus)
+	}
+	update(t, m, key("tab"))
+	if !m.workbenchFilesFocus || m.workbenchAppsFocus {
+		t.Fatalf("Tab did not transfer focus to Files: files=%t apps=%t", m.workbenchFilesFocus, m.workbenchAppsFocus)
+	}
+	update(t, m, key("shift+tab"))
+	if m.workbenchFilesFocus || !m.workbenchAppsFocus {
+		t.Fatalf("Shift+Tab did not transfer focus to Apps: files=%t apps=%t", m.workbenchFilesFocus, m.workbenchAppsFocus)
+	}
+	if cmd := update(t, m, key("space")); cmd != nil || len(session.calls) != 0 {
+		t.Fatalf("Space leaked from Apps focus into remote playback: cmd=%t calls=%v", cmd != nil, session.calls)
+	}
+	update(t, m, key("esc"))
+	if m.workbenchFilesFocus || m.workbenchAppsFocus {
+		t.Fatalf("Escape left a panel focused: files=%t apps=%t", m.workbenchFilesFocus, m.workbenchAppsFocus)
+	}
+	if len(session.calls) != 0 {
+		t.Fatalf("focus-only keys issued remote commands: %v", session.calls)
+	}
+}
+
+func TestWorkbenchFocusClearsOnCompactResizeAndWorkspaceSwitch(t *testing.T) {
+	for _, action := range []string{"resize", "workspace"} {
+		t.Run(action, func(t *testing.T) {
+			m, _ := newInlineRemoteModel(t, 120, 45)
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+			m.tab().workspace.mode = workspaceCast
+			m.remoteAppList = []remote.App{{ID: "a1", Name: "Canal"}}
+			m.remoteAppLoaded = true
+			m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
+			_ = m.View()
+			update(t, m, key("a"))
+			if action == "resize" {
+				update(t, m, tea.WindowSizeMsg{Width: 80, Height: 28})
+			} else {
+				update(t, m, key("f2"))
+			}
+			if m.workbenchAppsFocus || m.workbenchFilesFocus {
+				t.Fatalf("panel focus survived %s: files=%t apps=%t", action, m.workbenchFilesFocus, m.workbenchAppsFocus)
+			}
+		})
+	}
+}
+
+func TestWorkbenchAppsShowFriendlyTargetAndReuseScopedIconCache(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+	m.cfgAppearance.ImageBackend = "unicode"
+	m.graphicsCaps.Interactive = true
+	m.graphicsCaps.Backend = termimage.BackendUnicode
+	m.graphicsCaps.TrueColor = true
+	m.remoteAppList = []remote.App{{ID: "fixture-1", Name: "Noticias"}, {ID: "fixture-2", Name: "Cine"}}
+	m.remoteAppLoaded = true
+	m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
+	m.workbenchAppsID = "fixture-2"
+	name := m.workbenchAppsDestinationName()
+	if name == "" || name == m.remoteDeviceID {
+		t.Fatalf("Apps destination did not resolve a friendly TV name: name=%q id=%q", name, m.remoteDeviceID)
+	}
+	key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), "fixture-2", m.remoteGen)
+	m.remoteAppIcons = map[string]remoteAppIconEntry{key: {data: galleryPNG(t, 64, 40), expires: time.Now().Add(time.Minute)}}
+	withCache := m.modularAppsPanel(30, 16)
+	if !strings.Contains(stripANSI(withCache), "TV: "+name) || strings.Contains(stripANSI(withCache), m.remoteDeviceID) {
+		t.Fatalf("Apps panel showed a technical device ID instead of the friendly TV: %s", stripANSI(withCache))
+	}
+	delete(m.remoteAppIcons, key)
+	withoutCache := m.modularAppsPanel(30, 16)
+	if withCache == withoutCache {
+		t.Fatal("Apps panel ignored the existing scoped icon cache")
+	}
+}
+
+func TestWorkbenchAppsRangeMatchesThreeLineCardsAndSelectedScroll(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.RemoteAppsView = "grid"
+	start, end := m.workbenchAppsRange(40, 16, 20, 8, 0)
+	if start != 6 || end != 9 {
+		t.Fatalf("selected app is not visible in the bounded card window: range=%d:%d", start, end)
+	}
+	if start, end = m.workbenchAppsRange(40, 5, 20, 8, 0); start != 0 || end != 0 {
+		t.Fatalf("too-short Apps panel exposed invisible card rows: %d:%d", start, end)
+	}
+}
+
+func TestWorkbenchAppsSchedulerUsesVisiblePanelWindow(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 120, 45)
+	m.cfgAppearance.WorkbenchLayout = "modular"
+	m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+	m.remoteAppMode = true
+	m.remoteAppLoaded = true
+	m.remoteAppList = make([]remote.App, 20)
+	for i := range m.remoteAppList {
+		m.remoteAppList[i] = remote.App{ID: fmt.Sprintf("id-%02d", i), Name: fmt.Sprintf("App %02d", i)}
+	}
+	m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
+	m.workbenchAppsID = m.remoteAppList[0].ID
+	_ = m.View()
+	indices := m.remoteVisibleAppIndices()
+	if len(indices) != len(m.workbench.AppHits) || len(indices) >= len(m.remoteAppList) {
+		t.Fatalf("workbench icon scheduler did not use visible card rows: indices=%v hits=%+v", indices, m.workbench.AppHits)
+	}
+	for i, hit := range m.workbench.AppHits {
+		if indices[i] != hit.Index {
+			t.Fatalf("scheduler/render visible windows diverged: indices=%v hits=%+v", indices, m.workbench.AppHits)
+		}
 	}
 }
 
@@ -868,7 +1039,7 @@ func TestWorkbenchAppsRejectStaleTargetAndOutsideClick(t *testing.T) {
 		t.Fatalf("fixture has no visible app hit: %+v", m.workbench.AppHits)
 	}
 	hit := m.workbench.AppHits[0]
-	if cmd := update(t, m, tuiMouseMsg{X: hit.X0, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseRight}); cmd != nil || len(session.calls) != 0 {
+	if cmd := update(t, m, tuiMouseMsg{X: hit.X0, Y: hit.Y0, Action: tuiMousePress, Button: tuiMouseRight}); cmd != nil || len(session.calls) != 0 {
 		t.Fatalf("non-primary app click dispatched: cmd=%t calls=%v", cmd != nil, session.calls)
 	}
 	if cmd := update(t, m, tuiMouseMsg{X: m.workbench.Apps.X, Y: m.workbench.Apps.Y, Action: tuiMousePress, Button: tuiMouseLeft}); cmd != nil || len(session.calls) != 0 {
@@ -879,13 +1050,13 @@ func TestWorkbenchAppsRejectStaleTargetAndOutsideClick(t *testing.T) {
 	if len(m.workbench.AppHits) != 0 {
 		t.Fatalf("stale target retained app hits: %+v", m.workbench.AppHits)
 	}
-	m.workbenchAppsFocus = true
+	m.setWorkbenchPanelFocus(workbenchFocusApps)
 	if cmd := update(t, m, key("enter")); cmd != nil || len(session.calls) != 0 {
 		t.Fatalf("stale identity launched an app: cmd=%t calls=%v", cmd != nil, session.calls)
 	}
 }
 
-func TestWorkbenchAppsVisiblePrimaryClickLaunchesExactIDOnce(t *testing.T) {
+func TestWorkbenchAppsVisiblePrimaryClickSelectsThenEnterLaunchesExactIDOnce(t *testing.T) {
 	m, session := newInlineRemoteModel(t, 120, 45)
 	session.extra = append(session.extra, remote.CmdLaunchApp)
 	m.cfgAppearance.WorkbenchLayout = "modular"
@@ -896,13 +1067,17 @@ func TestWorkbenchAppsVisiblePrimaryClickLaunchesExactIDOnce(t *testing.T) {
 	m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
 	m.workbenchAppsID = "same-2"
 	view := stripANSI(m.View().Content)
-	if !strings.Contains(view, "Canal") || len(m.workbench.AppHits) != 2 {
+	if !strings.Contains(view, "Canal") || len(m.workbench.AppHits) != 2 || m.workbench.AppHits[1].AppID != "same-2" {
 		t.Fatalf("visible fixture app rows missing: hits=%+v view=%s", m.workbench.AppHits, view)
 	}
 	hit := m.workbench.AppHits[1]
-	cmd := update(t, m, tuiMouseMsg{X: hit.X0, Y: hit.Y, Action: tuiMousePress, Button: tuiMouseLeft})
+	cmd := update(t, m, tuiMouseMsg{X: hit.X0, Y: hit.Y0, Action: tuiMousePress, Button: tuiMouseLeft})
+	if cmd != nil || !m.workbenchAppsFocus || m.workbenchFilesFocus || m.workbenchAppsID != "same-2" || len(session.calls) != 0 {
+		t.Fatalf("primary click should select and focus only: cmd=%t appFocus=%t filesFocus=%t selected=%q calls=%v", cmd != nil, m.workbenchAppsFocus, m.workbenchFilesFocus, m.workbenchAppsID, session.calls)
+	}
+	cmd = update(t, m, key("enter"))
 	if cmd == nil {
-		t.Fatal("primary click on visible app did not launch")
+		t.Fatal("explicit Enter on selected app did not launch")
 	}
 	update(t, m, cmd())
 	if len(session.calls) != 1 || session.calls[0] != string(remote.CmdLaunchApp) || len(session.args) != 1 || session.args[0] != "same-2" {
@@ -921,7 +1096,7 @@ func TestWorkbenchAppsRemainVisibleWhenFilesHiddenAndAfterResize(t *testing.T) {
 	m.remoteAppDeviceID, m.remoteAppProtocol, m.remoteAppTargetEndpoint = m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint()
 	m.workbenchAppsID = "stable-2"
 	_ = m.View()
-	if !m.workbenchAppsVisible() || len(m.workbench.AppHits) != 2 || m.workbench.Files.W != 0 {
+	if !m.workbenchAppsVisible() || len(m.workbench.AppHits) != 2 || m.workbench.AppHits[1].AppID != "stable-2" || m.workbench.Files.W != 0 {
 		t.Fatalf("hidden Files suppressed the visible Apps module: frame=%+v hits=%+v", m.workbench, m.workbench.AppHits)
 	}
 	if m.workbenchAppsID != "stable-2" {

@@ -34,9 +34,9 @@ type workbenchFileHit struct {
 }
 
 type workbenchAppHit struct {
-	Index     int
-	AppID     string
-	X0, X1, Y int
+	Index          int
+	AppID          string
+	X0, X1, Y0, Y1 int
 }
 
 type workbenchRect struct {
@@ -798,7 +798,9 @@ func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 	} else {
 		m.workbench.Files = workbenchRect{}
 		m.workbench.FileHits = nil
-		m.workbenchFilesFocus = false
+		if m.workbenchFilesFocus {
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
+		}
 	}
 	if apps.W > 0 && lowerH >= 4 {
 		appsPanel = m.modularAppsPanel(apps.W, lowerH)
@@ -807,7 +809,9 @@ func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 	} else {
 		m.workbench.Apps = workbenchRect{}
 		m.workbench.AppHits = nil
-		m.workbenchAppsFocus = false
+		if m.workbenchAppsFocus {
+			m.setWorkbenchPanelFocus(workbenchFocusNone)
+		}
 	}
 	left := player
 	if filesPanel != "" || appsPanel != "" {
@@ -933,8 +937,63 @@ func (m *Model) modularFilesPanel(width, height int) string {
 	return m.panelStyle(m.workbenchFilesFocus).Width(width).Render(strings.Join(lines, "\n"))
 }
 
-// modularAppsPanel is presentation-only. Enumeration is an explicit action
-// (a); a row only launches after Enter or a primary click on its visible hit.
+func (m *Model) workbenchAppsGrid(width, height int) bool {
+	if width < 36 || height < 14 {
+		return false
+	}
+	switch m.currentRemoteAppsView() {
+	case "grid":
+		return true
+	case "list":
+		return false
+	default:
+		return m.width >= 60 && m.height >= 24
+	}
+}
+
+// workbenchAppsRange is shared by the Apps renderer and icon scheduler so
+// only cards visible in the current lower-panel dimensions are loaded/rendered.
+func (m *Model) workbenchAppsRange(width, height, total, selected, offset int) (start, end int) {
+	rows := max(0, height-2)
+	grid := m.workbenchAppsGrid(width, height)
+	cardHeight, columns := 1, 1
+	if grid {
+		cardHeight = 3
+		columns = min(3, max(1, max(1, width-4)/20))
+	}
+	capacity := max(0, (rows-3)/cardHeight) * columns // title, destination and footer
+	if total <= 0 || capacity == 0 {
+		return 0, 0
+	}
+	start = max(0, min(offset, max(0, total-capacity)))
+	if selected >= 0 && selected < total {
+		if selected < start {
+			start = selected
+		} else if selected >= start+capacity {
+			start = selected - capacity + 1
+		}
+	}
+	if grid {
+		start = (start / columns) * columns
+	}
+	return start, min(total, start+capacity)
+}
+
+func (m *Model) workbenchAppsDestinationName() string {
+	if m.devicesSvc != nil && m.remoteDeviceID != "" {
+		if d, ok := m.devicesSvc.Device(m.remoteDeviceID); ok {
+			name := strings.TrimSpace(d.DisplayName)
+			if name != "" {
+				return name
+			}
+		}
+	}
+	return "TV remoto"
+}
+
+// modularAppsPanel reuses the existing device/app/endpoint-scoped F2 icon
+// cache. It never performs I/O while rendering; absent/expired icons use the
+// same bounded initial tile. Each card hit covers exactly its visible rows.
 func (m *Model) modularAppsPanel(width, height int) string {
 	inner, rows := max(1, width-4), max(1, height-2)
 	label := "APPS"
@@ -949,34 +1008,87 @@ func (m *Model) modularAppsPanel(width, height int) string {
 	} else if len(m.remoteAppList) == 0 {
 		lines = append(lines, mutedStyle.Render("Sin apps"))
 	} else {
-		lines = append(lines, mutedStyle.Render("Destino: "+m.remoteAppDeviceID))
-		start := max(0, m.workbenchAppsOffset)
+		lines = append(lines, mutedStyle.Render("TV: "+m.truncate(m.workbenchAppsDestinationName(), max(4, inner-4))))
 		idx := remoteAppIndexByID(m.remoteAppList, m.workbenchAppsID)
-		capacity := max(0, rows-2)
-		if idx >= 0 && (idx < start || idx >= start+capacity) {
-			start = min(idx, max(0, len(m.remoteAppList)-capacity))
-		}
-		end := min(len(m.remoteAppList), start+capacity)
-		for i := start; i < end; i++ {
-			app := m.remoteAppList[i]
-			mark := "  "
-			if app.ID == m.workbenchAppsID {
-				mark = "› "
+		start, end := m.workbenchAppsRange(width, height, len(m.remoteAppList), idx, m.workbenchAppsOffset)
+		if m.workbenchAppsGrid(width, height) {
+			columns := min(3, max(1, inner/20))
+			cellWidth := max(1, (inner-columns+1)/columns)
+			iconWidth := min(8, max(5, cellWidth-12))
+			labelWidth := max(1, cellWidth-iconWidth-3)
+			for rowStart := start; rowStart < end; rowStart += columns {
+				cardY := len(lines)
+				var hits []workbenchAppHit
+				for line := 0; line < 3; line++ {
+					cells := make([]string, 0, columns)
+					for col := 0; col < columns; col++ {
+						i := rowStart + col
+						if i >= end {
+							cells = append(cells, strings.Repeat(" ", cellWidth))
+							continue
+						}
+						app := m.remoteAppList[i]
+						selected := app.ID == m.workbenchAppsID
+						icon := strings.Split(m.remoteAppGridIconCellSize(app.ID, iconWidth, 3), "\n")
+						art := ""
+						if line < len(icon) {
+							art = icon[line]
+						}
+						left, right := " ", " "
+						if selected {
+							left, right = "[", "]"
+						}
+						label := strings.Repeat(" ", labelWidth)
+						if line == 1 {
+							name := truncateWidthMode(safeWorkbenchAppName(app.Name), labelWidth, !m.isASCII())
+							if selected && m.workbenchAppsFocus {
+								name = btnFocus.Render(name)
+							} else if selected {
+								name = selectedStyle.Render(name)
+							}
+							label = padTo(name, labelWidth)
+						}
+						cells = append(cells, left+padTo(art, iconWidth)+" "+label+right)
+						if line == 0 && m.workbench != nil {
+							x0 := m.workbench.Apps.X + 2 + col*(cellWidth+1)
+							hits = append(hits, workbenchAppHit{Index: i, AppID: app.ID, X0: x0, X1: min(m.workbench.Apps.X+width-3, x0+cellWidth-1), Y0: m.workbench.Apps.Y + 1 + cardY, Y1: m.workbench.Apps.Y + 4 + cardY})
+						}
+					}
+					lines = append(lines, strings.Join(cells, " "))
+				}
+				if m.workbench != nil {
+					m.workbench.AppHits = append(m.workbench.AppHits, hits...)
+				}
 			}
-			if app.ID == m.workbenchAppsID && m.workbenchAppsFocus {
-				mark = "▶ "
-			}
-			row := mark + safeWorkbenchAppName(app.Name)
-			if app.ID == m.workbenchAppsID {
-				row = selectedStyle.Render(row)
-			}
-			lines = append(lines, row)
-			if m.workbench != nil {
-				m.workbench.AppHits = append(m.workbench.AppHits, workbenchAppHit{Index: i, AppID: app.ID, X0: m.workbench.Apps.X + 2, X1: m.workbench.Apps.X + width - 3, Y: m.workbench.Apps.Y + len(lines)})
+		} else {
+			iconWidth := min(5, max(3, inner-8))
+			labelWidth := max(1, inner-iconWidth-4)
+			for i := start; i < end; i++ {
+				app := m.remoteAppList[i]
+				selected := app.ID == m.workbenchAppsID
+				mark := "  "
+				if selected {
+					mark = "› "
+					if m.isASCII() {
+						mark = "> "
+					}
+				}
+				name := truncateWidthMode(safeWorkbenchAppName(app.Name), labelWidth, !m.isASCII())
+				if selected && m.workbenchAppsFocus {
+					name = btnFocus.Render(name)
+				} else if selected {
+					name = selectedStyle.Render(name)
+				}
+				line := len(lines)
+				icon := padTo(m.remoteAppIconCellSize(app.ID, iconWidth, 1), iconWidth)
+				lines = append(lines, mark+icon+" "+name)
+				if m.workbench != nil {
+					m.workbench.AppHits = append(m.workbench.AppHits, workbenchAppHit{Index: i, AppID: app.ID, X0: m.workbench.Apps.X + 2, X1: m.workbench.Apps.X + width - 3, Y0: m.workbench.Apps.Y + 1 + line, Y1: m.workbench.Apps.Y + 2 + line})
+				}
 			}
 		}
 		if len(lines) < rows {
-			lines = append(lines, mutedStyle.Render("a cargar · Enter abrir · ↑/↓"))
+			lines = append(lines, mutedStyle.Render("↑/↓ mover · Enter abrir"))
 		}
 	}
 	for i := range lines {

@@ -991,9 +991,24 @@ all 15 jobs have that exact head SHA. A docs-only follow-up records this result.
 |---|---|---|
 | Compact preview / shared geometry | PASS — production editor model | Resize to 60x24 and 80x28 labels the actual fallback. Width handle follows the real shared edge on either side. Remote height remains independent of player height. |
 | Apps module | PASS — config/TUI model | Optional hidden/left/right module, persisted width, side-by-side with Files or full lower area when Files is hidden; target is bound to device ID, protocol and endpoint. |
-| Stable app selection / launch | PASS — production Model.Update/View | Duplicate display names remain distinct by app ID. Scroll/focus/resize do not launch; stale targets, non-primary and chrome clicks are inert. Enter/primary click on visible row launches exactly once. |
+| Stable app selection / launch | PASS — production Model.Update/View | Duplicate display names remain distinct by app ID. Scroll/focus/resize do not launch; stale targets, non-primary and chrome clicks are inert. A primary click selects/focuses a visible app; Enter launches the selected ID exactly once. |
 | Editor safety | PASS — production editor tests | App placement/width remain draft until explicit save; resize return-to-origin restores snapshot; editing sends no remote commands. |
 | PTY evidence | PASS — synthetic current-source | 120x45 modular Apps and editor ANSI/log plus PNG replay under `docs/evidence/castui-lxxvii/`; no physical display claim. |
 | Physical device / terminal / native graphics | NOT TESTED | Roku, Cast, DLNA, LAN, physical mouse, Kitty/SIXEL gallery placements. |
 | Exact-SHA hosted qualification | PASS — 15/15 | Code SHA `f9e34b63566a8d880c1ee34afd038533d1f58014`: CI 6/6 [53288530196](https://github.com/LeonisauroV/castui/actions/runs/53288530196), Termux Runtime 4/4 [53288530195](https://github.com/LeonisauroV/castui/actions/runs/53288530195), distribution 5/5 [53288530145](https://github.com/LeonisauroV/castui/actions/runs/53288530145). |
-| Next slice | READY | Improve Apps module visual presentation using the existing F2 icon cache/lifecycle, keeping text fallback and deferring native Kitty/SIXEL multi-placement. |
+| Next slice | DONE | Phase LXXVIII: exclusive embedded focus, click-select/Enter-launch, friendly remote target, and visible cached Apps presentation. Native Kitty/SIXEL multi-placement remains deferred. |
+
+
+## Phase LXXVIII — embedded focus and Apps presentation
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Exclusive Files/Apps focus | PASS — production Model.Update | Reproduced file-click and Ctrl+F focus transfer from Apps then Enter; stale app is not launched. Tab/Shift+Tab, Space, Escape, resize and workspace-switch regressions pass. |
+| App activation | PASS — production Model.Update | Primary click selects/focuses only. Enter launches the selected stable app ID exactly once. Duplicate names are not used as identity. |
+| Apps destination and cache | PASS — TUI fixture | Friendly remote name shown; existing device/protocol/endpoint/app-scoped F2 cache reused. No network I/O in render; scheduler sees only the same bounded card range as the view/hits. |
+| Layout and fallback | PASS — production frame | 120x45 shows the wide icon gallery; 40x18 uses compact list. Missing icon stays a bounded text/initial fallback. |
+| PTY evidence | PASS — synthetic/loopback | Raw ANSI, test logs, PNG replay, and SHA-256 manifest under `docs/evidence/castui-lxxviii/`. F1 modular/compact and F2 wide/compact; F2 fixture includes 20 apps and loopback HTTP 404 for ID18. PNGs are not physical photos. |
+| Full Go, race, vet, build | PASS — local Go 1.27.5, Linux amd64 | Serial full suite, selected workbench/PTy race suite, vet and build passed under 1 worker / 1 GiB. Exact commands/output in the evidence README. |
+| Hosted CI / Termux Runtime / distribution | PENDING | Qualify the exact pushed source SHA; record all run IDs and results after completion. |
+| Physical receiver, LAN, terminal graphics, Kitty/SIXEL | NOT TESTED | Synthetic/loopback fixtures and controlling PTYs only. |
+| Next slice | READY | Add/reorder independent workbench modules in the reversible editor, retaining shared geometry and exclusive input ownership; native Kitty/SIXEL placement remains a separate cleanup/lifecycle gate. |

@@ -1055,13 +1055,36 @@ evidence is documented in `docs/evidence/castui-lxxvii/README.md`. Physical
 terminal/device behavior and native Kitty/SIXEL app placement remain NOT
 TESTED.
 
-Next: review current-source PTY evidence and then improve the Apps module's
-visual presentation with the existing cached icon lifecycle, without adding
-native multi-placement until its cleanup contract is qualified. Free-form
-panel trees, GUI/APK/FFI and device validation remain separate gates.
+Next: keep native app-icon placement deferred until its cleanup contract is
+qualified; free-form panel trees, GUI/APK/FFI and device validation remain
+separate gates.
 
 Exact qualification for Phase LXXVII: source SHA `f9e34b63566a8d880c1ee34afd038533d1f58014`
 passed CI 6/6 (`53288530196`), Termux Runtime 4/4 (`53288530195`), and
 distribution 5/5 (`53288530145`). Full Go tests, the selected TUI race suite,
 vet and build passed locally under a one-worker/1-GiB cap. Physical device,
 terminal and native Kitty/SIXEL app placement remain NOT TESTED.
+
+
+## Phase LXXVIII — exclusive embedded focus and Apps presentation
+
+A single setter owns embedded workbench focus and keeps Files and Apps
+mutually exclusive. Mouse row/card selection and keyboard focus transfer
+select only; Enter explicitly activates the selected item. Tab/Shift+Tab cycle
+visible modules, Space cannot leak into playback while a module owns focus,
+and Escape clears it. Resize, workspace changes, modal routing, and entering a
+separate remote screen clear embedded focus.
+
+The Apps panel resolves the friendly name of the actual remote target and
+reuses F2's scoped icon cache. It does not fetch in render. Render, card hits,
+selection scroll, and icon scheduling share one bounded visible-card range.
+The layout switches between a modest grid and compact list based on available
+space and configured gallery mode. Missing icons retain the text/initial
+fallback. Primary click selects/focuses; Enter launches exactly the selected
+app ID once. Native Kitty/SIXEL gallery placement remains unqualified.
+
+Current-source controlling-PTY evidence and checksums are under
+`docs/evidence/castui-lxxviii/`. Fixtures are synthetic/loopback only; they
+show F1 modular Apps at 120x45, F1 compact fallback at 40x18, and F2 app gallery
+at both sizes, including cached icon fixtures and a real loopback 404 for the
+iconless item. Physical display and receiver behavior remain NOT TESTED.

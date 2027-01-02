@@ -3379,8 +3379,8 @@ terminals keep the existing fallback behavior.
 Focused model regressions cover compact resize preview, both remote sides,
 remote-height isolation, placement/width persistence, duplicate app names,
 stale target rejection, non-primary/outside clicks, and exact one-time launch
-on visible primary click or Enter. The lower-panel plan is shared by preview,
-render, and hit geometry. This is a text launcher; artwork remains in the
+on explicit Enter; a primary click only selects and focuses. The lower-panel
+plan is shared by preview, render, hit geometry, and icon scheduling. This is a text launcher; artwork remains in the
 existing F2 app gallery. Physical terminals/devices and Kitty/SIXEL behavior
 remain NOT TESTED.
 
@@ -3402,3 +3402,37 @@ Exact source SHA `f9e34b63566a8d880c1ee34afd038533d1f58014` is pushed to
 `work/product-maturation-distribution`. Hosted CI run `53288530196` passed
 6/6, Termux Runtime run `53288530195` passed 4/4, and distribution run
 `53288530145` passed 5/5 (15/15). The matrix records those exact runs.
+
+
+## Phase LXXVIII — exclusive workbench focus and cached Apps presentation
+
+The embedded Files and Apps panels now use one focus setter, so their input
+state cannot be active at the same time. A File row click transfers focus to
+Files; Ctrl+F does the same. A click on an Apps card selects its stable app ID
+and focuses Apps but does not launch it. Enter is the explicit launch action.
+Tab/Shift+Tab transfer focus, Escape clears panel focus, and Space is consumed
+while either embedded panel owns focus. Focus is cleared on resize, workspace
+switch, modal routing, and remote-screen entry.
+
+Apps shows the friendly remote target name. It reuses the existing F2
+device/protocol/endpoint/app-scoped icon cache; rendering does no I/O, and
+only the shared visible-card range is scheduled. Wider/taller areas use a
+small grid and short areas use a compact icon/list view. Cached-icon misses
+keep the bounded text/initial fallback. Kitty/SIXEL multi-placement is not
+claimed.
+
+The independent focus counterexample was covered in production Model.Update:
+select an Apps entry, transfer focus to Files by row-click or Ctrl+F, press
+Enter; both routes remain remote-launch count 0. The reciprocal Tab/Shift+Tab,
+Space, Escape, resize and workspace-switch regressions also pass. Visible app
+click selects exactly the clicked ID; Enter launches that ID exactly once.
+Fresh controlling-PTY streams for the modular F1 workbench and F2 gallery at
+120x45 and 40x18 are versioned in
+[`docs/evidence/castui-lxxviii/README.md`](evidence/castui-lxxviii/README.md). They
+use synthetic media/apps, a loopback Roku fixture and an intentional HTTP 404;
+PNG files are faithful ANSI replays.
+
+Local Go 1.27.5 checks passed under a single worker and 1-GiB memory cap: the
+full suite, focused workbench/PTy suite, focused race suite, `go vet`, `go
+build`, and `git diff --check`. Physical receivers, LAN, terminal graphics,
+Kitty and SIXEL remain NOT TESTED.

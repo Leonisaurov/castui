@@ -248,6 +248,7 @@ func (m *Model) switchWorkspaceMode(mode workspaceMode) tea.Cmd {
 		}
 		return nil
 	}
+	m.setWorkbenchPanelFocus(workbenchFocusNone)
 	// Mouse seek previews belong to the currently drawn F1 geometry. Leaving
 	// that workspace invalidates the gesture before any later release arrives.
 	if tb.seek != nil && tb.seek.drag != nil {
@@ -330,6 +331,7 @@ func (m *Model) activateTab(i int) tea.Cmd {
 	if i < 0 || i >= len(m.tabs) || i == m.active {
 		return nil
 	}
+	m.setWorkbenchPanelFocus(workbenchFocusNone)
 	previous := m.tab()
 	if previous != nil {
 		previous.cancelSeek()

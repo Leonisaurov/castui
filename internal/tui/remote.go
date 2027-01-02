@@ -90,8 +90,17 @@ func containsRemoteAppID(apps []remote.App, id string) bool {
 // remoteVisibleAppIndices derives the visible range from the current layout
 // mode. Only this bounded range is ever scheduled for icon retrieval.
 func (m *Model) remoteVisibleAppIndices() []int {
-	if !m.remoteAppMode || len(m.remoteAppList) == 0 {
+	if (!m.remoteAppMode && !m.workbenchAppsVisible()) || len(m.remoteAppList) == 0 {
 		return nil
+	}
+	if m.modularWorkbenchEnabled() && m.workbenchAppsVisible() {
+		selected := remoteAppIndexByID(m.remoteAppList, m.workbenchAppsID)
+		start, end := m.workbenchAppsRange(m.workbench.Apps.W, m.workbench.Apps.H, len(m.remoteAppList), selected, m.workbenchAppsOffset)
+		out := make([]int, 0, end-start)
+		for i := start; i < end; i++ {
+			out = append(out, i)
+		}
+		return out
 	}
 	chrome, compact := 0, m.width < 92 || m.height > 0 && m.height <= 20
 	if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
@@ -137,7 +146,8 @@ func remoteAppsPageContentHeight(width, height, chrome int, compact bool, header
 }
 
 func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
-	if m.devicesSvc == nil || m.remoteDeviceID == "" || !m.remoteAppMode {
+	workbenchApps := m.modularWorkbenchEnabled() && m.workbenchAppsVisible() && m.workbenchAppsTargetCurrent()
+	if m.devicesSvc == nil || m.remoteDeviceID == "" || (!m.remoteAppMode && !workbenchApps) {
 		return nil
 	}
 	endpoint := m.remoteAppEndpoint()
@@ -635,6 +645,7 @@ func (m *Model) openRemoteForDeviceProto(deviceID, protocol string) (tea.Model, 
 }
 
 func (m *Model) openRemoteForDeviceWithProto(deviceID, protocol string) (tea.Model, tea.Cmd) {
+	m.setWorkbenchPanelFocus(workbenchFocusNone)
 	// Geometry belongs to the device whose controls were last rendered. A
 	// click queued by that old frame must not be reinterpreted for a newly
 	// selected device before its first render.
@@ -1272,7 +1283,7 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 		m.remoteLast = ""
 		m.remoteFlash = ""
 		m.closeRemoteModes()
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	}
 	// Text/app entry points (generic, caps-gated). 't' is taken by the
 	// help-key conflict rule only outside the overlay; inside, 't'
@@ -1280,7 +1291,7 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 	// CmdDigit directly when advertised (channel surf without text).
 	if key == "t" {
 		m.remoteTextStart()
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	}
 	if key == "l" {
 		return m, m.remoteAppsStart()
@@ -1297,11 +1308,11 @@ func (m *Model) remoteKey(key string) (tea.Model, tea.Cmd) {
 	}
 	if key == "v" {
 		m.remoteTransportsStart()
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	}
 	if key == "d" {
 		m.remoteTargetsStart()
-		return m, nil
+		return m, tea.Batch(m.remoteVisibleAppIconCmds()...)
 	}
 	if len(key) == 1 && key[0] >= '0' && key[0] <= '9' {
 		if caps := m.liveRemoteCaps(); caps != nil && caps.Supported(remote.CmdDigit) {

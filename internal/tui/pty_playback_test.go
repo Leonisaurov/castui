@@ -112,12 +112,18 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		if os.Getenv("CASTUI_PTY_WORKBENCH_APPS") == "1" {
 			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
 			m.cfgAppearance.WorkbenchPanels.AppsSide = "right"
+			m.cfgAppearance.ImageBackend = "unicode"
 			m.remoteAppList = []remote.App{{ID: "fixture-news", Name: "Noticias"}, {ID: "fixture-cinema", Name: "Cine"}, {ID: "fixture-music", Name: "Música"}}
 			m.remoteAppLoaded = true
 			m.remoteAppDeviceID = m.remoteDeviceID
 			m.remoteAppProtocol = m.remoteProvider()
 			m.remoteAppTargetEndpoint = m.remoteAppEndpoint()
 			m.workbenchAppsID = "fixture-cinema"
+			m.remoteAppIcons = make(map[string]remoteAppIconEntry, len(m.remoteAppList))
+			for i, app := range m.remoteAppList {
+				key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), app.ID, m.remoteGen)
+				m.remoteAppIcons[key] = remoteAppIconEntry{data: galleryPNG(t, 48+i*8, 32), expires: time.Now().Add(remoteAppIconTTL)}
+			}
 		}
 		m.remoteFocus = "ok"
 		m.focusArea = focusTransport
@@ -209,17 +215,19 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	}
 	if os.Getenv("CASTUI_PTY_VISUAL_ONLY") == "1" {
 		frame := strings.Split(stripANSI(m.View().Content), "\n")
-		for i, line := range frame {
-			if !strings.Contains(line, "Paisaje de prueba") {
-				continue
-			}
-			for row := max(0, i-1); row <= min(len(frame)-1, i+1); row++ {
-				if !strings.HasPrefix(frame[row], "│") {
-					t.Fatalf("direct model cover frame has a non-border prefix around title at row %d: %q", row+1, frame[row])
+		if m.modularWorkbenchEnabled() {
+			for i, line := range frame {
+				if !strings.Contains(line, "Paisaje de prueba") {
+					continue
 				}
+				for row := max(0, i-1); row <= min(len(frame)-1, i+1); row++ {
+					if !strings.HasPrefix(frame[row], "│") {
+						t.Fatalf("direct model cover frame has a non-border prefix around title at row %d: %q", row+1, frame[row])
+					}
+				}
+				t.Logf("direct model poster rows adjacent to title: %q | %q | %q", frame[max(0, i-1)], frame[i], frame[min(len(frame)-1, i+1)])
+				break
 			}
-			t.Logf("direct model poster rows adjacent to title: %q | %q | %q", frame[max(0, i-1)], frame[i], frame[min(len(frame)-1, i+1)])
-			break
 		}
 		t.Logf("real F1 modular workbench PTY %dx%d; synthetic FFmpeg landscape; synthetic Roku playback and independent remote fixtures; queue=%d; ECP input keys=%v; screenshot-only run", m.width, m.height, tb.q.Len(), receiver.keys())
 		return

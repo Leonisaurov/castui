@@ -7,3 +7,6 @@ docs/evidence/castui-8cb1-*.run.txt -text -diff
 # Faithful controlling-PTY evidence preserves escape sequences, CRs and padding.
 docs/evidence/castui-lxxi-workbench/*.ansi -text -diff
 docs/evidence/castui-lxxi-workbench/*.ansi.log -text -diff
+# Preserve raw PTY evidence; ANSI trailing spaces are terminal layout data.
+docs/evidence/castui-lxxviii/*.ansi -text -diff
+docs/evidence/castui-lxxviii/*.ansi.log -text -diff
