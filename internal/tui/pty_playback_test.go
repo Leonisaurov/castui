@@ -167,8 +167,9 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	m.remoteFocus = "up"
 	m.tab().workspace.mode = workspaceRemote
 	appsFixture := os.Getenv("CASTUI_PTY_REMOTE_APPS") == "1"
+	icon404Called := false
 	if appsFixture {
-		session.iconErrID = "13" // one deliberate fallback among valid synthetic icons
+		session.iconErrID = "18" // the app named below really returns synthetic HTTP 404
 		m.remoteAppMode = true
 		m.remoteAppLoaded = true
 		m.remoteAppList = []remote.App{
@@ -180,11 +181,24 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 			{ID: "17", Name: "Música"},
 			{ID: "18", Name: "Sin icono"},
 		}
+		for id := 19; id <= 31; id++ {
+			m.remoteAppList = append(m.remoteAppList, remote.App{ID: fmt.Sprint(id), Name: fmt.Sprintf("Colección %02d", id-18)})
+		}
 		m.remoteAppIdx = 1
 		m.cfgAppearance.ImageBackend = "unicode"
 		m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic PTY fixture"}
 		for _, iconCmd := range m.remoteVisibleAppIconCmds() {
 			runCmdUpdate(t, m, iconCmd)
+		}
+		for _, id := range session.iconCalls {
+			if id == "18" {
+				icon404Called = true
+				break
+			}
+		}
+		key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), "18", m.remoteGen)
+		if !icon404Called || !m.remoteAppIcons[key].failed {
+			t.Fatalf("app named Sin icono did not exercise the synthetic HTTP 404: calls=%v entry=%+v", session.iconCalls, m.remoteAppIcons[key])
 		}
 	}
 	p := tea.NewProgram(m)
@@ -196,7 +210,7 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	}
 	visualOnly := os.Getenv("CASTUI_PTY_VISUAL_ONLY") == "1"
 	if visualOnly {
-		t.Logf("real F2 PTY visual capture %dx%d; synthetic Roku session; app picker fixture=%t; keyboard/mouse input was confined to local fake session", m.width, m.height, appsFixture)
+		t.Logf("real F2 PTY visual capture %dx%d; synthetic Roku session; app picker fixture=%t; apps=%d; ID18 HTTP 404 observed=%t; input confined to local fake session", m.width, m.height, appsFixture, len(m.remoteAppList), icon404Called)
 		return
 	}
 	if !appsFixture {

@@ -89,27 +89,12 @@ func (m *Model) remoteVisibleAppIndices() []int {
 	if compact && innerWidth > remoteBodyW {
 		innerWidth = remoteBodyW
 	}
-	count := remoteAppsVisibleCount(content)
-	cols := remoteAppsGridColumns(innerWidth)
-	if m.remoteAppsGridActive(content) {
-		count = cols * max(1, (content-3)/4)
-	} else {
-		cols = 1
-	}
-	if count <= 0 {
+	plan := m.remoteAppsGridGeometry(innerWidth, content, len(m.remoteAppList))
+	if plan.endIndex <= plan.startIndex {
 		return nil
 	}
-	start := 0
-	if cols > 1 {
-		rows := count / cols
-		selectedRow := m.remoteAppIdx / cols
-		start = max(0, selectedRow-rows+1) * cols
-	} else if m.remoteAppIdx >= count {
-		start = m.remoteAppIdx - count + 1
-	}
-	end := min(len(m.remoteAppList), start+count)
-	out := make([]int, 0, end-start)
-	for i := start; i < end; i++ {
+	out := make([]int, 0, plan.endIndex-plan.startIndex)
+	for i := plan.startIndex; i < plan.endIndex; i++ {
 		out = append(out, i)
 	}
 	return out
@@ -131,15 +116,11 @@ func remoteAppsPageContentHeight(width, height, chrome int, compact bool, header
 	if available < 7 {                             // panel needs at least one app row
 		return 0
 	}
-	limit := 17
+	limit := 32
 	if compact {
 		limit = 10
 	}
 	return min(limit, available)
-}
-
-func remoteAppsVisibleCount(contentHeight int) int {
-	return max(0, contentHeight-4)
 }
 
 func (m *Model) remoteVisibleAppIconCmds() []tea.Cmd {
@@ -983,8 +964,8 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 			chrome = m.workspaceChromeLineCount(tb)
 		}
 		content := remoteAppsPageContentHeight(m.width, m.height, chrome, m.width < 92, len(m.remoteAppHeaderLines(m.width)))
-		if cols := remoteAppsGridColumns(innerWidth); m.remoteAppsGridActive(content) {
-			appStep = cols
+		if plan := m.remoteAppsGridGeometry(innerWidth, content, len(m.remoteAppList)); plan.grid {
+			appStep = plan.columns
 		}
 	}
 	switch key {

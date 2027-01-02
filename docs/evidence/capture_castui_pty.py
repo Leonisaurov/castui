@@ -5,8 +5,11 @@ if pid==0:
  os.setsid(); fcntl.ioctl(s,termios.TIOCSCTTY,0)
  for fd in (0,1,2): os.dup2(s,fd)
  os.close(m); os.close(s); e=os.environ.copy(); e.pop('NO_COLOR', None); e.update({'CASTUI_PTY_EXPECT_SIZE':f'{w}x{h}','CASTUI_PTY_VISUAL_ONLY':'1','GOCACHE':'/workspace/.tools/castui-cache','GOPATH':'/workspace/.tools/castui-gopath','GOMODCACHE':'/workspace/.tools/castui-gopath/pkg/mod','GOMAXPROCS':'1','GOMEMLIMIT':'1GiB','TERM':'xterm-256color','COLORTERM':'truecolor'})
- test='TestPTYF2RemoteDesign' if mode=='f2' else 'TestPTYF1SyntheticRokuPlayback'
- e.update({'CASTUI_PTY_REMOTE':'1','CASTUI_PTY_REMOTE_APPS':'1'} if mode=='f2' else {'CASTUI_PTY_PLAYBACK':'1'})
+ test='TestPTYF2RemoteDesign' if mode.startswith('f2') else 'TestPTYF1SyntheticRokuPlayback'
+ if mode.startswith('f2'):
+  e['CASTUI_PTY_REMOTE']='1'
+  if mode != 'f2-controller': e['CASTUI_PTY_REMOTE_APPS']='1'
+ else: e['CASTUI_PTY_PLAYBACK']='1'
  binary=os.environ.get('CASTUI_PTY_TEST_BIN', './.castui-tui-pty.test')
  os.execve(binary,[binary,'-test.v','-test.count=1','-test.run','^'+test+'$'],e)
 os.close(s); data=bytearray(); end=time.time()+8

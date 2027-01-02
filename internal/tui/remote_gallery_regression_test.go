@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/device"
 	"github.com/leonisauro/castui/internal/remote"
 	"github.com/leonisauro/castui/internal/termimage"
@@ -136,7 +137,7 @@ func TestRemoteAppLauncherGridUsesStableIDsAndCompactList(t *testing.T) {
 }
 
 func TestRemoteAppsVisibilityMatchesRenderedHitRowsAndDisabledImages(t *testing.T) {
-	for _, size := range [][2]int{{40, 18}, {60, 21}, {60, 30}, {100, 24}, {100, 40}} {
+	for _, size := range [][2]int{{40, 18}, {60, 21}, {60, 24}, {60, 30}, {100, 24}, {100, 40}, {120, 45}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m, sess := newInlineRemoteModel(t, size[0], size[1])
 			m.tab().workspace.mode = workspaceRemote
@@ -162,6 +163,76 @@ func TestRemoteAppsVisibilityMatchesRenderedHitRowsAndDisabledImages(t *testing.
 				t.Fatalf("disabled icon backend fetched icons: %v", sess.iconCalls)
 			}
 		})
+	}
+}
+
+func TestRemoteGalleryLargeTilesScrollFallbackAndFocusMarker(t *testing.T) {
+	for _, size := range [][2]int{{100, 40}, {120, 45}, {60, 24}, {40, 18}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, sess := newInlineRemoteModel(t, size[0], size[1])
+			m.tab().workspace.mode = workspaceRemote
+			m.remoteAppMode, m.remoteAppLoaded = true, true
+			m.cfgAppearance.ImageBackend = "unicode"
+			m.remoteAppList = []remote.App{
+				{ID: "12", Name: "Canal"}, {ID: "13", Name: "Canal"},
+				{ID: "14", Name: "Noticias"}, {ID: "15", Name: "Deportes"},
+				{ID: "16", Name: "Películas"}, {ID: "17", Name: "Música"},
+				{ID: "18", Name: "Sin icono"},
+			}
+			for id := 19; id <= 31; id++ {
+				m.remoteAppList = append(m.remoteAppList, remote.App{ID: fmt.Sprint(id), Name: fmt.Sprintf("Colección %02d", id-18)})
+			}
+			sess.iconErrID = "18"
+			m.remoteAppIdx = len(m.remoteAppList) - 1
+			view := stripANSI(m.View().Content)
+			chrome := m.workspaceChromeLineCount(m.tab())
+			compact := size[0] < 92 || size[1] <= 20
+			plan := m.remoteAppsGridGeometry(max(20, size[0]-6), remoteAppsPageContentHeight(size[0], size[1], chrome, compact, len(m.remoteAppHeaderLines(size[0]))), len(m.remoteAppList))
+			if size[0] >= 100 && (!plan.grid || plan.iconHeight < 8) {
+				t.Fatalf("wide grid did not allocate a large poster area: %+v", plan)
+			}
+			if len(m.layout().appHits) != plan.endIndex-plan.startIndex {
+				t.Fatalf("render/hit/scroll geometry diverged: hits=%d plan=%+v", len(m.layout().appHits), plan)
+			}
+			if !strings.Contains(view, "▶ ") || !strings.Contains(view, fmt.Sprintf("%d de %d", plan.endIndex, len(m.remoteAppList))) {
+				t.Fatalf("focus marker or scroll/count label missing: plan=%+v\n%s", plan, view)
+			}
+			if strings.Count(view, "APLICACIONES") != 1 || strings.Count(view, "20 apps ·") != 1 {
+				t.Fatalf("launcher repeated its header or app count:\n%s", view)
+			}
+			if size[0] == 40 && plan.grid {
+				t.Fatalf("40x18 should use the compact list: %+v", plan)
+			}
+		})
+	}
+
+	m, sess := newInlineRemoteModel(t, 100, 40)
+	m.tab().workspace.mode = workspaceRemote
+	m.remoteAppMode, m.remoteAppLoaded = true, true
+	m.cfgAppearance.ImageBackend = "unicode"
+	m.graphicsCaps = termimage.Caps{Backend: termimage.BackendUnicode, TrueColor: true, Interactive: true, Source: "synthetic fixture"}
+	m.cfgDeviceAppearance = map[string]config.DeviceAppearance{m.remoteDeviceID: {ImageBackend: "unicode"}}
+	m.remoteAppList = []remote.App{{ID: "18", Name: "Sin icono"}}
+	sess.iconErrID = "18"
+	sess.extra = append(sess.extra, remote.CmdLaunchApp)
+	cmds := m.remoteVisibleAppIconCmds()
+	if len(cmds) != 1 {
+		t.Fatalf("visible 404 app scheduled %d icon commands: endpoint=%q backend=%q visible=%v jobs=%v", len(cmds), m.remoteAppEndpoint(), m.remoteAppBackend(), m.remoteVisibleAppIndices(), m.remoteAppIconJobs)
+	}
+	for _, cmd := range cmds {
+		result := cmd()
+		msg, ok := result.(remoteAppIconMsg)
+		if !ok {
+			t.Fatalf("icon command returned %T", result)
+		}
+		update(t, m, msg)
+	}
+	key := remoteAppIconKey(m.remoteDeviceID, m.remoteProvider(), m.remoteAppEndpoint(), "18", m.remoteGen)
+	if entry := m.remoteAppIcons[key]; !entry.failed || len(entry.data) != 0 {
+		t.Fatalf("named missing-icon app did not record the actual 404 fallback: %+v calls=%v", entry, sess.iconCalls)
+	}
+	if len(sess.iconCalls) != 1 || sess.iconCalls[0] != "18" {
+		t.Fatalf("unexpected icon request set for single visible 404 app: %v endpoint=%q provider=%q backend=%q visible=%v service=%t", sess.iconCalls, m.remoteAppEndpoint(), m.remoteProvider(), m.remoteAppBackend(), m.remoteVisibleAppIndices(), m.devicesSvc != nil)
 	}
 }
 

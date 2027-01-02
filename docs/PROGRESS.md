@@ -2951,3 +2951,54 @@ Termux Runtime 4/4 ([53236586001](https://github.com/Leonisaurov/castui/actions/
 and distribution 5/5 ([53236585995](https://github.com/Leonisaurov/castui/actions/runs/53236585995)).
 All 15 exact-SHA jobs completed successfully. The docs follow-up is a separate
 docs-only commit; code qualification remains pinned to the SHA above.
+
+## Phase LXVI — concurrent shutdown result and larger F2 launcher tiles
+
+`pkg/core.Core.Close` now has one teardown owner and a completion barrier.
+Concurrent and later callers wait until playback sessions, in-flight discovery
+and registry shutdown have drained, then receive the same categorized result.
+A barrier-backed session reproduces the former defect (the second Close
+returned nil while the first teardown was still blocked); the regression now
+checks one teardown call and the shared error. Successful idempotence,
+discovery cancellation and late-open shutdown remain covered.
+
+The F2 app launcher now uses one geometry plan for tile dimensions, visible
+range, hit rectangles, spatial navigation and visible-icon scheduling. Wide
+layouts use taller local icon tiles based on available viewport height; compact
+layouts remain a list. A textual focus marker remains visible without relying
+on color. The launcher presents one header and one app/range count, and its
+navigation hint matches the grid or list mode. Synthetic fixtures include 20
+apps, duplicate display names with distinct IDs, and an actual loopback fake
+404 for the app named “Sin icono”.
+
+Local Linux amd64, Go 1.27.5, serial resource cap:
+
+```text
+$ go test -p=1 ./pkg/core -run '^(TestConcurrentCoreCloseWaitsForSharedTeardownResult|TestCoreCloseCancelsAndWaitsForDiscovery|TestShutdownRacingOpenClosesLateSession)$' -count=10 -timeout=60s
+ok github.com/leonisauro/castui/pkg/core 0.36s
+
+$ go test -race -p=1 ./pkg/core -run '^(TestConcurrentCoreCloseWaitsForSharedTeardownResult|TestCoreCloseCancelsAndWaitsForDiscovery|TestShutdownRacingOpenClosesLateSession)$' -count=3 -timeout=120s
+ok github.com/leonisauro/castui/pkg/core 1.196s
+
+$ go test -race -p=1 ./internal/tui -run '^(TestRemoteGalleryLargeTilesScrollFallbackAndFocusMarker|TestRemoteAppsVisibilityMatchesRenderedHitRowsAndDisabledImages|TestRemoteGalleryUsesSafeTextFallbackForKittyAndSixel|TestDLNASessionEventPumpAutoAdvancePolicies)$' -count=1 -timeout=180s
+ok github.com/leonisauro/castui/internal/tui 2.652s
+
+$ go test -p=1 ./... -count=1 -timeout=180s
+PASS — every package
+
+$ go vet -p=1 ./... && go build -p=1 ./...
+PASS — both commands exit 0
+```
+
+Current-source controlling PTY output and faithfully rendered PNGs are versioned
+under `docs/evidence/castui-lxvi-*`. F2 gallery grid is 100x40, compact list is
+40x18, and a distinct controller frame is 100x40. F1 playback is 100x40 and
+40x18; its recognizable landscape frame is FFmpeg output from a synthetic local
+MP4 without sidecar/embedded cover. The PTY capture itself is visual-only; app
+ID routing, 404 fallback, seek and playback commands are asserted separately by
+production-handler/fixture tests. No physical terminal, Roku, DLNA renderer or
+LAN was used. See the evidence manifest for exact commands, output and hashes.
+
+The code SHA and hosted CI/Termux/distribution results are recorded in the
+Phase LXVI matrix row and the project coordination board. Main remains
+unchanged; no merge or release was made.

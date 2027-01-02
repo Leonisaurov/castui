@@ -26,6 +26,8 @@ type Core struct {
 	openWG  sync.WaitGroup
 
 	closed    bool
+	closeDone chan struct{}
+	closeErr  error
 	devices   map[string]Device
 	native    map[string]device.Device
 	sessions  map[*sessionHandle]struct{}
@@ -47,6 +49,7 @@ func New(options Options) (*Core, error) {
 	return &Core{
 		lifeCtx:   lifeCtx,
 		cancel:    cancel,
+		closeDone: make(chan struct{}),
 		devices:   make(map[string]Device),
 		native:    make(map[string]device.Device),
 		sessions:  make(map[*sessionHandle]struct{}),
@@ -242,15 +245,27 @@ func (c *Core) OpenPlayback(ctx context.Context, deviceID string) (PlaybackSessi
 	return handle, nil
 }
 
-// Close is idempotent. It prevents new operations, closes all owned playback
-// sessions and then closes the independent device service lifecycle.
+// Close is idempotent. Concurrent and later callers wait for the single
+// teardown and receive its same result. It prevents new operations, closes all
+// owned playback sessions and then closes the independent device lifecycle.
 func (c *Core) Close() error {
 	c.mu.Lock()
 	if c.closed {
+		done := c.closeDone
 		c.mu.Unlock()
-		return nil
+		if done != nil {
+			<-done
+		}
+		c.mu.Lock()
+		err := c.closeErr
+		c.mu.Unlock()
+		return err
 	}
 	c.closed = true
+	if c.closeDone == nil {
+		c.closeDone = make(chan struct{})
+	}
+	done := c.closeDone
 	c.cancel()
 	sessions := make([]*sessionHandle, 0, len(c.sessions))
 	for session := range c.sessions {
@@ -272,10 +287,15 @@ func (c *Core) Close() error {
 	if err := c.registry.CloseAll(); err != nil {
 		failed = true
 	}
+	var closeErr error
 	if failed {
-		return failure(CodeFailed, "close")
+		closeErr = failure(CodeFailed, "close")
 	}
-	return nil
+	c.mu.Lock()
+	c.closeErr = closeErr
+	close(done)
+	c.mu.Unlock()
+	return closeErr
 }
 
 func (c *Core) checkOpen(operation string) error {

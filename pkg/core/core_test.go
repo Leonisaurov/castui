@@ -244,6 +244,106 @@ func TestShutdownRacingOpenClosesLateSession(t *testing.T) {
 	}
 }
 
+type closeBarrierSession struct {
+	*fakeSession
+	entered    chan struct{}
+	release    chan struct{}
+	closeErr   error
+	closeCalls atomic.Int32
+}
+
+func (f *closeBarrierSession) Close() error {
+	f.closeCalls.Add(1)
+	close(f.entered)
+	<-f.release
+	return f.closeErr
+}
+
+func TestConcurrentCoreCloseWaitsForSharedTeardownResult(t *testing.T) {
+	f := &closeBarrierSession{
+		fakeSession: newFakeSession(),
+		entered:     make(chan struct{}),
+		release:     make(chan struct{}),
+		closeErr:    errors.New("synthetic close failure"),
+	}
+	app, err := core.New(core.Options{
+		Discover: func(context.Context) (core.DiscoverySnapshot, error) {
+			return core.DiscoverySnapshot{Complete: true, Devices: []core.Device{{ID: "d", Capabilities: core.DeviceCapabilities{Playback: true}}}}, nil
+		},
+		OpenPlayback: func(context.Context, core.Device) (core.PlaybackSession, error) { return f, nil },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Discover(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.OpenPlayback(context.Background(), "d"); err != nil {
+		t.Fatal(err)
+	}
+
+	firstDone := make(chan error, 1)
+	go func() { firstDone <- app.Close() }()
+	<-f.entered
+
+	secondDone := make(chan error, 1)
+	go func() { secondDone <- app.Close() }()
+	select {
+	case err := <-secondDone:
+		t.Fatalf("second Close returned before teardown finished: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(f.release)
+	firstErr := <-firstDone
+	secondErr := <-secondDone
+	if !errors.Is(firstErr, core.ErrFailed) || !errors.Is(secondErr, core.ErrFailed) {
+		t.Fatalf("close errors not shared: first=%v second=%v", firstErr, secondErr)
+	}
+	if calls := f.closeCalls.Load(); calls != 1 {
+		t.Fatalf("session teardown called %d times, want 1", calls)
+	}
+	if err := app.Close(); !errors.Is(err, core.ErrFailed) {
+		t.Fatalf("later Close did not retain teardown error: %v", err)
+	}
+}
+
+func TestCoreCloseCancelsAndWaitsForDiscovery(t *testing.T) {
+	started := make(chan struct{})
+	app, err := core.New(core.Options{Discover: func(ctx context.Context) (core.DiscoverySnapshot, error) {
+		close(started)
+		<-ctx.Done()
+		return core.DiscoverySnapshot{Complete: false}, ctx.Err()
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	discoverDone := make(chan error, 1)
+	go func() {
+		_, err := app.Discover(context.Background())
+		discoverDone <- err
+	}()
+	<-started
+	closeDone := make(chan error, 1)
+	go func() { closeDone <- app.Close() }()
+	select {
+	case err := <-discoverDone:
+		if !errors.Is(err, core.ErrCanceled) && !errors.Is(err, core.ErrClosed) {
+			t.Fatalf("discovery interrupted by Close returned %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not cancel the active discovery")
+	}
+	select {
+	case err := <-closeDone:
+		if err != nil {
+			t.Fatalf("successful discovery teardown returned %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("Close did not wait for discovery teardown")
+	}
+}
+
 func TestShutdownCancelsInFlightSessionOperation(t *testing.T) {
 	blocked := &blockingSession{started: make(chan struct{})}
 	app, err := core.New(core.Options{

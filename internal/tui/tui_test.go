@@ -53,7 +53,7 @@ func (f *fakeRemoteSession) Apps(_ context.Context) ([]remote.App, error) {
 func (f *fakeRemoteSession) AppIcon(_ context.Context, appID string) ([]byte, error) {
 	f.iconCalls = append(f.iconCalls, appID)
 	if appID == f.iconErrID {
-		return nil, errors.New("synthetic icon unavailable")
+		return nil, errors.New("synthetic HTTP 404: app icon missing")
 	}
 	img := image.NewRGBA(image.Rect(0, 0, 24, 24))
 	colors := []color.RGBA{{R: 228, G: 72, B: 84, A: 255}, {R: 50, G: 150, B: 220, A: 255}, {R: 60, G: 190, B: 130, A: 255}}

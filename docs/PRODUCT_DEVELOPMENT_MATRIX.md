@@ -826,3 +826,16 @@ available; do not infer ECP timing or same-item identity from fixtures.
 | Full suite, vet/build, race | PASS — exact source | Go 1.27.5 `go test -p=1 ./... -count=1 -timeout=180s`, `go vet -p=1 ./...`, `go build -p=1 ./...`; race: `pkg/core`, `internal/dlna`, and selected TUI cases passed. |
 | Physical Roku/DLNA, network and terminal graphics | NOT TESTED | No device, LAN or actual receiver used. |
 | Hosted exact-SHA CI/Termux/distribution | PASS — `2a67c46ccff877940e4eb8262c2015bb127f7211` | CI 6/6 ([53236586082](https://github.com/Leonisaurov/castui/actions/runs/53236586082)), Termux Runtime 4/4 ([53236586001](https://github.com/Leonisaurov/castui/actions/runs/53236586001)), distribution 5/5 ([53236585995](https://github.com/Leonisaurov/castui/actions/runs/53236585995)). Feature branch only; no merge/release. |
+
+## Phase LXVI — shared concurrent Close result and F2 app grid
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Core concurrent shutdown | PASS — barrier-backed session fixture | Concurrent/later `Close` waits for teardown and returns the same categorized failure; session `Close` runs exactly once. Successful idempotence, discovery cancellation and shutdown racing late Open are covered. |
+| F2 gallery geometry and focus | PASS — TUI fixture | Shared plan drives grid/list viewport, visible range, cell/icon sizes, hit targets, spatial navigation and icon scheduler. Wide posters scale with height; compact remains list; text focus marker is visible without color. |
+| F2 synthetic app catalog | PASS — 20-app fixture | Duplicate names retain distinct IDs; “Sin icono” makes an actual synthetic 404 and leaves the name/launch fallback. No hover/resize action launches an app. |
+| Current-source PTY output | PASS — real controlling PTY, fixture-only | F2 grid 100x40, compact list 40x18 and controller 100x40; F1 playback 100x40 and 40x18. Raw ANSI and rendered PNGs are in `docs/evidence/castui-lxvi-*`; PTY capture is visual-only. Input and routing are covered separately by deterministic tests. |
+| Local full Go suite / vet / build | PASS — Go 1.27.5 | Serial one-job run; full `go test -p=1 ./...`, `go vet -p=1 ./...`, and `go build -p=1 ./...`. Focused core and TUI race runs PASS. |
+| Physical Roku/DLNA/TV, owner terminal graphics | NOT TESTED | Synthetic fake sessions and local FFmpeg media only. No physical receiver, LAN, real app catalog or terminal graphics backend was used. Kitty/SIXEL app gallery still uses safe text fallback. |
+| Hosted exact-SHA CI/Termux/distribution | PENDING | Runs will be attached after the code checkpoint is pushed. |
+| Next slice | NOT STARTED | Owner review of the F2 design checkpoint; only then continue the already planned staged reusable-core extraction and configurable panel layout. |

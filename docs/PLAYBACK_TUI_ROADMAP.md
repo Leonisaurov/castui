@@ -835,3 +835,17 @@ injection, media-server ownership, queue/history/event policy, and migration of
 TUI state and presentation remain separately staged in
 `docs/core-architecture.md`. F1/F2 behavior and layout are unchanged. No
 physical receiver or LAN is used.
+# Phase LXVI checkpoint — core shutdown and F2 gallery (2027-01-02)
+
+The public core lifecycle fix and F2 launcher visual increment are recorded in
+`docs/PROGRESS.md` and `docs/PRODUCT_DEVELOPMENT_MATRIX.md`. `Core.Close` now
+serializes teardown and shares its final error with concurrent and later
+callers. The app grid uses common geometry for painting, navigation, hits,
+scroll window and visible icon work; the compact launcher remains a list.
+
+Current-source controlling PTY captures and hashes are in
+`docs/evidence/castui-lxvi-pty.md`. They are fixture-only; renderer output is
+not a physical terminal screenshot. Roku, DLNA, TV and terminal graphics on
+hardware remain NOT TESTED. The next phase is still owner review followed by
+the staged public-core extraction and configurable panel layout; this phase
+does not implement that layout.

@@ -255,12 +255,59 @@ type remoteAppPanelRow struct {
 	x1    int
 }
 
+type remoteAppsGridPlan struct {
+	grid        bool
+	columns     int
+	cellWidth   int
+	iconWidth   int
+	iconHeight  int
+	rowsPerPage int
+	startIndex  int
+	endIndex    int
+}
+
+// remoteAppsGridGeometry is shared by rendering, input navigation, hit boxes,
+// scroll-window selection and visible icon scheduling.
+func (m *Model) remoteAppsGridGeometry(innerWidth, contentHeight, total int) remoteAppsGridPlan {
+	plan := remoteAppsGridPlan{columns: 1, rowsPerPage: max(1, contentHeight)}
+	if total <= 0 || contentHeight <= 0 {
+		return plan
+	}
+	plan.grid = m.remoteAppsGridActive(contentHeight)
+	if plan.grid {
+		plan.columns = remoteAppsGridColumns(innerWidth)
+		const gap = 3
+		plan.cellWidth = (innerWidth - gap*(plan.columns-1)) / plan.columns
+		plan.iconWidth = max(1, plan.cellWidth-2)
+		plan.iconHeight = min(12, max(4, contentHeight/2-1))
+		plan.rowsPerPage = max(1, contentHeight/(plan.iconHeight+2))
+	} else {
+		plan.cellWidth = innerWidth
+		plan.iconWidth = 2
+		plan.iconHeight = 1
+	}
+	if plan.grid {
+		selectedRow := m.remoteAppIdx / plan.columns
+		startRow := max(0, selectedRow-plan.rowsPerPage+1)
+		plan.startIndex = startRow * plan.columns
+		plan.endIndex = min(total, plan.startIndex+plan.rowsPerPage*plan.columns)
+	} else {
+		if m.remoteAppIdx >= plan.rowsPerPage {
+			plan.startIndex = m.remoteAppIdx - plan.rowsPerPage + 1
+		}
+		plan.endIndex = min(total, plan.startIndex+plan.rowsPerPage)
+	}
+	return plan
+}
+
 func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remoteAppPanelRow) {
 	if innerWidth < 20 {
 		innerWidth = 20
 	}
 	lines := make([]string, 0, contentHeight)
-	lines = append(lines, infoStyle.Render("APLICACIONES"))
+	if !m.remoteAppMode {
+		lines = append(lines, infoStyle.Render("APLICACIONES"))
+	}
 	var rows []remoteAppPanelRow
 	if !m.remoteAppMode {
 		caps := m.liveRemoteCaps()
@@ -277,60 +324,54 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 	} else if len(m.remoteAppList) == 0 {
 		lines = append(lines, mutedStyle.Render("El TV no informó apps."), "", mutedStyle.Render("Esc vuelve al mando"))
 	} else {
-		countLabel := fmt.Sprintf("%d aplicaciones", len(m.remoteAppList))
-		if m.remoteAppUsesTextFallback() {
-			countLabel = fmt.Sprintf("%d apps · iconos texto", len(m.remoteAppList))
-		}
-		lines = append(lines, mutedStyle.Render(m.truncate(countLabel, innerWidth-2)), "")
-		if cols := remoteAppsGridColumns(innerWidth); m.remoteAppsGridActive(contentHeight) {
-			rowsPerPage := max(1, (contentHeight-3)/4)
-			selectedRow := m.remoteAppIdx / cols
-			startRow := max(0, selectedRow-rowsPerPage+1)
-			start := startRow * cols
-			end := min(len(m.remoteAppList), start+rowsPerPage*cols)
-			gapW := 3
-			cellW := (innerWidth - gapW*(cols-1)) / cols
-			for rowStart := start; rowStart < end; rowStart += cols {
+		plan := m.remoteAppsGridGeometry(innerWidth, contentHeight, len(m.remoteAppList))
+		if plan.grid {
+			const gap = 3
+			for rowStart := plan.startIndex; rowStart < plan.endIndex; rowStart += plan.columns {
 				y0 := len(lines)
-				var iconsTop, iconsBottom, labels []string
-				for col := 0; col < cols && rowStart+col < end; col++ {
+				icons := make([][]string, 0, plan.columns)
+				labels := make([]string, 0, plan.columns)
+				for col := 0; col < plan.columns && rowStart+col < plan.endIndex; col++ {
 					i := rowStart + col
 					app := m.remoteAppList[i]
-					icon := m.remoteAppIconCellSize(app.ID, min(8, cellW-2), 2)
-					label := m.truncate(appLabel(app), cellW-2)
+					icons = append(icons, strings.Split(m.remoteAppIconCellSize(app.ID, plan.iconWidth, plan.iconHeight), "\n"))
+					label := "  " + appLabel(app)
 					if i == m.remoteAppIdx {
-						label = btnFocus.Render(label)
-						icon = btnFocus.Render(icon)
+						marker := "▶ "
+						if m.isASCII() {
+							marker = "> "
+						}
+						label = marker + appLabel(app)
+						label = btnFocus.Render(m.truncate(label, plan.cellWidth))
+					} else {
+						label = m.truncate(label, plan.cellWidth)
 					}
-					iconRows := strings.Split(icon, "\n")
-					iconTop := iconRows[0]
-					iconBottom := ""
-					if len(iconRows) > 1 {
-						iconBottom = iconRows[1]
-					}
-					iconsTop = append(iconsTop, padTo(iconTop, cellW))
-					iconsBottom = append(iconsBottom, padTo(iconBottom, cellW))
-					labels = append(labels, padTo(label, cellW))
-					x0 := col * (cellW + gapW)
-					x1 := min(innerWidth-1, x0+cellW-1)
-					rows = append(rows, remoteAppPanelRow{index: i, id: app.ID, line: y0, end: y0 + 2, x0: x0, x1: x1})
+					labels = append(labels, padTo(label, plan.cellWidth))
+					x0 := col * (plan.cellWidth + gap)
+					x1 := min(innerWidth-1, x0+plan.cellWidth-1)
+					rows = append(rows, remoteAppPanelRow{index: i, id: app.ID, line: y0, end: y0 + plan.iconHeight + 1, x0: x0, x1: x1})
 				}
-				lines = append(lines, strings.Join(iconsTop, " │ "), strings.Join(iconsBottom, " │ "), strings.Join(labels, " │ "), "")
+				for line := 0; line < plan.iconHeight; line++ {
+					cells := make([]string, 0, len(icons))
+					for _, icon := range icons {
+						part := ""
+						if line < len(icon) {
+							part = icon[line]
+						}
+						cells = append(cells, padTo(part, plan.cellWidth))
+					}
+					lines = append(lines, strings.Join(cells, " │ "))
+				}
+				lines = append(lines, strings.Join(labels, " │ "), "")
 			}
 		} else {
-			maxRows := max(1, contentHeight-4)
-			start := 0
-			if m.remoteAppIdx >= maxRows {
-				start = m.remoteAppIdx - maxRows + 1
-			}
-			end := min(len(m.remoteAppList), start+maxRows)
-			for i := start; i < end; i++ {
+			for i := plan.startIndex; i < plan.endIndex; i++ {
 				app := m.remoteAppList[i]
 				icon := m.remoteAppIconCell(app.ID)
 				label := m.truncate(appLabel(app), innerWidth-9)
 				prefix := "  "
 				if i == m.remoteAppIdx {
-					prefix = "› "
+					prefix = "▶ "
 					if m.isASCII() {
 						prefix = "> "
 					}
@@ -341,7 +382,6 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 				lines = append(lines, prefix+icon+" "+label)
 			}
 		}
-		lines = append(lines, "")
 	}
 	for len(lines) < contentHeight {
 		lines = append(lines, "")
@@ -436,6 +476,7 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 	if compact && innerWidth > remoteBodyW {
 		innerWidth = remoteBodyW
 	}
+	plan := m.remoteAppsGridGeometry(innerWidth, contentHeight, len(m.remoteAppList))
 	panel, rows := m.remoteAppsPanel(innerWidth, contentHeight)
 	outerWidth := lipgloss.Width(panel)
 	originX := max(0, (m.width-outerWidth)/2)
@@ -448,10 +489,22 @@ func (m *Model) remoteAppsPage(tb *tab, compact bool) string {
 	}
 	m.remoteLayout.Store(l)
 	help := "↑/↓ mover · Enter abrir · Esc mando"
+	if plan.grid {
+		help = "Flechas mover · Enter abrir · Esc mando"
+	}
 	if m.isASCII() {
 		help = "arriba/abajo mover - Enter abrir - Esc mando"
+		if plan.grid {
+			help = "flechas mover - Enter abrir - Esc mando"
+		}
 	}
-	count := fmt.Sprintf("%d disponibles", len(m.remoteAppList))
+	count := fmt.Sprintf("%d apps", len(m.remoteAppList))
+	if plan.endIndex > plan.startIndex {
+		count = fmt.Sprintf("%d apps · %d–%d de %d", len(m.remoteAppList), plan.startIndex+1, plan.endIndex, len(m.remoteAppList))
+	}
+	if m.remoteAppUsesTextFallback() {
+		count += " · iconos texto"
+	}
 	if m.remoteAppErr != "" {
 		count = "No se pudo cargar la lista"
 	} else if !m.remoteAppLoaded {
