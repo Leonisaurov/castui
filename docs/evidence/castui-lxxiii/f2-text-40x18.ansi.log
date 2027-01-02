@@ -1,0 +1,13 @@
+]11;?[c]11;?[c=== RUN   TestPTYF2RemoteDesign
+[?2026$p[?2027$p[>4m[?1049h[?25l[?5W[?2004h[?1002h[?1006h[>4;2m[>1u[?u[H[2J[30;46;1m1 CastTestReceiverA ●[38;2;107;114;128;49;22m │ +[m
+[38;2;209;213;219m Cast  F1 [38;2;107;114;128m  ·  [30;46;1m[Remote Control  F2][m
+[38;2;209;213;219m Settings  F3 [m
+[38;2;249;250;251;1mMando[38;2;107;114;128;22m  ·  CastTestRec…[m
+[36mConectado - ctrl+d desconectar  ·  Roku…[m
+[36mtexto (local)[?7l[m
+[KConsulta: café 日本語_[?7h[7;23H
+[38;2;107;114;128mEnter enviar · Esc cerrar[m
+[38;2;107;114;128mCtrl+U limpiar · Ctrl+D directo[m[?7l[7d[KPr_[?7h[7;4Hueb_[5d[36mDesconectado - ctrl+r reintentar - b em[m[9;15H[K[>4m[<1u[9B[?1049l[?25h[?2004l[?1002l[?1003l[?1006l    pty_playback_test.go:289: real F2 text PTY 40x18: Ctrl+U + Prueba + Backspace produced local buffer "Prueb"; remote commands=0
+    pty_playback_test.go:291: real F2 PTY visual capture 40x18; synthetic Roku session; app picker fixture=false; text fixture=true; apps=0; ID18 HTTP 404 observed=false; input confined to local fake session
+--- PASS: TestPTYF2RemoteDesign (4.58s)
+PASS
