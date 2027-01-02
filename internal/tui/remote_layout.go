@@ -22,19 +22,29 @@ import (
 // 1-cell horizontal padding around the body, so a body cell (bx,by) lands at
 // screen (originX+2+bx, originY+1+by).
 type remoteLayout struct {
-	bodyW     int
-	bodyH     int
-	dpadSlot  int
-	compact   bool
-	screenW   int
-	screenH   int
-	rows      []remoteRow // button rows, body-relative
-	seek      remoteSeekGeom
-	appOnly   bool
-	appHits   []remoteAppHit
-	originX   int // absolute shell origin (set by the embedding view)
-	originY   int
-	hasOrigin bool
+	bodyW         int
+	bodyH         int
+	yTop          int
+	yDpadUp       int
+	yDpadMid      int
+	yDpadDown     int
+	yTransport    int
+	yStopVol      int
+	yLabels       int
+	ySeek         int
+	yVolume       int
+	sectionLabels bool
+	dpadSlot      int
+	compact       bool
+	screenW       int
+	screenH       int
+	rows          []remoteRow // button rows, body-relative
+	seek          remoteSeekGeom
+	appOnly       bool
+	appHits       []remoteAppHit
+	originX       int // absolute shell origin (set by the embedding view)
+	originY       int
+	hasOrigin     bool
 }
 
 // remoteAppHit is a visible application row from the latest rendered frame.
@@ -279,20 +289,35 @@ func computeRemoteLayoutForWidth(leftTime, rightTime string, w int) *remoteLayou
 // geometry deliberately places every primary button and the progress bar in
 // the same nine-line body, so focus and hit targets remain inside the viewport.
 func computeRemoteLayoutForSize(leftTime, rightTime string, w, h int, compact bool) *remoteLayout {
+	return computeRemoteLayoutWithOptions(leftTime, rightTime, w, h, compact, true, 0)
+}
+
+func computeRemoteLayoutWithOptions(leftTime, rightTime string, w, h int, compact, sectionLabels bool, requestedBodyHeight int) *remoteLayout {
 	if w < remoteMinBodyW {
 		w = remoteMinBodyW
 	}
-	l := &remoteLayout{bodyW: w, compact: compact}
+	l := &remoteLayout{bodyW: w, compact: compact, sectionLabels: sectionLabels}
 	if compact {
 		l.bodyH = compactBodyH
+		l.yTop, l.yDpadUp, l.yDpadMid, l.yDpadDown = compactYTop, compactYDpadUp, compactYDpadMid, compactYDpadDown
+		l.yTransport, l.yStopVol, l.ySeek, l.yVolume = compactYTransport, compactYStopVol, compactYSeek, compactYSeek
 	} else {
-		l.bodyH = bodyYVolume + 1
-	}
-	yTop, yDpadUp, yDpadMid, yDpadDown := bodyYTop, bodyYDpadUp, bodyYDpadMid, bodyYDpadDown
-	yTransport, yStopVol, ySeek := bodyYTransport, bodyYStopVol, bodyYSeek
-	if compact {
-		yTop, yDpadUp, yDpadMid, yDpadDown = compactYTop, compactYDpadUp, compactYDpadMid, compactYDpadDown
-		yTransport, yStopVol, ySeek = compactYTransport, compactYStopVol, compactYSeek
+		l.yTop, l.yDpadUp, l.yDpadMid, l.yDpadDown = bodyYTop, bodyYDpadUp, bodyYDpadMid, bodyYDpadDown
+		baseTransport, baseStop, baseSeek, baseVolume := 9, 10, 12, 13
+		baseHeight := baseVolume + 1
+		if sectionLabels {
+			baseTransport, baseStop, baseSeek, baseVolume = bodyYTransport, bodyYStopVol, bodyYSeek, bodyYVolume
+			baseHeight = baseVolume + 1
+		}
+		extra := max(0, min(14, requestedBodyHeight-baseHeight))
+		gapA, gapB := extra/3, extra/3
+		gapC := extra - gapA - gapB
+		l.yTransport = baseTransport + gapA
+		l.yStopVol = baseStop + gapA + gapB
+		l.yLabels = l.yStopVol + 1
+		l.ySeek = baseSeek + gapA + gapB + gapC
+		l.yVolume = l.ySeek + 1
+		l.bodyH = max(baseHeight, requestedBodyHeight)
 	}
 	row := func(y int, ids []string, slot, off int) {
 		r := remoteRow{bodyY: y}
@@ -303,17 +328,17 @@ func computeRemoteLayoutForSize(leftTime, rightTime string, w, h int, compact bo
 		l.rows = append(l.rows, r)
 	}
 	// top row: 3 slots of w/3=12
-	row(yTop, []string{"back", "home", "info"}, w/3, 0)
+	row(l.yTop, []string{"back", "home", "info"}, w/3, 0)
 	dpadSlot := min(12, max(dpadSlotW, w/3))
 	l.dpadSlot = dpadSlot
 	// dpad: centred dpadCols*dpadSlot block (empty slots included so the
 	// renderer reproduces the spacer cells from the same description)
-	row(yDpadUp, []string{"", "up", ""}, dpadSlot, (w-dpadCols*dpadSlot)/2)
-	row(yDpadMid, []string{"left", "ok", "right"}, dpadSlot, (w-dpadCols*dpadSlot)/2)
-	row(yDpadDown, []string{"", "down", ""}, dpadSlot, (w-dpadCols*dpadSlot)/2)
+	row(l.yDpadUp, []string{"", "up", ""}, dpadSlot, (w-dpadCols*dpadSlot)/2)
+	row(l.yDpadMid, []string{"left", "ok", "right"}, dpadSlot, (w-dpadCols*dpadSlot)/2)
+	row(l.yDpadDown, []string{"", "down", ""}, dpadSlot, (w-dpadCols*dpadSlot)/2)
 	// transport + stop rows: 5 slots of w/5=7
-	row(yTransport, []string{"prev", "rew", "playpause", "ff", "next"}, w/5, 0)
-	row(yStopVol, []string{"stop", "volminus", "mute", "volplus", "unmute"}, w/5, 0)
+	row(l.yTransport, []string{"prev", "rew", "playpause", "ff", "next"}, w/5, 0)
+	row(l.yStopVol, []string{"stop", "volminus", "mute", "volplus", "unmute"}, w/5, 0)
 	// seek line: "<left> <bar> <right>" — widths are terminal cells.
 	leftW := lipgloss.Width(leftTime)
 	rightW := lipgloss.Width(rightTime)
@@ -325,7 +350,7 @@ func computeRemoteLayoutForSize(leftTime, rightTime string, w, h int, compact bo
 		barW = w
 	}
 	l.seek = remoteSeekGeom{
-		bodyY: ySeek, barX0: leftW + 1, barX1: leftW + barW,
+		bodyY: l.ySeek, barX0: leftW + 1, barX1: leftW + barW,
 		barW: barW, leftW: leftW, rightW: rightW,
 	}
 	return l

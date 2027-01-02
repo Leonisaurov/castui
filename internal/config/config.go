@@ -247,23 +247,31 @@ type Appearance struct {
 	// workbench. Empty values normalize to the built-in player/files/remote
 	// arrangement. It contains no device identity or session state.
 	WorkbenchPanels WorkbenchPanels `json:"workbench_panels,omitempty"`
+	// RemoteSectionLabels toggles decorative grouping rows on the remote
+	// controls. The default is compact labels off; button names remain.
+	RemoteSectionLabels bool `json:"remote_section_labels,omitempty"`
+	// RemoteGalleryDividers toggles separators between application tiles.
+	// The default is off; spacing and hit geometry stay unchanged.
+	RemoteGalleryDividers bool `json:"remote_gallery_dividers,omitempty"`
 	// Theme names a future palette; empty is the built-in theme.
 	Theme string `json:"theme,omitempty"`
 }
 
 // WorkbenchPanels stores a reversible presentation preference for the
-// modular workbench. RemoteWidth is the inner terminal-cell width; FilesHeight
-// is the requested file-panel height. Zero selects defaults.
+// modular workbench. RemoteWidth is the inner terminal-cell width;
+// RemoteHeight is the requested remote body height; FilesHeight is the
+// requested file-panel height. Zero selects defaults.
 type WorkbenchPanels struct {
-	RemoteSide  string `json:"remote_side,omitempty"`
-	RemoteWidth int    `json:"remote_width,omitempty"`
-	FilesHeight int    `json:"files_height,omitempty"`
-	HideFiles   bool   `json:"hide_files,omitempty"`
-	HideRemote  bool   `json:"hide_remote,omitempty"`
+	RemoteSide   string `json:"remote_side,omitempty"`
+	RemoteWidth  int    `json:"remote_width,omitempty"`
+	RemoteHeight int    `json:"remote_height,omitempty"`
+	FilesHeight  int    `json:"files_height,omitempty"`
+	HideFiles    bool   `json:"hide_files,omitempty"`
+	HideRemote   bool   `json:"hide_remote,omitempty"`
 }
 
 func DefaultWorkbenchPanels() WorkbenchPanels {
-	return WorkbenchPanels{RemoteSide: "right", RemoteWidth: 32, FilesHeight: 10}
+	return WorkbenchPanels{RemoteSide: "right", RemoteWidth: 32, RemoteHeight: 22, FilesHeight: 10}
 }
 
 func NormalizeWorkbenchPanels(v WorkbenchPanels) WorkbenchPanels {
@@ -275,6 +283,10 @@ func NormalizeWorkbenchPanels(v WorkbenchPanels) WorkbenchPanels {
 		v.RemoteWidth = d.RemoteWidth
 	}
 	v.RemoteWidth = max(24, min(48, v.RemoteWidth))
+	if v.RemoteHeight == 0 {
+		v.RemoteHeight = d.RemoteHeight
+	}
+	v.RemoteHeight = max(14, min(28, v.RemoteHeight))
 	if v.FilesHeight == 0 {
 		v.FilesHeight = d.FilesHeight
 	}

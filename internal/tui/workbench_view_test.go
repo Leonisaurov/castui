@@ -39,11 +39,12 @@ func TestModularWorkbenchUsesOneFramePlanWithoutResizeActions(t *testing.T) {
 			if l := m.layout(); l == nil || l.originX != plan.Remote.X || l.originY != plan.Remote.Y {
 				t.Fatalf("remote hit geometry differs from the shared frame plan: remote=%+v plan=%+v", l, plan)
 			}
-			if l := m.layout(); l == nil || l.compact || l.bodyH != bodyYVolume+1 {
+			if l := m.layout(); l == nil || l.compact || l.bodyH != config.DefaultWorkbenchPanels().RemoteHeight {
 				t.Fatalf("tall modular controller did not use its available height: %+v", l)
 			}
-			remoteLines := strings.Split(stripANSI(m.remoteBodyWith(m.layout(), m.tab())), "\n")
-			labels := stripANSI(remoteLines[bodyYLabels])
+			layout := m.layout()
+			remoteLines := strings.Split(stripANSI(m.remoteBodyWith(layout, m.tab())), "\n")
+			labels := stripANSI(remoteLines[layout.yLabels])
 			for _, label := range []string{"PARAR", "VOL", "MUDO", "AUDIO"} {
 				if !strings.Contains(labels, label) {
 					t.Fatalf("remote control label %q missing or overlapped: %q", label, labels)
@@ -287,7 +288,9 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	update(t, m, key("tab"))
 	update(t, m, key("right"))
 	update(t, m, key("tab"))
-	update(t, m, key("right"))
+	update(t, m, key("right")) // taller remote draft
+	update(t, m, key("tab"))
+	update(t, m, key("right")) // taller files panel draft
 	if got := update(t, m, key("c")); got != nil || m.layoutEditOpen {
 		t.Fatalf("confirm failed: cmd=%t open=%t err=%q", got != nil, m.layoutEditOpen, m.layoutEditErr)
 	}
@@ -295,7 +298,7 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if loaded.Appearance.WorkbenchPanels.RemoteSide != "left" || loaded.Appearance.WorkbenchPanels.RemoteWidth != 34 || loaded.Appearance.WorkbenchPanels.FilesHeight != 11 {
+	if loaded.Appearance.WorkbenchPanels.RemoteSide != "left" || loaded.Appearance.WorkbenchPanels.RemoteWidth != 34 || loaded.Appearance.WorkbenchPanels.RemoteHeight != 23 || loaded.Appearance.WorkbenchPanels.FilesHeight != 11 {
 		t.Fatalf("confirmed layout was not persisted: %+v", loaded.Appearance.WorkbenchPanels)
 	}
 	m.View()
@@ -304,7 +307,7 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	}
 	m.layoutEditOpen = true
 	m.layoutEditDraft = config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels)
-	m.layoutEditSelected = 3
+	m.layoutEditSelected = 4
 	update(t, m, key("enter"))
 	if got := update(t, m, key("c")); got != nil || m.layoutEditOpen {
 		t.Fatalf("hide-files confirmation failed: cmd=%t err=%q", got != nil, m.layoutEditErr)
@@ -319,7 +322,7 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	m.browserOpen = false
 	m.layoutEditOpen = true
 	m.layoutEditDraft = config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels)
-	m.layoutEditSelected = 4
+	m.layoutEditSelected = 5
 	update(t, m, key("enter"))
 	update(t, m, key("c"))
 	m.View()
@@ -332,7 +335,7 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	m.layoutEditOpen = true
 	m.layoutEditDraft = config.DefaultWorkbenchPanels()
 	m.layoutEditSelected = 0
-	for i := 0; i < 3; i++ {
+	for i := 0; i < 4; i++ {
 		update(t, m, key("tab"))
 	}
 	update(t, m, key("enter"))
@@ -346,6 +349,133 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 	update(t, m, key("esc"))
 	if len(session.calls) != 0 {
 		t.Fatalf("preview/reset/cancel issued remote actions: %v", session.calls)
+	}
+}
+
+func TestWorkbenchLayoutEditorSmallResizeKeepsCancelVisible(t *testing.T) {
+	for _, size := range [][2]int{{30, 12}, {20, 10}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, session := newInlineRemoteModel(t, 120, 45)
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.tab().workspace.mode = workspaceCast
+			m.View()
+			update(t, m, key("e"))
+			update(t, m, key("right"))
+			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			content := stripANSI(m.View().Content)
+			lines := strings.Split(content, "\n")
+			if len(lines) > size[1] {
+				t.Fatalf("small editor emitted %d rows for %dx%d", len(lines), size[0], size[1])
+			}
+			visibleExit := false
+			for row, line := range lines {
+				if lipgloss.Width(line) > size[0] {
+					t.Fatalf("small editor row %d is %d cells for %dx%d: %q", row, lipgloss.Width(line), size[0], size[1], line)
+				}
+				if strings.Contains(strings.ToLower(line), "esc") && strings.Contains(strings.ToLower(line), "cancel") {
+					visibleExit = true
+				}
+			}
+			if !visibleExit {
+				t.Fatalf("small editor has no visible cancel instruction: %q", content)
+			}
+			before := m.layoutEditDraft
+			update(t, m, key("right")) // controls hidden at this size must not mutate draft state
+			if m.layoutEditDraft != before {
+				t.Fatalf("tiny editor accepted invisible edit: before=%+v after=%+v", before, m.layoutEditDraft)
+			}
+			if got := update(t, m, key("esc")); got != nil || m.layoutEditOpen {
+				t.Fatalf("visible Esc did not cancel tiny editor: cmd=%t open=%t", got != nil, m.layoutEditOpen)
+			}
+			if len(session.calls) != 0 {
+				t.Fatalf("small editor resize/input sent remote calls: %v", session.calls)
+			}
+		})
+	}
+}
+
+func TestRemoteHeightAndDecorativeSectionRowsShareRenderedGeometry(t *testing.T) {
+	m, session := newInlineRemoteModel(t, 100, 40)
+	m.tab().workspace.mode = workspaceRemote
+	m.cfgAppearance.WorkbenchLayout = "classic"
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.cfgAppearance.RemoteSectionLabels = false
+	content := stripANSI(m.remoteView())
+	l := m.layout()
+	if l == nil || l.bodyH != 22 || len(strings.Split(stripANSI(m.remoteBodyWith(l, m.tab())), "\n")) != 22 {
+		t.Fatalf("default remote should use the taller 22-row body: layout=%+v", l)
+	}
+	if strings.Contains(content, "REPRODUCCIÓN") || strings.Contains(content, "VOLUMEN") || strings.Contains(content, "PROGRESO") {
+		t.Fatalf("decorative section rows should be absent by default: %q", content)
+	}
+	if l.yTransport <= l.yDpadDown || l.yStopVol <= l.yTransport || l.ySeek <= l.yLabels || l.yVolume <= l.ySeek {
+		t.Fatalf("remote controls overlap or order changed: %+v", l)
+	}
+	var home remoteCell
+	for _, row := range l.rows {
+		if row.bodyY == l.yTop {
+			for _, cell := range row.items {
+				if cell.id == "home" {
+					home = cell
+				}
+			}
+		}
+	}
+	_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: l.originX + 2 + home.x0, Y: l.originY + 1 + l.yTop, Action: tuiMousePress, Button: tuiMouseLeft}))
+	runCmd(t, cmd)
+	if len(session.calls) != 1 || session.calls[0] != "home" {
+		t.Fatalf("Home hit did not use the dynamic rendered row: %v", session.calls)
+	}
+
+	m.cfgAppearance.RemoteSectionLabels = true
+	withLabels := stripANSI(m.remoteBodyWith(m.beginRemoteLayoutForWidth(m.tab(), 32), m.tab()))
+	for _, label := range []string{"REPRODUCCIÓN", "VOLUMEN", "PROGRESO"} {
+		if !strings.Contains(withLabels, label) {
+			t.Fatalf("opt-in decorative label %q missing", label)
+		}
+	}
+
+	for _, height := range []int{14, 22, 28} {
+		m.cfgAppearance.WorkbenchPanels.RemoteHeight = height
+		l := m.beginRemoteLayoutForWidth(m.tab(), 32)
+		rows := strings.Split(stripANSI(m.remoteBodyWith(l, m.tab())), "\n")
+		wantHeight := max(height, bodyYVolume+1) // opt-in section labels require their three extra rows
+		if len(rows) != wantHeight || l.bodyH != wantHeight {
+			t.Fatalf("configured remote height %d rendered as %d rows (body=%d)", height, len(rows), l.bodyH)
+		}
+		for _, id := range []string{"home", "up", "ok", "down", "playpause", "stop", "volminus", "mute", "volplus"} {
+			found := false
+			for _, row := range l.rows {
+				for _, cell := range row.items {
+					found = found || cell.id == id
+				}
+			}
+			if !found {
+				t.Fatalf("height %d removed hit geometry for %s", height, id)
+			}
+		}
+	}
+}
+
+func TestFullRemoteFitsHeightWithTallDefaultAndNoDecorativeRows(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 100, 24)
+	m.tab().workspace.mode = workspaceRemote
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.cfgAppearance.RemoteSectionLabels = false
+	content := stripANSI(m.remoteView())
+	lines := strings.Split(content, "\n")
+	if len(lines) > m.height {
+		t.Fatalf("F2 rendered %d rows into a %d-row viewport: layout=%+v\n%s", len(lines), m.height, m.layout(), content)
+	}
+	l := m.layout()
+	if l == nil || l.bodyH != 18 {
+		t.Fatalf("F2 did not shrink its preferred tall remote for the reserved footer/header: %+v", l)
+	}
+	for _, want := range []string{"( OK )", "PARAR", "VOL+", "Esc"} {
+		if !strings.Contains(content, want) {
+			t.Fatalf("height-adapted F2 lost %q: %q", want, content)
+		}
 	}
 }
 

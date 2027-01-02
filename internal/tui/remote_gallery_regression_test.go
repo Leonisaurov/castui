@@ -43,6 +43,37 @@ func TestInlineRemoteAppsPageFitsAfterResizeWithWorkspaceChrome(t *testing.T) {
 	}
 }
 
+func TestGalleryDividersAreOptionalWithoutChangingVisibleHits(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 100, 40)
+	m.tab().workspace.mode = workspaceRemote
+	m.remoteAppMode, m.remoteAppLoaded = true, true
+	m.remoteAppList = []remote.App{{ID: "a", Name: "Noticias"}, {ID: "b", Name: "Cine"}, {ID: "c", Name: "Música"}}
+	m.cfgAppearance.RemoteAppsView = "grid"
+	m.cfgAppearance.RemoteGalleryDividers = false
+	plain := stripANSI(m.remoteAppsPage(m.tab(), false))
+	plainHits := append([]remoteAppHit(nil), m.layout().appHits...)
+	labelLine := func(view string) string {
+		for _, line := range strings.Split(view, "\n") {
+			if strings.Contains(line, "Noticias") {
+				return line
+			}
+		}
+		return ""
+	}
+	if line := labelLine(plain); line == "" || strings.Count(line, "│") != 4 {
+		t.Fatalf("default gallery should use open spacing between cards: %q\n%s", line, plain)
+	}
+	m.cfgAppearance.RemoteGalleryDividers = true
+	divided := stripANSI(m.remoteAppsPage(m.tab(), false))
+	dividedHits := m.layout().appHits
+	if line := labelLine(divided); line == "" || strings.Count(line, "│") <= strings.Count(labelLine(plain), "│") {
+		t.Fatalf("opt-in gallery dividers were not rendered in tile row %q:\n%s", line, divided)
+	}
+	if fmt.Sprint(plainHits) != fmt.Sprint(dividedHits) {
+		t.Fatalf("decorative dividers changed click geometry: before=%v after=%v", plainHits, dividedHits)
+	}
+}
+
 func TestRemoteAppPageIdentityAndLaunchUseRemoteTarget(t *testing.T) {
 	m, _ := newTestModel(t)
 	m.width, m.height = 60, 30
@@ -411,10 +442,11 @@ func TestRemoteGalleryClickCoordinatesAcrossCompactAndGridFrames(t *testing.T) {
 							needle = "T TestApp"
 						}
 					}
-					x := strings.Index(line, needle)
-					if x < 0 {
+					byteX := strings.Index(line, needle)
+					if byteX < 0 {
 						t.Fatalf("painted %s not found in line %q", which, line)
 					}
+					x := lipgloss.Width(line[:byteX]) // map UTF-8 glyphs to terminal cells
 					_, cmd := m.handleRemoteMouse(tuiMouseMsg{X: x, Y: y, Action: tuiMousePress, Button: tuiMouseLeft})
 					if cmd == nil {
 						t.Fatalf("click on painted %s missed in %dx%d; hits=%+v line=%q", which, size[0], size[1], m.layout().appHits, line)

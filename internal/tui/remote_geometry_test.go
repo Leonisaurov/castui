@@ -192,6 +192,7 @@ func TestDedicatedRemoteUsesSpaceAndNamesControlGroups(t *testing.T) {
 	for _, tc := range []struct{ width, want int }{{40, remoteBodyW}, {80, 64}, {100, 52}, {160, 52}} {
 		m, _ := newTestModel(t)
 		m.width = tc.width
+		m.cfgAppearance.RemoteSectionLabels = true // this assertion specifically covers opt-in headings
 		if got := m.remoteFullBodyWidth(); got != tc.want {
 			t.Fatalf("remote width at terminal %d = %d, want %d", tc.width, got, tc.want)
 		}

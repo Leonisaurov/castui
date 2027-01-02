@@ -97,7 +97,7 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Fatal("F1 did not accept the generated local frame")
 	}
 	var workbenchRemote *fakeRemoteSession
-	if os.Getenv("CASTUI_PTY_WORKBENCH") == "1" {
+	if os.Getenv("CASTUI_PTY_WORKBENCH") == "1" || os.Getenv("CASTUI_PTY_LAYOUT_EDITOR_TINY") == "1" {
 		// A second, in-memory remote adapter exposes the preset's right-hand
 		// controls. It shares the synthetic Roku identity but never touches the
 		// loopback playback receiver or the host network.
@@ -131,7 +131,11 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 	if _, err := p.Run(); err != nil {
 		t.Fatal(err)
 	}
-	if expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE"); expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
+	expected := os.Getenv("CASTUI_PTY_EXPECT_SIZE")
+	if finalExpected := os.Getenv("CASTUI_PTY_EXPECT_FINAL_SIZE"); finalExpected != "" {
+		expected = finalExpected
+	}
+	if expected != "" && expected != fmt.Sprintf("%dx%d", m.width, m.height) {
 		t.Fatalf("PTY reported %dx%d, expected %s", m.width, m.height, expected)
 	}
 	if os.Getenv("CASTUI_PTY_WORKBENCH_INTERACT") == "1" {
@@ -147,6 +151,13 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 			t.Fatalf("layout editor preview escaped into saved config or remote: open=%t saved=%+v remote=%v", m.layoutEditOpen, m.cfgAppearance.WorkbenchPanels, workbenchRemote)
 		}
 		t.Logf("real PTY layout editor %dx%d: draft preview rendered; saved panel geometry unchanged; remote commands=%d", m.width, m.height, len(workbenchRemote.calls))
+		return
+	}
+	if os.Getenv("CASTUI_PTY_LAYOUT_EDITOR_TINY") == "1" {
+		if m.layoutEditOpen || len(workbenchRemote.calls) != 0 {
+			t.Fatalf("tiny-editor PTY escape did not cancel safely: open=%t remote=%v", m.layoutEditOpen, workbenchRemote.calls)
+		}
+		t.Logf("real PTY tiny layout editor %dx%d: cancel instruction captured before Escape; Escape closed editor; remote commands=0", m.width, m.height)
 		return
 	}
 	if tb.q.Len() != 2 || tb.q.Index() != 0 || !m.autoAdvance {

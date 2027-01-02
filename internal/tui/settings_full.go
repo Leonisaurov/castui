@@ -148,6 +148,20 @@ func (m *Model) currentWorkbenchLayout() string {
 	return config.NormalizeWorkbenchLayout(m.cfgAppearance.WorkbenchLayout)
 }
 
+func (m *Model) currentRemoteSectionLabels() string {
+	if m.cfgAppearance.RemoteSectionLabels {
+		return "sí"
+	}
+	return "no"
+}
+
+func (m *Model) currentRemoteGalleryDividers() string {
+	if m.cfgAppearance.RemoteGalleryDividers {
+		return "sí"
+	}
+	return "no"
+}
+
 func cycleWorkbenchLayout(cur string, delta int) string {
 	values := []string{"classic", "modular"}
 	idx := 0
@@ -306,7 +320,7 @@ func (m *Model) closeFullSettings() {
 func (m *Model) fullSettingsRowCount() int {
 	switch m.fullSettingsTab {
 	case fullTabAppearance:
-		return 6
+		return 9
 	case fullTabPlayback:
 		return 2
 	case fullTabKeybindings:
@@ -390,6 +404,12 @@ func (m *Model) fullSettingsAdjust(delta int) tea.Cmd {
 			} else {
 				m.fullSettingsMsg = "distribución principal: clásica"
 			}
+		} else if m.fullSettingsIdx == 7 {
+			m.cfgAppearance.RemoteSectionLabels = !m.cfgAppearance.RemoteSectionLabels
+			m.fullSettingsMsg = "rótulos agrupados del mando: " + m.currentRemoteSectionLabels()
+		} else if m.fullSettingsIdx == 8 {
+			m.cfgAppearance.RemoteGalleryDividers = !m.cfgAppearance.RemoteGalleryDividers
+			m.fullSettingsMsg = "separadores de aplicaciones: " + m.currentRemoteGalleryDividers()
 		}
 		m.saveConfig()
 		if m.fullSettingsErr != "" {
@@ -667,6 +687,8 @@ func (m *Model) fullSettingsRows(inner int) []string {
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 4, "fotograma del dispositivo", m.currentDeviceVideoArtwork(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 5, "backend del dispositivo", m.currentDeviceImageBackend(), inner))
 		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 6, "distribución principal", m.currentWorkbenchLayout(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 7, "rótulos del mando", m.currentRemoteSectionLabels(), inner))
+		rows = append(rows, m.fullSettingsRow(m.fullSettingsIdx == 8, "separadores de apps", m.currentRemoteGalleryDividers(), inner))
 		// Keep preference rows as compact content. The
 		// old renderer hint consumed the last line at 40x18 and pushed Settings
 		// outside the viewport; global inheritance is already explicit in both

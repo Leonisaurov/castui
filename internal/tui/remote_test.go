@@ -107,7 +107,7 @@ func TestRokuReplayOccupiesPhysicalSlotOnlyWhenAdvertised(t *testing.T) {
 		t.Fatal("Roku ECP fixture did not advertise Instant Replay")
 	}
 	l := m.beginRemoteLayoutForWidth(m.tab(), 60)
-	row := l.rowAt(bodyYTransport)
+	row := l.rowAt(l.yTransport)
 	if row == nil {
 		t.Fatal("physical playback row missing")
 	}
@@ -134,7 +134,7 @@ func TestReplaySlotIsAbsentWhenReceiverDoesNotAdvertiseIt(t *testing.T) {
 	m, rs := newRokuModel(t)
 	rs.omitReplay = true
 	l := m.beginRemoteLayoutForWidth(m.tab(), 60)
-	row := l.rowAt(bodyYTransport)
+	row := l.rowAt(l.yTransport)
 	if row == nil {
 		t.Fatal("physical playback row missing")
 	}

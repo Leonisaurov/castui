@@ -1,17 +1,19 @@
 import fcntl, os, pty, select, signal, struct, sys, termios, time
 w,h,mode,out=map(str,sys.argv[1:5]); w=int(w);h=int(h)
-m,s=pty.openpty(); fcntl.ioctl(s,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0)); pid=os.fork()
+initial_w,initial_h=(120,45) if mode=='f1-layout-editor-tiny' else (w,h)
+m,s=pty.openpty(); fcntl.ioctl(s,termios.TIOCSWINSZ,struct.pack('HHHH',initial_h,initial_w,0,0)); pid=os.fork()
 if pid==0:
  os.setsid(); fcntl.ioctl(s,termios.TIOCSCTTY,0)
  for fd in (0,1,2): os.dup2(s,fd)
- os.close(m); os.close(s); e=os.environ.copy(); e.pop('NO_COLOR', None); e.update({'CASTUI_PTY_EXPECT_SIZE':f'{w}x{h}','CASTUI_PTY_VISUAL_ONLY':'1','GOCACHE':'/workspace/.tools/castui-cache','GOPATH':'/workspace/.tools/castui-gopath','GOMODCACHE':'/workspace/.tools/castui-gopath/pkg/mod','GOMAXPROCS':'1','GOMEMLIMIT':'1GiB','TERM':'xterm-256color','COLORTERM':'truecolor'})
+ os.close(m); os.close(s); e=os.environ.copy(); e.pop('NO_COLOR', None); e.update({'CASTUI_PTY_EXPECT_SIZE':f'{initial_w}x{initial_h}','CASTUI_PTY_EXPECT_FINAL_SIZE':f'{w}x{h}','CASTUI_PTY_VISUAL_ONLY':'1','GOCACHE':'/workspace/.tools/castui-cache','GOPATH':'/workspace/.tools/castui-gopath','GOMODCACHE':'/workspace/.tools/castui-gopath/pkg/mod','GOMAXPROCS':'1','GOMEMLIMIT':'1GiB','TERM':'xterm-256color','COLORTERM':'truecolor'})
  test='TestPTYF2RemoteDesign' if mode.startswith('f2') else 'TestPTYF1SyntheticRokuPlayback'
  if mode.startswith('f2'):
   e['CASTUI_PTY_REMOTE']='1'
   if mode != 'f2-controller': e['CASTUI_PTY_REMOTE_APPS']='1'
  else: e['CASTUI_PTY_PLAYBACK']='1'
- if mode.startswith('f1-workbench') or mode=='f1-layout-editor': e['CASTUI_PTY_WORKBENCH']='1'
+ if mode.startswith('f1-workbench') or mode in ('f1-layout-editor','f1-layout-editor-tiny'): e['CASTUI_PTY_WORKBENCH']='1'
  if mode=='f1-layout-editor': e['CASTUI_PTY_LAYOUT_EDITOR']='1'
+ if mode=='f1-layout-editor-tiny': e['CASTUI_PTY_LAYOUT_EDITOR_TINY']='1'
  if mode == 'f1-workbench-files': e['CASTUI_PTY_WORKBENCH_INTERACT']='1'
  binary=os.environ.get('CASTUI_PTY_TEST_BIN', './.castui-tui-pty.test')
  os.execve(binary,[binary,'-test.v','-test.count=1','-test.run','^'+test+'$'],e)
@@ -24,10 +26,13 @@ while time.time()<end:
 # keep the active screen before terminating test process
 open(out,'wb').write(data)
 try:
- if mode == 'f1-layout-editor':
+ if mode in ('f1-layout-editor','f1-layout-editor-tiny'):
   os.write(m,b'e')
   time.sleep(0.2)
   os.write(m,b'\x1b[C')
+  if mode=='f1-layout-editor-tiny':
+   fcntl.ioctl(m,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0))
+   os.kill(pid,signal.SIGWINCH)
  elif mode == 'f1-workbench-files': os.write(m,b'\x06\x1b[B\r')
  else: os.write(m,b'\t' if mode=='f2' else b'\x1b[C')
 except OSError: pass
@@ -38,6 +43,12 @@ while time.time()<end:
   try: data.extend(os.read(m,65536))
   except OSError: break
 prefix=bytes(data); open(out,'wb').write(prefix)
+if mode=='f1-layout-editor-tiny' and not (b'Esc cancela' in prefix or b'Esc cancel' in prefix):
+ raise SystemExit('tiny editor did not visibly render its Escape cancellation instruction before input')
+if mode=='f1-layout-editor-tiny':
+ try: os.write(m,b'\x1b')
+ except OSError: pass
+ time.sleep(0.35)
 try: os.write(m,b'q')
 except OSError: pass
 end=time.time()+8; st=None

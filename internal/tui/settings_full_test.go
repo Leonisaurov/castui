@@ -204,6 +204,43 @@ func TestFullSettingsWorkbenchLayoutPersistsAndRestores(t *testing.T) {
 	}
 }
 
+func TestFullSettingsCanToggleRemoteSectionLabels(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m, _ := newTestModel(t)
+	m.fullSettingsTab = fullTabAppearance
+	m.fullSettingsIdx = 7
+	if m.cfgAppearance.RemoteSectionLabels {
+		t.Fatal("decorative remote group labels should default off")
+	}
+	if cmd := m.fullSettingsAdjust(1); cmd != nil || !m.cfgAppearance.RemoteSectionLabels {
+		t.Fatalf("Appearance setting did not enable remote group labels: cmd=%t labels=%t", cmd != nil, m.cfgAppearance.RemoteSectionLabels)
+	}
+	loaded, err := config.Load()
+	if err != nil || !loaded.Appearance.RemoteSectionLabels {
+		t.Fatalf("remote label preference did not persist: labels=%t err=%v", loaded.Appearance.RemoteSectionLabels, err)
+	}
+	if !strings.Contains(m.fullSettingsView(), "rótulos del mando") {
+		t.Fatal("remote label preference is not visible in Appearance settings")
+	}
+}
+
+func TestFullSettingsCanToggleGalleryDividers(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	m, _ := newTestModel(t)
+	m.fullSettingsTab = fullTabAppearance
+	m.fullSettingsIdx = 8
+	if m.cfgAppearance.RemoteGalleryDividers {
+		t.Fatal("gallery dividers should default off")
+	}
+	if cmd := m.fullSettingsAdjust(1); cmd != nil || !m.cfgAppearance.RemoteGalleryDividers {
+		t.Fatalf("Appearance setting did not enable gallery dividers: cmd=%t enabled=%t", cmd != nil, m.cfgAppearance.RemoteGalleryDividers)
+	}
+	loaded, err := config.Load()
+	if err != nil || !loaded.Appearance.RemoteGalleryDividers {
+		t.Fatalf("gallery divider preference did not persist: enabled=%t err=%v", loaded.Appearance.RemoteGalleryDividers, err)
+	}
+}
+
 func TestFullSettingsKeybindingCaptureConflictAndReset(t *testing.T) {
 	m, _ := newTestModel(t)
 	update(t, m, key("C"))

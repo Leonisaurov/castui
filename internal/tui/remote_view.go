@@ -93,7 +93,7 @@ func (m *Model) remoteView() string {
 	frame := controller
 	var appRows []remoteAppPanelRow
 	if showSidePanel {
-		panel, rows := m.remoteAppsPanel(32, bodyYVolume+1)
+		panel, rows := m.remoteAppsPanel(32, l.bodyH)
 		frame = lipgloss.JoinHorizontal(lipgloss.Top, controller, "  ", panel)
 		appRows = rows
 	}
@@ -327,6 +327,10 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 		plan := m.remoteAppsGridGeometry(innerWidth, contentHeight, len(m.remoteAppList))
 		if plan.grid {
 			const gap = 3
+			divider := "   "
+			if m.cfgAppearance.RemoteGalleryDividers {
+				divider = " │ "
+			}
 			for rowStart := plan.startIndex; rowStart < plan.endIndex; rowStart += plan.columns {
 				y0 := len(lines)
 				icons := make([][]string, 0, plan.columns)
@@ -356,16 +360,33 @@ func (m *Model) remoteAppsPanel(innerWidth, contentHeight int) (string, []remote
 				}
 				for line := 0; line < plan.iconHeight; line++ {
 					cells := make([]string, 0, len(icons))
-					for _, icon := range icons {
+					for col, icon := range icons {
 						part := ""
 						if line < len(icon) {
 							part = icon[line]
 						}
-						cells = append(cells, padTo(part, plan.cellWidth))
+						if rowStart+col == m.remoteAppIdx {
+							frame := "│"
+							if m.isASCII() {
+								frame = "|"
+							}
+							cells = append(cells, infoStyle.Render(frame)+padTo(part, max(1, plan.cellWidth-2))+infoStyle.Render(frame))
+						} else {
+							cells = append(cells, padTo(part, plan.cellWidth))
+						}
 					}
-					lines = append(lines, strings.Join(cells, " │ "))
+					lines = append(lines, strings.Join(cells, divider))
 				}
-				lines = append(lines, strings.Join(labels, " │ "), "")
+				for col := range labels {
+					if rowStart+col == m.remoteAppIdx {
+						label := m.truncate("▶ "+appLabel(m.remoteAppList[rowStart+col]), max(1, plan.cellWidth-2))
+						if m.isASCII() {
+							label = m.truncate("> "+appLabel(m.remoteAppList[rowStart+col]), max(1, plan.cellWidth-2))
+						}
+						labels[col] = infoStyle.Render("│") + btnFocus.Render(padTo(label, max(1, plan.cellWidth-2))) + infoStyle.Render("│")
+					}
+				}
+				lines = append(lines, strings.Join(labels, divider), "")
 			}
 		} else {
 			for i := plan.startIndex; i < plan.endIndex; i++ {
@@ -847,13 +868,11 @@ func (m *Model) configureReplaySlot(l *remoteLayout) {
 	if l == nil || caps == nil || !caps.Supported(remote.CmdReplay) {
 		return
 	}
-	for _, y := range []int{bodyYTransport, compactYTransport} {
-		if row := l.rowAt(y); row != nil {
-			for i := range row.items {
-				if row.items[i].id == "prev" {
-					row.items[i].id = "replay"
-					return
-				}
+	if row := l.rowAt(l.yTransport); row != nil {
+		for i := range row.items {
+			if row.items[i].id == "prev" {
+				row.items[i].id = "replay"
+				return
 			}
 		}
 	}
@@ -905,7 +924,7 @@ func (m *Model) beginRemoteLayoutForWidth(tb *tab, bodyW int) *remoteLayout {
 		pos = tb.state.Position
 		dur = m.duration(tb)
 	}
-	l := computeRemoteLayoutForWidth(formatDuration(pos), formatDurationOrDash(dur), bodyW)
+	l := m.computeConfiguredRemoteLayout(formatDuration(pos), formatDurationOrDash(dur), bodyW, false)
 	m.configureReplaySlot(l)
 	return l
 }
@@ -916,9 +935,29 @@ func (m *Model) beginRemoteLayoutForSize(tb *tab, bodyW, bodyH int, compact bool
 		pos = tb.state.Position
 		dur = m.duration(tb)
 	}
-	l := computeRemoteLayoutForSize(formatDuration(pos), formatDurationOrDash(dur), bodyW, bodyH, compact)
+	l := m.computeConfiguredRemoteLayout(formatDuration(pos), formatDurationOrDash(dur), bodyW, compact)
 	m.configureReplaySlot(l)
 	return l
+}
+
+func (m *Model) remoteBodyHeight() int {
+	height := config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels).RemoteHeight
+	// Full-screen F2 also owns a two-row destination heading, shell borders and
+	// a help row. Reserve those rows first so the remote can be shorter without
+	// clipping its help.
+	if m.height > 0 {
+		maxBody := max(14, m.height-6)
+		height = min(height, maxBody)
+	}
+	return height
+}
+
+func (m *Model) computeConfiguredRemoteLayout(leftTime, rightTime string, bodyW int, compact bool) *remoteLayout {
+	if compact {
+		return computeRemoteLayoutWithOptions(leftTime, rightTime, bodyW, compactBodyH, true, false, compactBodyH)
+	}
+	height := m.remoteBodyHeight()
+	return computeRemoteLayoutWithOptions(leftTime, rightTime, bodyW, height, false, m.cfgAppearance.RemoteSectionLabels, height)
 }
 
 // remoteBodyWith renders the remote body FROM the layout: every button row
@@ -936,19 +975,19 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 		w = remoteBodyW
 	}
 	if l.compact {
-		lines := make([]string, compactBodyH)
+		lines := make([]string, l.bodyH)
 		lines[compactYLCD1] = m.lcdLine1(tb, w)
 		lines[compactYLCD2] = m.lcdLine2(tb, w)
-		for _, y := range []int{compactYTop, compactYDpadUp, compactYDpadMid, compactYDpadDown, compactYTransport, compactYStopVol} {
+		for _, y := range []int{l.yTop, l.yDpadUp, l.yDpadMid, l.yDpadDown, l.yTransport, l.yStopVol} {
 			lines[y] = m.renderLayoutRow(tb, l.rowAt(y), w, true)
 		}
-		lines[compactYSeek] = m.seekLineWith(l, tb)
+		lines[l.ySeek] = m.seekLineWith(l, tb)
 		for i := range lines {
 			lines[i] = m.padWidth(lines[i], w)
 		}
 		return strings.Join(lines, "\n")
 	}
-	lines := make([]string, bodyYVolume+1)
+	lines := make([]string, l.bodyH)
 	// IR window + LED row
 	g := m.glyphs()
 	led := g.ledOff
@@ -971,15 +1010,18 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	// The D-pad cluster is recognizable by shape; repeating a "navigation"
 	// heading above it adds visual noise without improving the control map.
 	lines[3] = ""
-	lines[bodyYTop] = m.renderLayoutRow(tb, l.rowAt(bodyYTop), w)
+	lines[l.yTop] = m.renderLayoutRow(tb, l.rowAt(l.yTop), w)
 	lines[5] = ""
-	lines[bodyYDpadUp] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadUp), w)
-	lines[bodyYDpadMid] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadMid), w)
-	lines[bodyYDpadDown] = m.renderLayoutRow(tb, l.rowAt(bodyYDpadDown), w)
-	lines[9] = m.remoteGroupLabel("REPRODUCCIÓN", w)
-	lines[bodyYTransport] = m.renderLayoutRow(tb, l.rowAt(bodyYTransport), w)
-	lines[11] = m.remoteGroupLabel("VOLUMEN", w)
-	lines[bodyYStopVol] = m.renderLayoutRow(tb, l.rowAt(bodyYStopVol), w)
+	lines[l.yDpadUp] = m.renderLayoutRow(tb, l.rowAt(l.yDpadUp), w)
+	lines[l.yDpadMid] = m.renderLayoutRow(tb, l.rowAt(l.yDpadMid), w)
+	lines[l.yDpadDown] = m.renderLayoutRow(tb, l.rowAt(l.yDpadDown), w)
+	if l.sectionLabels {
+		lines[l.yTransport-1] = m.remoteGroupLabel("REPRODUCCIÓN", w)
+		lines[l.yStopVol-1] = m.remoteGroupLabel("VOLUMEN", w)
+		lines[l.ySeek-1] = m.remoteGroupLabel("PROGRESO", w)
+	}
+	lines[l.yTransport] = m.renderLayoutRow(tb, l.rowAt(l.yTransport), w)
+	lines[l.yStopVol] = m.renderLayoutRow(tb, l.rowAt(l.yStopVol), w)
 	// Text labels under the stop/vol row, centred in that row's cells.
 	volMinus := "VOL\u2212"
 	if m.isASCII() {
@@ -989,11 +1031,10 @@ func (m *Model) remoteBodyWith(l *remoteLayout, tb *tab) string {
 	if !m.isASCII() {
 		labels[1] = "VOL−"
 	}
-	lines[bodyYLabels] = m.renderLayoutLabels(l.rowAt(bodyYStopVol), labels, w)
+	lines[l.yLabels] = m.renderLayoutLabels(l.rowAt(l.yStopVol), labels, w)
 	// seek bar + volume meter
-	lines[14] = m.remoteGroupLabel("PROGRESO", w)
-	lines[bodyYSeek] = m.seekLineWith(l, tb)
-	lines[bodyYVolume] = m.volumeLine(tb, w)
+	lines[l.ySeek] = m.seekLineWith(l, tb)
+	lines[l.yVolume] = m.volumeLine(tb, w)
 	for i := range lines {
 		lines[i] = m.padWidth(lines[i], w)
 	}

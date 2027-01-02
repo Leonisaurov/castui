@@ -65,10 +65,30 @@ func (m *Model) effectiveWorkbenchPanels() config.WorkbenchPanels {
 }
 
 func (m *Model) workbenchLayoutEditorView() string {
+	// A layout editor is entered from a wide preset, but a live terminal can
+	// shrink underneath it. Keep the exit action visible at every usable size;
+	// suspend edits until there is room to show the controls and preview.
+	if m.layoutEditorCompact() {
+		lines := []string{"EDITAR DISTRIBUCIÓN", "Vista suspendida", "Esc cancela · agranda para editar"}
+		if m.isASCII() {
+			lines = []string{"EDIT LAYOUT", "Preview paused", "Esc cancel - enlarge to edit"}
+		}
+		if m.width <= 0 || m.height <= 0 {
+			return ""
+		}
+		if len(lines) > m.height {
+			lines = lines[:m.height]
+		}
+		for i := range lines {
+			lines[i] = m.truncate(lines[i], m.width)
+		}
+		return strings.Join(lines, "\n")
+	}
 	p := config.NormalizeWorkbenchPanels(m.layoutEditDraft)
 	values := []string{
 		"Mando: " + map[bool]string{true: "izquierda", false: "derecha"}[p.RemoteSide == "left"],
 		fmt.Sprintf("Ancho del mando: %d celdas", p.RemoteWidth),
+		fmt.Sprintf("Alto del mando: %d filas", p.RemoteHeight),
 		fmt.Sprintf("Alto de archivos: %d filas", p.FilesHeight),
 		"Panel de archivos: " + map[bool]string{true: "oculto", false: "visible"}[p.HideFiles],
 		"Mando: " + map[bool]string{true: "oculto", false: "visible"}[p.HideRemote],
@@ -89,9 +109,9 @@ func (m *Model) workbenchLayoutEditorView() string {
 	if p.HideRemote {
 		lines = append(lines, "PREVISUALIZACIÓN: REPRODUCTOR A TODO EL ANCHO")
 	} else if p.RemoteSide == "left" {
-		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [MANDO %d] [REPRODUCTOR %d]", p.RemoteWidth+6, max(0, m.width-p.RemoteWidth-7)))
+		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [MANDO %d × %d] [REPRODUCTOR %d]", p.RemoteWidth+6, p.RemoteHeight+2, max(0, m.width-p.RemoteWidth-7)))
 	} else {
-		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [REPRODUCTOR %d] [MANDO %d]", max(0, m.width-p.RemoteWidth-7), p.RemoteWidth+6))
+		lines = append(lines, fmt.Sprintf("PREVISUALIZACIÓN: [REPRODUCTOR %d] [MANDO %d × %d]", max(0, m.width-p.RemoteWidth-7), p.RemoteWidth+6, p.RemoteHeight+2))
 	}
 	if p.HideFiles {
 		lines = append(lines, "Archivos: ocultos (abre el explorador con la tecla configurada).")
@@ -104,7 +124,7 @@ func (m *Model) workbenchLayoutEditorView() string {
 	if m.layoutEditErr != "" {
 		lines = append(lines, "", m.layoutEditErr)
 	}
-	width := max(40, min(max(40, m.width-4), 90))
+	width := min(90, max(40, m.width-4))
 	panel := m.panelStyle(true).Width(width).Render(strings.Join(lines, "\n"))
 	// The editor replaces a larger live workbench frame. Publish a complete
 	// terminal rectangle so previous artwork/status rows are erased by the
@@ -123,6 +143,10 @@ func (m *Model) workbenchLayoutEditorView() string {
 		frame = frame[:termH]
 	}
 	return strings.Join(frame, "\n")
+}
+
+func (m *Model) layoutEditorCompact() bool {
+	return m.width < 48 || m.height < 16
 }
 
 func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
@@ -149,12 +173,15 @@ func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
 		m.workbench = nil
 		return m, nil
 	}
+	if m.layoutEditorCompact() {
+		return m, nil
+	}
 	if key == "up" || key == "shift+tab" {
-		m.layoutEditSelected = (m.layoutEditSelected + 4) % 5
+		m.layoutEditSelected = (m.layoutEditSelected + 5) % 6
 		return m, nil
 	}
 	if key == "down" || key == "tab" {
-		m.layoutEditSelected = (m.layoutEditSelected + 1) % 5
+		m.layoutEditSelected = (m.layoutEditSelected + 1) % 6
 		return m, nil
 	}
 	delta := 0
@@ -180,10 +207,12 @@ func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
 	case 1:
 		p.RemoteWidth += 2 * delta
 	case 2:
-		p.FilesHeight += delta
+		p.RemoteHeight += delta
 	case 3:
-		p.HideFiles = !p.HideFiles
+		p.FilesHeight += delta
 	case 4:
+		p.HideFiles = !p.HideFiles
+	case 5:
 		p.HideRemote = !p.HideRemote
 	}
 	m.layoutEditDraft = config.NormalizeWorkbenchPanels(p)
@@ -261,12 +290,12 @@ func (m *Model) renderModularWorkbench(b *strings.Builder, tb *tab) {
 	var remotePanel string
 	var remoteLayout *remoteLayout
 	if !panels.HideRemote && m.showRemoteInline {
-		remoteLayout = m.beginRemoteLayoutForSize(tb, remoteBodyW, bodyYVolume+1, false)
+		remoteLayout = m.beginRemoteLayoutForSize(tb, remoteBodyW, m.remoteBodyHeight(), false)
 		remotePanel = m.shellForModeWidth(remoteBodyW).Render(m.remoteBodyWith(remoteLayout, tb))
 	} else if !panels.HideRemote {
 		m.remoteLayout.Store(nil)
 		placeholder := []string{"MANDO", "", "Pulsa g para activar", "los controles remotos.", "", "La vista no abre", "ni controla sesiones."}
-		for len(placeholder) < bodyYVolume+1 {
+		for len(placeholder) < m.remoteBodyHeight() {
 			placeholder = append(placeholder, "")
 		}
 		remotePanel = m.shellForModeWidth(remoteBodyW).Render(strings.Join(placeholder, "\n"))
