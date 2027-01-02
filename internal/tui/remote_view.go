@@ -957,7 +957,13 @@ func (m *Model) computeConfiguredRemoteLayout(leftTime, rightTime string, bodyW 
 		return computeRemoteLayoutWithOptions(leftTime, rightTime, bodyW, compactBodyH, true, false, compactBodyH)
 	}
 	height := m.remoteBodyHeight()
-	return computeRemoteLayoutWithOptions(leftTime, rightTime, bodyW, height, false, m.cfgAppearance.RemoteSectionLabels, height)
+	sectionLabels := m.cfgAppearance.RemoteSectionLabels
+	// Decorative headings need three additional rows. If F2 is close to the
+	// viewport floor, omit them instead of letting the shell/footer overflow.
+	if sectionLabels && m.height > 0 && m.height-6 < bodyYVolume+1 {
+		sectionLabels = false
+	}
+	return computeRemoteLayoutWithOptions(leftTime, rightTime, bodyW, height, false, sectionLabels, height)
 }
 
 // remoteBodyWith renders the remote body FROM the layout: every button row

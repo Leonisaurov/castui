@@ -479,6 +479,24 @@ func TestFullRemoteFitsHeightWithTallDefaultAndNoDecorativeRows(t *testing.T) {
 	}
 }
 
+func TestFullRemoteSuppressesOptionalRowsWhenViewportCannotFitThem(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 100, 21)
+	m.tab().workspace.mode = workspaceRemote
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.cfgAppearance.RemoteSectionLabels = true
+	content := stripANSI(m.remoteView())
+	lines := strings.Split(content, "\n")
+	if len(lines) > m.height {
+		t.Fatalf("optional labels overflowed F2: rows=%d height=%d\n%s", len(lines), m.height, content)
+	}
+	if strings.Contains(content, "REPRODUCCIÓN") || strings.Contains(content, "VOLUMEN") || strings.Contains(content, "PROGRESO") {
+		t.Fatalf("optional labels should be suppressed below their minimum body height: %+v\n%s", m.layout(), content)
+	}
+	if m.layout() == nil || m.layout().bodyH != 15 {
+		t.Fatalf("controller body did not use the available 15 rows: %+v", m.layout())
+	}
+}
+
 func TestWorkbenchFilesPanelSelectsThenExplicitlyPlays(t *testing.T) {
 	m, remoteSession := newInlineRemoteModel(t, 100, 40)
 	m.cfgAppearance.WorkbenchLayout = "modular"
