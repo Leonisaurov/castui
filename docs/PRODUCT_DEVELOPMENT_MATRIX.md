@@ -923,3 +923,18 @@ available; do not infer ECP timing or same-item identity from fixtures.
 Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
 
 The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.
+
+## Phase LXXIII — protocol-gated remote text and compact editor
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Suspended editor | PASS — TUI fixture | At 40x18, 30x12 and 20x10, Escape remains active; commit/reset, navigation and mouse cannot mutate/save the draft. Widening resumes the exact draft. No remote commands. |
+| F2 height and compact text surface | PASS — TUI + controlling PTY | F2 allocates available height after chrome and reserves a text row/surface. Captures at 160x50 controller and 100x40/40x18 text. |
+| Local text editing | PASS — TUI + PTY | Unicode printable text remains local; Ctrl+U, Backspace, bounded byte length, and atomic control/multiline rejection. PTY `Prueba` then Backspace leaves `Prueb`, remote commands=0. |
+| Roku ECP direct actions | PASS — loopback adapter/TUI fixtures | Distinct Backspace and Enter endpoints; direct mode requires all exact commands and is opt-in. ECP cannot reveal focused-TV text field, so text capability is PARTIAL and an inline caveat remains. No physical Roku validation. |
+| Android IME | PASS — capability fixture | Uses batch CmdText only when IME is negotiated. No inferred remote Backspace/Submit and no claimed direct mode. |
+| Failure, cancel and privacy | PASS — TUI fixtures | No automatic retry, direct actions serialized, cancellation/device switch clears queued work and ignores stale results; payload is not logged or persisted. |
+| Current-source PTY artifacts | PASS — synthetic | `docs/evidence/castui-lxxiii/`: raw ANSI/log and PNG for F1 modular player/controller/files, F2 controller, and F2 text wide/compact. FFmpeg synthetic MP4 and loopback/in-memory devices only. |
+| Full Go suite / race / vet / build | PASS — workspace cap | `go test -p=1 ./... -count=1 -timeout=180s`, selected race, `go vet -p=1 ./...`, and `go build -p=1 ./...`. Detailed command output recorded in the evidence report. |
+| Physical devices, TV text focus, LAN and physical terminal graphics | NOT TESTED | No physical device, LAN, or terminal image protocol was used. |
+| Next slice | NOT STARTED | Explicit pointer-driven panel move/resize inside reversible editor; keep preview/confirm/cancel and shared hit geometry. |

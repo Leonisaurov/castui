@@ -526,6 +526,12 @@ type Model struct {
 	// matched against remoteDeviceID so stale async replies drop.
 	remoteTextOpen    bool
 	remoteTextInput   string
+	remoteTextDirect  bool
+	remoteTextBusy    bool
+	remoteTextQueue   []remoteTextAction
+	remoteTextGen     uint64
+	remoteTextDevice  string
+	remoteTextCancel  context.CancelFunc
 	remoteAppList     []remote.App
 	remoteAppLoaded   bool
 	remoteAppIdx      int
@@ -1294,6 +1300,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		if msg.err != nil {
+			if msg.sensitive {
+				m.remoteErr = "respuesta de texto incierta; el televisor pudo recibir parte del contenido"
+				m.setNotice("texto: respuesta incierta; revisa el televisor antes de volver a enviar", noticeWarn)
+				return m, nil
+			}
 			m.remoteErr = msg.err.Error()
 			m.debugf("REMOTE device=%s %s failed: %v", msg.deviceID, msg.label, msg.err)
 			return m, nil
@@ -1302,6 +1313,28 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.remoteLast = msg.label
 		m.debugf("REMOTE device=%s sent %s", msg.deviceID, msg.label)
 		return m, nil
+
+	case remoteTextActionMsg:
+		if msg.gen != m.remoteTextGen || msg.deviceID != m.remoteDeviceID || msg.deviceID != m.remoteTextDevice {
+			return m, nil
+		}
+		m.remoteTextBusy = false
+		if m.remoteTextCancel != nil {
+			m.remoteTextCancel()
+			m.remoteTextCancel = nil
+		}
+		if msg.err != nil {
+			// Do not expose adapter diagnostics or retry a text action: a failed
+			// HTTP/protocol response may have arrived after the receiver applied it.
+			m.remoteTextQueue = nil
+			m.remoteTextDirect = false
+			m.setNotice("texto directo: respuesta incierta; revisa el televisor antes de continuar", noticeWarn)
+			return m, nil
+		}
+		if len(m.remoteTextQueue) > 0 {
+			m.remoteTextQueue = m.remoteTextQueue[1:]
+		}
+		return m, m.startRemoteTextAction()
 
 	case remoteAppsMsg:
 		// Same stale-first rule as remoteOpenedMsg: a reply for another
@@ -1565,6 +1598,11 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) updateMouse(mouse tuiMouseMsg) (tea.Model, tea.Cmd) {
+	// Text entry is a modal local/direct surface. Pointer input cannot fall
+	// through to the remote underneath and accidentally launch an action.
+	if m.remoteTextInputActive() {
+		return m, nil
+	}
 	if tb := m.tab(); tb != nil && tb.seek != nil && tb.seek.drag != nil {
 		g := *tb.seek.drag
 		switch mouse.Action {

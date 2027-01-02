@@ -49,7 +49,12 @@ const (
 	CmdInput       Command = "input"
 	CmdDigit       Command = "digit" // argument: "0".."9"
 	CmdText        Command = "text"  // argument: text payload
-	CmdLaunchApp   Command = "launch_app"
+	// Text navigation is separate from the D-pad and Select/Back commands.
+	// Adapters advertise these only when their text-entry protocol semantics
+	// are explicit and independently implemented.
+	CmdTextBackspace Command = "text_backspace"
+	CmdTextSubmit    Command = "text_submit"
+	CmdLaunchApp     Command = "launch_app"
 )
 
 // Caps is the capability advertisement of a remote session. Adapters report
@@ -108,6 +113,8 @@ func (c Caps) Supported(cmd Command) bool {
 		return c.Input
 	case CmdText:
 		return c.TextInput
+	case CmdTextBackspace, CmdTextSubmit:
+		return false // never inferred from the coarse IME flag
 	case CmdLaunchApp:
 		return c.AppLaunch
 	}

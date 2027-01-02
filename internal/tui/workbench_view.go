@@ -155,6 +155,13 @@ func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
 		m.layoutEditErr = ""
 		return m, nil
 	}
+	// Once the live terminal is below the editor's usable viewport, Escape
+	// is the only actionable control. In particular, hidden commit/reset
+	// shortcuts must neither persist nor replace the draft. The draft resumes
+	// unchanged if the terminal grows again.
+	if m.layoutEditorCompact() {
+		return m, nil
+	}
 	if key == "r" {
 		m.layoutEditDraft = config.DefaultWorkbenchPanels()
 		m.layoutEditErr = ""
@@ -171,9 +178,6 @@ func (m *Model) workbenchLayoutEditorKey(key string) (tea.Model, tea.Cmd) {
 		m.layoutEditOpen = false
 		m.layoutEditErr = ""
 		m.workbench = nil
-		return m, nil
-	}
-	if m.layoutEditorCompact() {
 		return m, nil
 	}
 	if key == "up" || key == "shift+tab" {

@@ -986,3 +986,24 @@ Next: protocol-gated keyboard text entry/deletion/submit for Roku and Android ad
 Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
 
 The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.
+
+## Phase LXXIII — text entry and suspended editor
+
+F2 local text editing is the default. Roku ECP direct text actions are
+capability-gated as separately advertised text, Backspace, and Submit commands;
+ECP cannot report whether the receiver has a focused text field, so the UI
+states that limitation. Android uses only the negotiated IME batch command and
+does not claim remote deletion or Submit. Input rejects control/multiline paste,
+limits payload size, avoids logging/persisting text, serializes explicit direct
+commands, and does not retry failures. Escape/device change cancels and
+invalidates queued or late results.
+
+The reversible layout editor suspends below 48x16. Only visible Escape can act
+while suspended; commit/reset/mouse and other edit keys are ignored, and a
+subsequent resize restores the unchanged draft. F2 uses available height and
+reserves a visible text-entry surface at compact sizes. Real controlling-PTY
+ANSI and PNG fixtures are versioned in `docs/evidence/castui-lxxiii/`.
+Physical devices and terminal graphics remain NOT TESTED. Next: qualify
+explicit pointer-driven panel move/resize within the existing reversible editor
+and shared hit geometry; do not begin free drag/drop, GUI/APK, or native image
+placement until their own lifecycle gates are met.

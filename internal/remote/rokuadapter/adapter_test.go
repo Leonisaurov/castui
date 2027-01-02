@@ -157,7 +157,7 @@ func splitHostPort(t *testing.T, raw string) (string, int) {
 func TestCapsAdvertiseTextDigitLaunch(t *testing.T) {
 	sess, _ := connectFake(t)
 	caps := sess.Caps()
-	for _, cmd := range []remote.Command{remote.CmdText, remote.CmdDigit, remote.CmdLaunchApp, remote.CmdHome, remote.CmdReplay} {
+	for _, cmd := range []remote.Command{remote.CmdText, remote.CmdTextBackspace, remote.CmdTextSubmit, remote.CmdDigit, remote.CmdLaunchApp, remote.CmdHome, remote.CmdReplay} {
 		if !caps.Supported(cmd) {
 			t.Errorf("caps do not support %s", cmd)
 		}
@@ -168,6 +168,41 @@ func TestCapsAdvertiseTextDigitLaunch(t *testing.T) {
 	}
 	if _, ok := sess.(remote.AppLister); !ok {
 		t.Fatal("session must implement remote.AppLister")
+	}
+	status, ok := sess.(remote.CapabilityReporter)
+	if !ok {
+		t.Fatal("session must explain ECP text-key limitations")
+	}
+	textStatus := status.CapabilityStatus(remote.CmdText)
+	if textStatus.State != remote.CapabilityPartial || !strings.Contains(textStatus.Reason, "campo de texto enfocado") {
+		t.Fatalf("ECP text focus limitation not represented honestly: %+v", textStatus)
+	}
+}
+
+func TestTextBackspaceAndSubmitStayDistinctFromRemoteBackAndSelect(t *testing.T) {
+	sess, f := connectFake(t)
+	for _, step := range []struct {
+		cmd  remote.Command
+		path string
+	}{
+		{remote.CmdTextBackspace, "/keypress/Backspace"},
+		{remote.CmdTextSubmit, "/keypress/Enter"},
+		{remote.CmdBack, "/keypress/Back"},
+		{remote.CmdOK, "/keypress/Select"},
+	} {
+		if err := sess.Send(context.Background(), step.cmd, ""); err != nil {
+			t.Fatalf("%s: %v", step.cmd, err)
+		}
+	}
+	got := f.postList()
+	want := []string{"/keypress/Backspace", "/keypress/Enter", "/keypress/Back", "/keypress/Select"}
+	if len(got) != len(want) {
+		t.Fatalf("ECP keys=%v want=%v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("ECP keys=%v want=%v", got, want)
+		}
 	}
 }
 

@@ -30,24 +30,26 @@ const ProtocolName = protocol
 // an entry are unsupported by this adapter and must surface as
 // ErrUnsupported.
 var commandKey = map[remote.Command]string{
-	remote.CmdUp:          "Up",
-	remote.CmdDown:        "Down",
-	remote.CmdLeft:        "Left",
-	remote.CmdRight:       "Right",
-	remote.CmdOK:          "Select",
-	remote.CmdHome:        "Home",
-	remote.CmdBack:        "Back",
-	remote.CmdInfo:        "Info",
-	remote.CmdReplay:      "InstantReplay",
-	remote.CmdVolUp:       "VolumeUp",
-	remote.CmdVolDown:     "VolumeDown",
-	remote.CmdMute:        "VolumeMute",
-	remote.CmdPlay:        "Play",
-	remote.CmdPause:       "Pause",
-	remote.CmdRewind:      "Rev",
-	remote.CmdFastForward: "Fwd",
-	remote.CmdPowerOn:     "PowerOn",
-	remote.CmdPowerOff:    "PowerOff",
+	remote.CmdUp:            "Up",
+	remote.CmdDown:          "Down",
+	remote.CmdLeft:          "Left",
+	remote.CmdRight:         "Right",
+	remote.CmdOK:            "Select",
+	remote.CmdHome:          "Home",
+	remote.CmdBack:          "Back",
+	remote.CmdInfo:          "Info",
+	remote.CmdReplay:        "InstantReplay",
+	remote.CmdTextBackspace: "Backspace",
+	remote.CmdTextSubmit:    "Enter",
+	remote.CmdVolUp:         "VolumeUp",
+	remote.CmdVolDown:       "VolumeDown",
+	remote.CmdMute:          "VolumeMute",
+	remote.CmdPlay:          "Play",
+	remote.CmdPause:         "Pause",
+	remote.CmdRewind:        "Rev",
+	remote.CmdFastForward:   "Fwd",
+	remote.CmdPowerOn:       "PowerOn",
+	remote.CmdPowerOff:      "PowerOff",
 }
 
 // sentCommands are the commands Send honours with a bare keypress (one
@@ -67,6 +69,7 @@ var commandOrder = []remote.Command{
 	remote.CmdPlay, remote.CmdPause, remote.CmdRewind, remote.CmdFastForward, remote.CmdReplay,
 	remote.CmdPowerOn, remote.CmdPowerOff,
 	remote.CmdDigit, remote.CmdText, remote.CmdLaunchApp,
+	remote.CmdTextBackspace, remote.CmdTextSubmit,
 }
 
 // SupportedCommands is the adapter's precise command-level support: exactly
@@ -199,6 +202,23 @@ func (s *session) Caps() remote.Caps {
 		AppLaunch:    true,
 		Commands:     SupportedCommands(),
 	}
+}
+
+// CapabilityStatus reports the ECP text limitation precisely: the adapter
+// can issue printable keypresses, but Roku does not expose whether an
+// on-screen text field currently owns keyboard focus.
+func (s *session) CapabilityStatus(cmd remote.Command) remote.CapabilityStatus {
+	if s.State() == remote.StateDisconnected {
+		return remote.CapabilityStatus{State: remote.CapabilityUnavailable, Transport: protocol, Reason: "mando desconectado"}
+	}
+	if cmd == remote.CmdText {
+		return remote.CapabilityStatus{State: remote.CapabilityPartial, Transport: protocol,
+			Reason: "requiere un campo de texto enfocado en el televisor; ECP no informa si el teclado está activo"}
+	}
+	if s.Caps().Supported(cmd) {
+		return remote.CapabilityStatus{State: remote.CapabilitySupported, Transport: protocol}
+	}
+	return remote.CapabilityStatus{State: remote.CapabilityUnsupported, Transport: protocol, Reason: "ECP no ofrece este comando"}
 }
 
 // invalidArg builds the KindError for a malformed command argument.

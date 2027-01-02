@@ -9,7 +9,10 @@ if pid==0:
  test='TestPTYF2RemoteDesign' if mode.startswith('f2') else 'TestPTYF1SyntheticRokuPlayback'
  if mode.startswith('f2'):
   e['CASTUI_PTY_REMOTE']='1'
-  if mode != 'f2-controller': e['CASTUI_PTY_REMOTE_APPS']='1'
+  if mode == 'f2-apps': e['CASTUI_PTY_REMOTE_APPS']='1'
+  if mode == 'f2-text':
+   e['CASTUI_PTY_REMOTE_TEXT']='1'
+   e['CASTUI_PTY_TEXT_INTERACT']='1'
  else: e['CASTUI_PTY_PLAYBACK']='1'
  if mode.startswith('f1-workbench') or mode in ('f1-layout-editor','f1-layout-editor-tiny'): e['CASTUI_PTY_WORKBENCH']='1'
  if mode=='f1-layout-editor': e['CASTUI_PTY_LAYOUT_EDITOR']='1'
@@ -34,6 +37,7 @@ try:
    fcntl.ioctl(m,termios.TIOCSWINSZ,struct.pack('HHHH',h,w,0,0))
    os.kill(pid,signal.SIGWINCH)
  elif mode == 'f1-workbench-files': os.write(m,b'\x06\x1b[B\r')
+ elif mode == 'f2-text': os.write(m,b'\x15Prueba\x7f')
  else: os.write(m,b'\t' if mode=='f2' else b'\x1b[C')
 except OSError: pass
 end=time.time()+(1.3 if mode.startswith('f1') else 0.5)
@@ -49,7 +53,7 @@ if mode=='f1-layout-editor-tiny':
  try: os.write(m,b'\x1b')
  except OSError: pass
  time.sleep(0.35)
-try: os.write(m,b'q')
+try: os.write(m,b'\x03' if mode == 'f2-text' else b'q')
 except OSError: pass
 end=time.time()+8; st=None
 while time.time()<end:

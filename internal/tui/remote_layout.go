@@ -309,7 +309,7 @@ func computeRemoteLayoutWithOptions(leftTime, rightTime string, w, h int, compac
 			baseTransport, baseStop, baseSeek, baseVolume = bodyYTransport, bodyYStopVol, bodyYSeek, bodyYVolume
 			baseHeight = baseVolume + 1
 		}
-		extra := max(0, min(14, requestedBodyHeight-baseHeight))
+		extra := max(0, requestedBodyHeight-baseHeight)
 		gapA, gapB := extra/3, extra/3
 		gapC := extra - gapA - gapB
 		l.yTransport = baseTransport + gapA

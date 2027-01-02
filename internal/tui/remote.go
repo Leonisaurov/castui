@@ -400,6 +400,37 @@ func (m *Model) liveRemoteCaps() *remote.Caps {
 	return &caps
 }
 
+func (m *Model) liveRemoteCapabilityStatus(cmd remote.Command) remote.CapabilityStatus {
+	if m.devicesSvc == nil || m.remoteDeviceID == "" {
+		return remote.CapabilityStatus{State: remote.CapabilityUnavailable, Reason: "mando no conectado"}
+	}
+	var sess remote.Session
+	var ok bool
+	if m.remoteTransportProto != "" {
+		sess, ok = m.devicesSvc.RemoteSessionFor(m.remoteDeviceID, m.remoteTransportProto)
+	} else {
+		sess, ok = m.devicesSvc.RemoteSession(m.remoteDeviceID)
+	}
+	if !ok || sess == nil || sess.DeviceID() != m.remoteDeviceID || !sess.State().Usable() {
+		return remote.CapabilityStatus{State: remote.CapabilityUnavailable, Reason: "mando no conectado"}
+	}
+	if reporter, ok := sess.(remote.CapabilityReporter); ok {
+		return reporter.CapabilityStatus(cmd)
+	}
+	if sess.Caps().Supported(cmd) {
+		return remote.CapabilityStatus{State: remote.CapabilitySupported, Transport: sess.Protocol()}
+	}
+	return remote.CapabilityStatus{State: remote.CapabilityUnsupported, Transport: sess.Protocol()}
+}
+
+func (m *Model) remoteTextCaveat() string {
+	status := m.liveRemoteCapabilityStatus(remote.CmdText)
+	if status.State == remote.CapabilityPartial {
+		return status.Reason
+	}
+	return ""
+}
+
 // buttonEnabled reports whether a button is genuinely honoured right now:
 // a live autonomous remote session advertising its command. A disabled
 // button must never flash as if pressed (see activateButton).
@@ -552,12 +583,24 @@ func indexOf(bs []remoteButton, id string) (int, bool) {
 // --- activation -------------------------------------------------------------
 
 type remoteResultMsg struct {
+	gen       uint64
+	tabID     int    // kept for compatibility; routing no longer uses it
+	deviceID  string // physical device the command was routed to
+	label     string
+	err       error
+	flash     string // button id acknowledged (for the pressed flash)
+	sensitive bool   // text payloads are never logged or echoed from transport errors
+}
+
+type remoteTextAction struct {
+	cmd remote.Command
+	arg string
+}
+
+type remoteTextActionMsg struct {
 	gen      uint64
-	tabID    int    // kept for compatibility; routing no longer uses it
-	deviceID string // physical device the command was routed to
-	label    string
+	deviceID string
 	err      error
-	flash    string // button id acknowledged (for the pressed flash)
 }
 
 // openRemoteForDevice is the shared opening path for the dedicated remote,
@@ -608,6 +651,7 @@ func (m *Model) openRemoteForDeviceWithProto(deviceID, protocol string) (tea.Mod
 	// Text/app modes belong to the previous device's surface: opening
 	// (even for the same device) starts clean, and bumping the apps
 	// generation invalidates any enumeration still in flight.
+	m.cancelRemoteTextActions()
 	m.remoteTextOpen = false
 	m.remoteTextInput = ""
 	m.remoteAppList = nil
@@ -804,7 +848,7 @@ func (m *Model) dispatchRemoteCmd(cmd remote.Command, arg, label, flash string) 
 		if err == nil {
 			err = svc.SendRemoteTransport(ctx, deviceID, proto, cmd, arg)
 		}
-		return remoteResultMsg{gen: gen, deviceID: deviceID, label: label, err: err, flash: flash}
+		return remoteResultMsg{gen: gen, deviceID: deviceID, label: label, err: err, flash: flash, sensitive: cmd == remote.CmdText}
 	}
 }
 
@@ -821,6 +865,64 @@ func (m *Model) remoteTextStart() {
 	}
 	m.remoteTextOpen = true
 	m.remoteTextInput = ""
+	m.remoteTextDirect = false
+	m.remoteTextQueue = nil
+	m.remoteTextBusy = false
+	m.remoteTextGen++
+	m.remoteTextDevice = m.remoteDeviceID
+}
+
+const maxRemoteTextBytes = 4096
+const maxRemoteTextActions = 256
+
+func (m *Model) remoteTextDirectSupported() bool {
+	caps := m.liveRemoteCaps()
+	return caps != nil && caps.Supported(remote.CmdText) && caps.Supported(remote.CmdTextBackspace) && caps.Supported(remote.CmdTextSubmit)
+}
+
+func (m *Model) queueRemoteTextAction(action remoteTextAction) tea.Cmd {
+	if len(m.remoteTextQueue) >= maxRemoteTextActions {
+		m.setNotice("texto directo: cola llena; espera o cancela", noticeWarn)
+		return nil
+	}
+	m.remoteTextQueue = append(m.remoteTextQueue, action)
+	return m.startRemoteTextAction()
+}
+
+func (m *Model) startRemoteTextAction() tea.Cmd {
+	if m.remoteTextBusy || len(m.remoteTextQueue) == 0 || !m.remoteTextDirect || m.remoteDeviceID != m.remoteTextDevice {
+		return nil
+	}
+	if !m.remoteTextDirectSupported() {
+		m.remoteTextQueue = nil
+		m.setNotice("texto directo: ya no está disponible para este mando", noticeWarn)
+		return nil
+	}
+	svc, deviceID, proto := m.devicesSvc, m.remoteDeviceID, m.remoteProvider()
+	gen, action := m.remoteTextGen, m.remoteTextQueue[0]
+	parent, cancel := context.WithCancel(m.remoteParent())
+	m.remoteTextCancel = cancel
+	m.remoteTextBusy = true
+	return func() tea.Msg {
+		ctx, done := context.WithTimeout(parent, 5*time.Second)
+		defer done()
+		err := ctx.Err()
+		if err == nil {
+			err = svc.SendRemoteTransport(ctx, deviceID, proto, action.cmd, action.arg)
+		}
+		return remoteTextActionMsg{gen: gen, deviceID: deviceID, err: err}
+	}
+}
+
+func (m *Model) cancelRemoteTextActions() {
+	if m.remoteTextCancel != nil {
+		m.remoteTextCancel()
+		m.remoteTextCancel = nil
+	}
+	m.remoteTextGen++
+	m.remoteTextBusy = false
+	m.remoteTextQueue = nil
+	m.remoteTextDirect = false
 }
 
 func (m *Model) remoteTextReason() string {
@@ -877,10 +979,14 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 	if m.remoteTextInputActive() {
 		switch key {
 		case "esc":
+			m.cancelRemoteTextActions()
 			m.remoteTextOpen = false
 			m.remoteTextInput = ""
 			return m, nil
 		case "enter":
+			if m.remoteTextDirect {
+				return m, m.queueRemoteTextAction(remoteTextAction{cmd: remote.CmdTextSubmit})
+			}
 			text := m.remoteTextInput
 			m.remoteTextOpen = false
 			m.remoteTextInput = ""
@@ -890,23 +996,57 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 			}
 			return m, m.dispatchRemoteCmd(remote.CmdText, text, "texto", "text")
 		case "backspace":
+			if m.remoteTextDirect {
+				return m, m.queueRemoteTextAction(remoteTextAction{cmd: remote.CmdTextBackspace})
+			}
 			if len(m.remoteTextInput) > 0 {
 				r := []rune(m.remoteTextInput)
 				m.remoteTextInput = string(r[:len(r)-1])
 			}
 			return m, nil
 		case "ctrl+u":
+			if m.remoteTextDirect {
+				m.setNotice("texto directo: borrar todo no está disponible", noticeWarn)
+				return m, nil
+			}
 			m.remoteTextInput = ""
+			return m, nil
+		case "ctrl+d":
+			if !m.remoteTextDirectSupported() {
+				m.setNotice("texto directo no disponible; usa edición local y envío por lote", noticeWarn)
+				return m, nil
+			}
+			if m.remoteTextInput != "" || m.remoteTextBusy || len(m.remoteTextQueue) != 0 {
+				m.setNotice("activa texto directo antes de escribir", noticeWarn)
+				return m, nil
+			}
+			m.remoteTextDirect = true
 			return m, nil
 		}
 		// Ordinary printable runes append; named keys are ignored.
 		// k.Runes carries exactly what the user typed (space included
 		// as a rune in v1), independent of key.String() matching.
 		for _, r := range k.Runes {
-			if unicode.IsPrint(r) {
-				m.remoteTextInput += string(r)
+			if !unicode.IsPrint(r) {
+				m.setNotice("texto: se rechazó la entrada de control o multilínea", noticeWarn)
+				return m, nil
 			}
 		}
+		addition := string(k.Runes)
+		if m.remoteTextDirect {
+			var cmds []tea.Cmd
+			for _, r := range k.Runes {
+				if cmd := m.queueRemoteTextAction(remoteTextAction{cmd: remote.CmdText, arg: string(r)}); cmd != nil {
+					cmds = append(cmds, cmd)
+				}
+			}
+			return m, tea.Batch(cmds...)
+		}
+		if len(m.remoteTextInput)+len(addition) > maxRemoteTextBytes {
+			m.setNotice("texto: máximo 4096 bytes", noticeWarn)
+			return m, nil
+		}
+		m.remoteTextInput += addition
 		// Digit fast-path: a lone digit also mirrors to CmdDigit when
 		// the session supports digits but NOT text (channel surfing
 		// without a text surface). With text support the digit is
@@ -1026,6 +1166,7 @@ func (m *Model) remoteDigitArg(d string) tea.Cmd {
 // switch via openRemoteForDevice already resets them explicitly).
 func (m *Model) closeRemoteModes() {
 	m.cancelRemoteAppWork()
+	m.cancelRemoteTextActions()
 	m.remoteTextOpen = false
 	m.remoteTextInput = ""
 	m.remoteAppMode = false

@@ -222,11 +222,20 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 		t.Fatalf("open synthetic app-gallery remote: %v", openErr)
 	}
 	caps := opened.Caps()
+	if !caps.Supported(remote.CmdTextBackspace) || !caps.Supported(remote.CmdTextSubmit) {
+		t.Fatalf("synthetic Roku ECP did not advertise distinct text keys: %v", caps.Commands)
+	}
 	m.remoteCaps = &caps
 	m.remoteOpen = true
 	m.remoteFocus = "up"
 	m.tab().workspace.mode = workspaceRemote
 	appsFixture := os.Getenv("CASTUI_PTY_REMOTE_APPS") == "1"
+	textFixture := os.Getenv("CASTUI_PTY_REMOTE_TEXT") == "1"
+	if textFixture {
+		m.remoteTextOpen = true
+		m.remoteTextInput = "Consulta: café 日本語"
+		m.remoteTextDevice = m.remoteDeviceID
+	}
 	icon404Called := false
 	if appsFixture {
 		session.iconErrID = "18" // the app named below really returns synthetic HTTP 404
@@ -270,7 +279,16 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	}
 	visualOnly := os.Getenv("CASTUI_PTY_VISUAL_ONLY") == "1"
 	if visualOnly {
-		t.Logf("real F2 PTY visual capture %dx%d; synthetic Roku session; app picker fixture=%t; apps=%d; ID18 HTTP 404 observed=%t; input confined to local fake session", m.width, m.height, appsFixture, len(m.remoteAppList), icon404Called)
+		if textFixture && len(session.calls) != 0 {
+			t.Fatalf("text capture dispatched remote actions: %v", session.calls)
+		}
+		if textFixture && os.Getenv("CASTUI_PTY_TEXT_INTERACT") == "1" {
+			if !m.remoteTextOpen || m.remoteTextInput != "Prueb" {
+				t.Fatalf("PTY local text edit did not handle Ctrl+U, printable input and Backspace: open=%t input=%q", m.remoteTextOpen, m.remoteTextInput)
+			}
+			t.Logf("real F2 text PTY %dx%d: Ctrl+U + Prueba + Backspace produced local buffer %q; remote commands=0", m.width, m.height, m.remoteTextInput)
+		}
+		t.Logf("real F2 PTY visual capture %dx%d; synthetic Roku session; app picker fixture=%t; text fixture=%t; apps=%d; ID18 HTTP 404 observed=%t; input confined to local fake session", m.width, m.height, appsFixture, textFixture, len(m.remoteAppList), icon404Called)
 		return
 	}
 	if !appsFixture {

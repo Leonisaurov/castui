@@ -353,7 +353,7 @@ func TestWorkbenchLayoutEditorPreviewCommitCancelAndReset(t *testing.T) {
 }
 
 func TestWorkbenchLayoutEditorSmallResizeKeepsCancelVisible(t *testing.T) {
-	for _, size := range [][2]int{{30, 12}, {20, 10}} {
+	for _, size := range [][2]int{{40, 18}, {30, 12}, {20, 10}} {
 		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
 			m, session := newInlineRemoteModel(t, 120, 45)
 			m.cfgAppearance.WorkbenchLayout = "modular"
@@ -395,6 +395,52 @@ func TestWorkbenchLayoutEditorSmallResizeKeepsCancelVisible(t *testing.T) {
 	}
 }
 
+func TestWorkbenchLayoutEditorSuspendedIgnoresCommitResetAndMouse(t *testing.T) {
+	for _, size := range [][2]int{{40, 18}, {30, 12}, {20, 10}} {
+		t.Run(fmt.Sprintf("%dx%d", size[0], size[1]), func(t *testing.T) {
+			m, session := newInlineRemoteModel(t, 120, 45)
+			m.cfgAppearance.WorkbenchLayout = "modular"
+			m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+			m.tab().workspace.mode = workspaceCast
+			m.View()
+			update(t, m, key("e"))
+			update(t, m, key("left")) // draft differs from saved configuration
+			if got := m.layoutEditDraft.RemoteSide; got != "left" {
+				t.Fatalf("fixture draft side = %q, want left", got)
+			}
+			beforeDraft := m.layoutEditDraft
+			beforeSaved := m.cfgAppearance.WorkbenchPanels
+
+			m.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
+			for _, keyName := range []string{"c", "r", "enter", "tab", "space", "right"} {
+				if got := update(t, m, key(keyName)); got != nil {
+					t.Fatalf("suspended key %q produced a command", keyName)
+				}
+				if !m.layoutEditOpen || m.layoutEditDraft != beforeDraft || m.cfgAppearance.WorkbenchPanels != beforeSaved {
+					t.Fatalf("suspended key %q changed editor state: open=%t draft=%+v saved=%+v", keyName, m.layoutEditOpen, m.layoutEditDraft, m.cfgAppearance.WorkbenchPanels)
+				}
+			}
+			for _, button := range []tuiMouseButton{tuiMouseLeft, tuiMouseRight} {
+				_, cmd := m.Update(mouseToTea(tuiMouseMsg{X: 1, Y: 1, Action: tuiMousePress, Button: button}))
+				if cmd != nil || !m.layoutEditOpen || m.layoutEditDraft != beforeDraft || m.cfgAppearance.WorkbenchPanels != beforeSaved {
+					t.Fatalf("suspended mouse input changed editor state: button=%v cmd=%t open=%t draft=%+v saved=%+v", button, cmd != nil, m.layoutEditOpen, m.layoutEditDraft, m.cfgAppearance.WorkbenchPanels)
+				}
+			}
+
+			m.Update(tea.WindowSizeMsg{Width: 120, Height: 45})
+			if !m.layoutEditOpen || m.layoutEditDraft != beforeDraft {
+				t.Fatalf("widening did not restore exact draft: open=%t got=%+v want=%+v", m.layoutEditOpen, m.layoutEditDraft, beforeDraft)
+			}
+			if got := update(t, m, key("esc")); got != nil || m.layoutEditOpen {
+				t.Fatalf("Escape did not cancel resumed draft: cmd=%t open=%t", got != nil, m.layoutEditOpen)
+			}
+			if m.cfgAppearance.WorkbenchPanels != beforeSaved || len(session.calls) != 0 {
+				t.Fatalf("suspended edit changed saved config or called remote: saved=%+v calls=%v", m.cfgAppearance.WorkbenchPanels, session.calls)
+			}
+		})
+	}
+}
+
 func TestRemoteHeightAndDecorativeSectionRowsShareRenderedGeometry(t *testing.T) {
 	m, session := newInlineRemoteModel(t, 100, 40)
 	m.tab().workspace.mode = workspaceRemote
@@ -403,8 +449,8 @@ func TestRemoteHeightAndDecorativeSectionRowsShareRenderedGeometry(t *testing.T)
 	m.cfgAppearance.RemoteSectionLabels = false
 	content := stripANSI(m.remoteView())
 	l := m.layout()
-	if l == nil || l.bodyH != 22 || len(strings.Split(stripANSI(m.remoteBodyWith(l, m.tab())), "\n")) != 22 {
-		t.Fatalf("default remote should use the taller 22-row body: layout=%+v", l)
+	if l == nil || l.bodyH != 34 || len(strings.Split(stripANSI(m.remoteBodyWith(l, m.tab())), "\n")) != 34 {
+		t.Fatalf("dedicated F2 should use the 34 available rows: layout=%+v", l)
 	}
 	if strings.Contains(content, "REPRODUCCIÓN") || strings.Contains(content, "VOLUMEN") || strings.Contains(content, "PROGRESO") {
 		t.Fatalf("decorative section rows should be absent by default: %q", content)
@@ -436,6 +482,7 @@ func TestRemoteHeightAndDecorativeSectionRowsShareRenderedGeometry(t *testing.T)
 		}
 	}
 
+	m.tab().workspace.mode = workspaceCast // inline/workbench respects the saved height
 	for _, height := range []int{14, 22, 28} {
 		m.cfgAppearance.WorkbenchPanels.RemoteHeight = height
 		l := m.beginRemoteLayoutForWidth(m.tab(), 32)
@@ -454,6 +501,42 @@ func TestRemoteHeightAndDecorativeSectionRowsShareRenderedGeometry(t *testing.T)
 			if !found {
 				t.Fatalf("height %d removed hit geometry for %s", height, id)
 			}
+		}
+	}
+}
+
+func TestFullRemoteUsesTallAvailableF2Height(t *testing.T) {
+	m, _ := newInlineRemoteModel(t, 160, 50)
+	m.tab().workspace.mode = workspaceRemote
+	m.cfgAppearance.WorkbenchPanels = config.DefaultWorkbenchPanels()
+	m.cfgAppearance.RemoteSectionLabels = false
+	content := stripANSI(m.remoteView())
+	l := m.layout()
+	if l == nil || l.bodyH != 44 || len(strings.Split(content, "\n")) > 50 {
+		t.Fatalf("tall F2 did not fill its safe viewport: body=%+v rows=%d", l, len(strings.Split(content, "\n")))
+	}
+	if l.yVolume < 40 || l.yTransport < 15 || l.yStopVol < 27 {
+		t.Fatalf("tall F2 controls were not spaced into the available height: %+v", l)
+	}
+}
+
+func TestFullRemoteTextModalReservesVisibleRow(t *testing.T) {
+	for _, size := range [][2]int{{100, 40}, {40, 18}} {
+		m, _ := newInlineRemoteModel(t, size[0], size[1])
+		m.tab().workspace.mode = workspaceRemote
+		m.remoteOpen = true
+		m.remoteTextOpen = true
+		m.remoteTextInput = "Consulta: café 日本語"
+		content := stripANSI(m.View().Content)
+		wantText := "texto (edición local): Consulta: café 日本語"
+		if size[0] < 80 {
+			wantText = "texto (local)\nConsulta: café 日本語"
+		}
+		if !strings.Contains(content, wantText) {
+			t.Fatalf("%dx%d F2 text entry was clipped from the actual viewport:\n%s", size[0], size[1], content)
+		}
+		if len(strings.Split(content, "\n")) > m.height {
+			t.Fatalf("%dx%d F2 text modal overflowed %d rows into %d:\n%s", size[0], size[1], len(strings.Split(content, "\n")), m.height, content)
 		}
 	}
 }

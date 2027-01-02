@@ -3198,3 +3198,39 @@ Android only; do not add unsupported LG/Samsung controls.
 Final source SHA `cf48552d9cffa5bc514ea6abd01490a7ee3fc2f7` is pushed to `work/product-maturation-distribution`. The additional test-fixture pictograms are original, generic category drawings only; the test suite and PTY gallery still exercise duplicate names by distinct app IDs and the actual synthetic 404 fallback. The 84 raw ANSI/log/PNG artifacts are verified by `docs/evidence/castui-lxxii/SHA256SUMS`.
 
 The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runtime 4/4 (`53264986910`), and distribution 5/5 (`53264986841`), 15/15 in total. Local full Go suite, selected TUI race, `go vet` and `go build` also passed. Native Kitty/SIXEL gallery placement and physical Roku/Cast/DLNA/terminal behavior remain NOT TESTED. The next requested slice is protocol-gated remote keyboard text entry/deletion/submit for Roku and Android only, retaining safe fallbacks where adapters do not advertise support.
+
+## Phase LXXIII — remote text and suspended editor safety
+
+The reversible panel editor now treats a viewport below 48x16 as suspended:
+Escape cancels, while commit, reset, navigation, and clicks leave the draft and
+persisted layout unchanged. Enlarging the terminal resumes the exact draft.
+The 40x18, 30x12, and 20x10 regression fixtures cover those actions.
+
+F2 uses the available terminal height for its controller groups and reserves
+space when text entry is open. Remote text starts in local-edit mode. Printable
+Unicode is retained in the local buffer; control and multiline paste is rejected
+atomically and the bounded line is sent once on Enter. Roku advertises its ECP
+Backspace and Enter keypresses separately for an explicit direct mode, while
+reporting that it cannot know whether the TV has a focused text field. Android
+text uses its negotiated IME batch capability; its coarse text capability does
+not imply remote Backspace or Submit. Escape cancels queued direct work, device
+changes invalidate late results, and failed sends are not retried. Text contents
+are not logged or persisted.
+
+Current-source controlling PTY captures and raw ANSI/log output are in
+`docs/evidence/castui-lxxiii/`. F1 frames use an FFmpeg-generated synthetic
+landscape MP4, loopback Roku playback, an in-memory remote and synthetic files;
+the 100x40 file flow loads one selected sample once. F2 has a 160x50 controller
+frame and 100x40/40x18 local text editing flows (`Ctrl+U`, type `Prueba`,
+Backspace leaves `Prueb`, zero remote commands). PNGs are faithfully rendered
+from the captured ANSI using the checked-in renderer; they are not photos of a
+physical terminal. Full Go tests, focused race tests, vet and build passed with
+the workspace's one-worker/1GiB cap. See the accompanying evidence report for
+exact commands and fixture scope. Physical Roku/Android text input, physical
+terminal font/mouse/graphics behavior, and all LAN/device behavior remain NOT
+TESTED.
+
+The next UI slice remains explicit mouse-based panel move/resize editing, with
+preview/confirm/cancel and shared render/hit geometry. Native F2 Kitty/SIXEL
+multi-placement and physical text-field focus are still unqualified; the
+existing Unicode/text fallback and local-edit default remain in place.

@@ -15,8 +15,140 @@ import (
 func newTextRokuModel(t *testing.T) (*Model, *fakeRemoteSession) {
 	t.Helper()
 	m, r := newRokuModel(t)
-	r.extra = []remote.Command{remote.CmdText, remote.CmdDigit, remote.CmdLaunchApp}
+	r.extra = []remote.Command{remote.CmdText, remote.CmdTextBackspace, remote.CmdTextSubmit, remote.CmdDigit, remote.CmdLaunchApp}
 	return m, r
+}
+
+func TestRemoteTextLocalPasteUnicodeLimitAndControlPolicy(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	update(t, m, tuiKeyMsg{Type: tuiKeyRunes, Runes: []rune("café 日本語")})
+	if m.remoteTextInput != "café 日本語" || len(r.calls) != 0 {
+		t.Fatalf("Unicode was not kept local exactly: buffer=%q calls=%v", m.remoteTextInput, r.calls)
+	}
+	update(t, m, tuiKeyMsg{Type: tuiKeyRunes, Runes: []rune{'x', '\n', 'y'}})
+	if m.remoteTextInput != "café 日本語" || len(r.calls) != 0 {
+		t.Fatalf("multiline/control paste was not rejected atomically: buffer=%q calls=%v", m.remoteTextInput, r.calls)
+	}
+	m.remoteTextInput = strings.Repeat("a", maxRemoteTextBytes)
+	update(t, m, key("z"))
+	if len(m.remoteTextInput) != maxRemoteTextBytes {
+		t.Fatalf("text limit exceeded: %d", len(m.remoteTextInput))
+	}
+}
+
+func TestRemoteTextDirectUsesDistinctRokuKeysInOrder(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	if cmd := update(t, m, key("ctrl+d")); cmd != nil || !m.remoteTextDirect {
+		t.Fatalf("explicit direct mode did not activate: direct=%t cmd=%t", m.remoteTextDirect, cmd != nil)
+	}
+	first := update(t, m, key("é"))
+	update(t, m, key("backspace"))
+	update(t, m, key("enter"))
+	if first == nil || len(r.calls) != 0 {
+		t.Fatalf("direct actions were not queued in order: cmd=%t calls=%v", first != nil, r.calls)
+	}
+	cmd := first
+	for cmd != nil {
+		msg := cmd()
+		cmd = update(t, m, msg)
+	}
+	want := []string{"text", "text_backspace", "text_submit"}
+	if len(r.calls) != len(want) {
+		t.Fatalf("direct calls=%v args=%v", r.calls, r.args)
+	}
+	for i := range want {
+		if r.calls[i] != want[i] {
+			t.Fatalf("direct calls=%v want=%v", r.calls, want)
+		}
+	}
+	if r.args[0] != "é" || r.args[1] != "" || r.args[2] != "" {
+		t.Fatalf("direct args=%q", r.args)
+	}
+}
+
+func TestRemoteTextDirectUnavailableForIMEOnlyAndroid(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	r.extra = []remote.Command{remote.CmdText}
+	m.remoteCaps = &remote.Caps{Commands: []remote.Command{remote.CmdText}, TextInput: true}
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	update(t, m, key("ctrl+d"))
+	if m.remoteTextDirect {
+		t.Fatal("IME batch-only device incorrectly entered direct mode")
+	}
+	if m.notice == "" {
+		t.Fatal("missing explanation for unavailable direct mode")
+	}
+}
+
+func TestRemoteTextDirectFailureDoesNotRetryOrFallThroughToMouse(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	r.err = fmt.Errorf("synthetic ambiguous timeout; must not be shown")
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	update(t, m, key("ctrl+d"))
+	cmd := update(t, m, key("x"))
+	if cmd == nil {
+		t.Fatal("direct text did not start")
+	}
+	msg := cmd()
+	update(t, m, msg)
+	if len(r.calls) != 1 || r.calls[0] != "text" {
+		t.Fatalf("ambiguous text action was retried or continued: %v", r.calls)
+	}
+	if strings.Contains(m.notice, "synthetic") {
+		t.Fatalf("raw transport error leaked to notice: %q", m.notice)
+	}
+	before := len(r.calls)
+	update(t, m, tuiMouseMsg{X: 5, Y: 5, Action: tuiMousePress, Button: tuiMouseLeft})
+	if len(r.calls) != before {
+		t.Fatalf("mouse fell through text mode: %v", r.calls)
+	}
+}
+
+func TestRemoteTextDirectCancelDropsQueuedActionsAndInvalidatesLateReply(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	update(t, m, key("ctrl+d"))
+	cmd := update(t, m, key("x"))
+	update(t, m, key("backspace"))
+	if cmd == nil || len(m.remoteTextQueue) != 2 {
+		t.Fatalf("direct actions were not staged serially: cmd=%t queue=%v", cmd != nil, m.remoteTextQueue)
+	}
+	update(t, m, key("esc"))
+	if m.remoteTextOpen || m.remoteTextDirect || len(m.remoteTextQueue) != 0 {
+		t.Fatalf("Escape did not discard direct mode queue: open=%t direct=%t queue=%v", m.remoteTextOpen, m.remoteTextDirect, m.remoteTextQueue)
+	}
+	update(t, m, cmd()) // stale/cancelled completion must not restart the queue
+	if len(r.calls) != 0 || m.remoteTextBusy {
+		t.Fatalf("cancelled/stale text completion reached device or revived queue: calls=%v busy=%t", r.calls, m.remoteTextBusy)
+	}
+}
+
+func TestRemoteTextBatchFailureDoesNotLogPayloadOrRetry(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	r.err = fmt.Errorf("synthetic failure echoed private-ñ-text")
+	var logs []string
+	m.debugf = func(format string, args ...any) { logs = append(logs, fmt.Sprintf(format, args...)) }
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	update(t, m, key("private-ñ-text"))
+	cmd := update(t, m, key("enter"))
+	if cmd == nil {
+		t.Fatal("batch text did not dispatch")
+	}
+	update(t, m, cmd())
+	if len(r.calls) != 1 || r.calls[0] != "text" {
+		t.Fatalf("batch was retried: %v", r.calls)
+	}
+	if strings.Contains(strings.Join(logs, " "), "private-ñ-text") || strings.Contains(m.remoteErr, "private-ñ-text") || strings.Contains(m.notice, "private-ñ-text") {
+		t.Fatalf("text payload leaked to UI/log: logs=%v err=%q notice=%q", logs, m.remoteErr, m.notice)
+	}
 }
 
 func TestRemoteTextModeTypesAndSends(t *testing.T) {
@@ -34,7 +166,7 @@ func TestRemoteTextModeTypesAndSends(t *testing.T) {
 	if len(r.calls) != 0 {
 		t.Fatalf("typing leaked commands: %v", r.calls)
 	}
-	if view := renderString(m); !strings.Contains(stripANSI(view), "texto: pa9") {
+	if view := renderString(m); !strings.Contains(stripANSI(view), "texto (edición local): pa9") {
 		t.Fatalf("text view missing buffer:\n%s", view)
 	}
 	cmd := update(t, m, key("enter"))

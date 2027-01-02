@@ -83,6 +83,38 @@ func (m *Model) remoteView() string {
 	if m.remoteAppMode {
 		return m.remoteAppsPage(tb, m.width < 92 || m.height > 0 && m.height <= 20)
 	}
+	if m.height > 0 && m.height <= 20 && m.remoteTextOpen {
+		// Short terminals get a focused text surface instead of a cramped
+		// controller plus an offscreen editor. Input remains local by default.
+		m.remoteLayout.Store(nil)
+		mode := "local"
+		if m.remoteTextDirect {
+			mode = "directo"
+		}
+		enterHelp := "Enter enviar · Esc cerrar"
+		clearHelp := "Ctrl+U limpiar"
+		if m.remoteTextDirect {
+			enterHelp = "Enter confirmar · Esc cerrar"
+			clearHelp = "Backspace TV"
+		}
+		if m.remoteTextDirectSupported() && !m.remoteTextDirect {
+			clearHelp += " · Ctrl+D directo"
+		}
+		lines := []string{
+			m.remoteHeader(tb),
+			infoStyle.Render("texto (" + mode + ")"),
+			m.remoteTextInput + "_",
+			mutedStyle.Render(enterHelp),
+			mutedStyle.Render(clearHelp),
+		}
+		if caveat := m.remoteTextCaveat(); caveat != "" {
+			lines = append(lines, mutedStyle.Render(caveat))
+		}
+		for i := range lines {
+			lines[i] = m.truncate(lines[i], m.width)
+		}
+		return strings.Join(lines, "\n")
+	}
 	if (m.height > 0 && m.height <= 20 || m.currentRemoteLayout() == "compact") && !m.remotePairOpen && !m.remotePairStarting && !m.remoteTextOpen && !m.remoteAppManual && !m.remoteTransportOpen && !m.remoteTargetOpen {
 		return m.remoteCompactView(tb)
 	}
@@ -139,15 +171,15 @@ func (m *Model) remoteView() string {
 			b.WriteString("\n" + warnStyle.Render(fb.name+" no está disponible en este mando"))
 		}
 	}
+	if m.remoteTextOpen || m.remoteAppManual {
+		b.WriteString(m.remoteTextAppsView())
+	}
 	b.WriteString("\n" + footerStyle.Render(m.truncate(footer, m.width)))
 	if m.remoteTransportOpen {
 		b.WriteString(m.remoteTransportView())
 	}
 	if m.remotePairOpen || m.remotePairStarting {
 		b.WriteString(m.remotePairView())
-	}
-	if m.remoteTextOpen || m.remoteAppManual {
-		b.WriteString(m.remoteTextAppsView())
 	}
 	return b.String()
 }
@@ -703,8 +735,24 @@ func (m *Model) remoteTextAppsView() string {
 		if m.isASCII() {
 			sep = " - "
 		}
-		return "\n" + infoStyle.Render("texto: ") + m.remoteTextInput + cursor +
-			mutedStyle.Render("  enter enviar"+sep+"esc cerrar"+sep+"ctrl+u borrar")
+		mode := "edición local"
+		help := "enter enviar" + sep + "backspace borrar" + sep + "esc cerrar" + sep + "ctrl+u limpiar"
+		if m.remoteTextDirectSupported() {
+			help += sep + "ctrl+d directo"
+		}
+		if m.remoteTextDirect {
+			mode = "directo"
+			help = "enter confirmar" + sep + "backspace TV" + sep + "esc cerrar"
+			if m.remoteTextBusy || len(m.remoteTextQueue) > 0 {
+				help = "enviando en orden…" + sep + "esc cancelar"
+			}
+		}
+		view := "\n" + infoStyle.Render("texto ("+mode+"): ") + m.remoteTextInput + cursor +
+			"\n" + mutedStyle.Render(help)
+		if caveat := m.remoteTextCaveat(); caveat != "" {
+			view += "\n" + mutedStyle.Render(caveat)
+		}
+		return view
 	}
 	if m.remoteAppManual {
 		cursor := "_"
@@ -942,11 +990,19 @@ func (m *Model) beginRemoteLayoutForSize(tb *tab, bodyW, bodyH int, compact bool
 
 func (m *Model) remoteBodyHeight() int {
 	height := config.NormalizeWorkbenchPanels(m.cfgAppearance.WorkbenchPanels).RemoteHeight
-	// Full-screen F2 also owns a two-row destination heading, shell borders and
-	// a help row. Reserve those rows first so the remote can be shorter without
-	// clipping its help.
+	// Dedicated F2 owns the full terminal column. Use the available vertical
+	// space there so the physical controller is actually spacious on tall
+	// terminals; the modular workbench still follows its persisted panel height.
 	if m.height > 0 {
 		maxBody := max(14, m.height-6)
+		if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
+			// Text entry is a one-row modal appended beneath the controller;
+			// also reserve the outer chrome/footer rows so the entire modal fits.
+			if m.remoteTextOpen || m.remoteAppManual {
+				maxBody = max(14, maxBody-5)
+			}
+			return maxBody
+		}
 		height = min(height, maxBody)
 	}
 	return height

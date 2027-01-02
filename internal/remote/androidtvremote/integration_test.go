@@ -847,6 +847,9 @@ func TestPairingThenRemoteSessionInputAndReconnect(t *testing.T) {
 			t.Fatalf("caps missing %s: %+v", cmd, caps)
 		}
 	}
+	if caps.Supported(remote.CmdTextBackspace) || caps.Supported(remote.CmdTextSubmit) {
+		t.Fatalf("Android IME batch negotiation must not imply direct text keys: %+v", caps.Commands)
+	}
 	impl := sess.(*session)
 	model, vendor := impl.DeviceInfo()
 	if model != "LivingRoom" || vendor != "Google" {
