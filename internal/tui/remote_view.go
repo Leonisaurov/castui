@@ -7,6 +7,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"charm.land/lipgloss/v2/compat"
+	"github.com/rivo/uniseg"
 
 	"github.com/leonisauro/castui/internal/config"
 	"github.com/leonisauro/castui/internal/remote"
@@ -103,7 +104,7 @@ func (m *Model) remoteView() string {
 		lines := []string{
 			m.remoteHeader(tb),
 			infoStyle.Render("texto (" + mode + ")"),
-			m.remoteTextInput + "_",
+			m.remoteTextEntryWindow(m.remoteTextInput, m.width, m.isASCII()),
 			mutedStyle.Render(enterHelp),
 			mutedStyle.Render(clearHelp),
 		}
@@ -172,7 +173,7 @@ func (m *Model) remoteView() string {
 		}
 	}
 	if m.remoteTextOpen || m.remoteAppManual {
-		b.WriteString(m.remoteTextAppsView())
+		b.WriteString(m.remoteTextAppsView(bodyW))
 	}
 	b.WriteString("\n" + footerStyle.Render(m.truncate(footer, m.width)))
 	if m.remoteTransportOpen {
@@ -725,12 +726,8 @@ func wrapRemoteTargetName(text string, width int) []string {
 // shows the accumulated line, app mode lists enumerated apps with the
 // selected row — enablement was already decided by caps at key time,
 // and empty/error states explain themselves instead of looking broken.
-func (m *Model) remoteTextAppsView() string {
+func (m *Model) remoteTextAppsView(width int) string {
 	if m.remoteTextOpen {
-		cursor := "_"
-		if m.remoteTextInput == "" && !m.isASCII() {
-			cursor = "▂"
-		}
 		sep := " · "
 		if m.isASCII() {
 			sep = " - "
@@ -747,10 +744,12 @@ func (m *Model) remoteTextAppsView() string {
 				help = "enviando en orden…" + sep + "esc cancelar"
 			}
 		}
-		view := "\n" + infoStyle.Render("texto ("+mode+"): ") + m.remoteTextInput + cursor +
-			"\n" + mutedStyle.Render(help)
+		label := infoStyle.Render("texto (" + mode + "): ")
+		entryWidth := max(1, width-lipgloss.Width(label))
+		view := "\n" + label + m.remoteTextEntryWindow(m.remoteTextInput, entryWidth, m.isASCII()) +
+			"\n" + mutedStyle.Render(m.truncate(help, width))
 		if caveat := m.remoteTextCaveat(); caveat != "" {
-			view += "\n" + mutedStyle.Render(caveat)
+			view += "\n" + mutedStyle.Render(m.truncate(caveat, width))
 		}
 		return view
 	}
@@ -827,6 +826,52 @@ func (m *Model) remoteTextAppsView() string {
 	}
 	b.WriteString(mutedStyle.Render(hint))
 	return b.String()
+}
+
+// remoteTextEntryWindow keeps the cursor at the end of the local text while
+// showing only the trailing graphemes that fit in the actual input row. The
+// buffer itself remains untouched and is sent in full on explicit submit.
+func (m *Model) remoteTextEntryWindow(value string, width int, ascii bool) string {
+	if width <= 0 {
+		return ""
+	}
+	cursor := "_"
+	if value == "" && !ascii {
+		cursor = "▂"
+	}
+	cursorWidth := lipgloss.Width(cursor)
+	budget := width - cursorWidth
+	if budget <= 0 {
+		return m.truncate(cursor, width)
+	}
+	if lipgloss.Width(value) <= budget {
+		return value + cursor
+	}
+	marker := "…"
+	if ascii {
+		marker = "..."
+	}
+	marker = m.truncate(marker, budget)
+	room := max(0, budget-lipgloss.Width(marker))
+	graphemes := uniseg.NewGraphemes(value)
+	clusters := make([]string, 0, len(value))
+	for graphemes.Next() {
+		clusters = append(clusters, graphemes.Str())
+	}
+	var tail []string
+	used := 0
+	for i := len(clusters) - 1; i >= 0; i-- {
+		clusterWidth := lipgloss.Width(clusters[i])
+		if used+clusterWidth > room {
+			break
+		}
+		tail = append(tail, clusters[i])
+		used += clusterWidth
+	}
+	for i, j := 0, len(tail)-1; i < j; i, j = i+1, j-1 {
+		tail[i], tail[j] = tail[j], tail[i]
+	}
+	return marker + strings.Join(tail, "") + cursor
 }
 
 func (m *Model) remoteFocusOK(tb *tab) bool {
@@ -996,6 +1041,10 @@ func (m *Model) remoteBodyHeight() int {
 	if m.height > 0 {
 		maxBody := max(14, m.height-6)
 		if tb := m.tab(); tb != nil && tb.workspace.mode == workspaceRemote {
+			// Dedicated F2 gets more breathing room than the default workbench,
+			// but cap the expansion so the button groups do not turn into a tall
+			// field of empty rows on very high terminals.
+			maxBody = min(maxBody, 32)
 			// Text entry is a one-row modal appended beneath the controller;
 			// also reserve the outer chrome/footer rows so the entire modal fits.
 			if m.remoteTextOpen || m.remoteAppManual {

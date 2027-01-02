@@ -45,6 +45,7 @@ def put(ch):
  global x,y
  if ch=='\n': y=min(rows-1,y+1); x=0; return
  if ch=='\r': x=0; return
+ if ch=='\b': x=max(0,x-1); return
  if ch=='\t': x=min(cols-1,((x//8)+1)*8); return
  if ord(ch)<32 or ord(ch)==127:return
  cells[(x,y)]=(ch,fg,bg,bold)

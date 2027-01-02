@@ -938,3 +938,15 @@ The exact-source hosted runs are all green: CI 6/6 (`53264987019`), Termux Runti
 | Full Go suite / race / vet / build | PASS — workspace cap | `go test -p=1 ./... -count=1 -timeout=180s`, selected race, `go vet -p=1 ./...`, and `go build -p=1 ./...`. Detailed command output recorded in the evidence report. |
 | Physical devices, TV text focus, LAN and physical terminal graphics | NOT TESTED | No physical device, LAN, or terminal image protocol was used. |
 | Next slice | NOT STARTED | Explicit pointer-driven panel move/resize inside reversible editor; keep preview/confirm/cancel and shared hit geometry. |
+
+## Phase LXXIV — remote text queue and viewport
+
+| Gate | Status | Evidence / limit |
+|---|---|---|
+| Oversized direct paste | PASS — production TUI model | A 300-rune terminal event is rejected atomically before enqueue or ECP send; the notice says no text was sent. Exact 256-rune capacity is accepted once, and a later event is rejected without truncation or duplicate actions. |
+| Local text viewport | PASS — TUI layout tests | Trailing view keeps cursor/end of text visible within cell width, on grapheme boundaries for emoji, combining marks and CJK; buffer itself remains intact. Production views stay within 30x12, 40x18, 100x40 and 160x50 after resize. |
+| Controller spacing | PASS — production frame regression | Dedicated F2 caps body at 32 rows; control hit geometry remains shared and ordered with rendering. |
+| PTY evidence | PASS — synthetic, visual evidence only | `docs/evidence/castui-lxxiv/` contains current PTY ANSI/log/PNG captures; direct model frame assertion shows no stray `2` adjacent to the player title, while raster output still shows it. No independent terminal emulator was available, so physical rendering is unqualified. |
+| Full Go suite, focused race, vet/build | PASS — local capped environment | `go test -p=1 ./... -count=1 -timeout=180s`, focused `-race`, `go vet -p=1 ./...`, `go build -p=1 ./...`; command details in the evidence report. |
+| Physical Roku/Android, terminal mouse/font/graphics, LAN | NOT TESTED | Synthetic sessions and local controlling PTYs only. |
+| Next slice | NOT STARTED | Pointer-driven move/resize in the existing reversible editor; keep preview/confirm/cancel/reset, shared geometry and no device actions. |

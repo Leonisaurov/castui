@@ -215,7 +215,7 @@ func (m *Model) renderStacked(b *strings.Builder, tb *tab, w int, inline bool) {
 	b.WriteString(indentBlock(m.panelStyle(false).Width(cardW).Render(panel), padX) + "\n")
 	if inline {
 		m.writeInlineRemote(b, tb)
-		b.WriteString(m.remotePairView() + m.remoteTextAppsView() + "\n")
+		b.WriteString(m.remotePairView() + m.remoteTextAppsView(w-2) + "\n")
 		return
 	}
 	if m.height > 0 && m.height < 28 {
@@ -269,13 +269,13 @@ func (m *Model) mainView2(tb *tab) string {
 					m.remoteLayout.Store(l)
 				}
 				b.WriteString(joined + "\n")
-				b.WriteString(m.remotePairView() + m.remoteTextAppsView() + "\n")
+				b.WriteString(m.remotePairView() + m.remoteTextAppsView(w) + "\n")
 				break
 			}
 			// Not enough room beside the remote: stack it below.
 			m.renderWidePanels(&b, tb, w)
 			m.writeInlineRemote(&b, tb)
-			b.WriteString(m.remotePairView() + m.remoteTextAppsView() + "\n")
+			b.WriteString(m.remotePairView() + m.remoteTextAppsView(w) + "\n")
 			break
 		}
 		m.renderWidePanels(&b, tb, w)
@@ -291,7 +291,7 @@ func (m *Model) mainView2(tb *tab) string {
 		b.WriteString(panel + "\n")
 		if inline {
 			m.writeInlineRemote(&b, tb)
-			b.WriteString(m.remotePairView() + m.remoteTextAppsView() + "\n")
+			b.WriteString(m.remotePairView() + m.remoteTextAppsView(w) + "\n")
 		}
 	}
 	b.WriteString(m.noticeView())

@@ -3234,3 +3234,36 @@ The next UI slice remains explicit mouse-based panel move/resize editing, with
 preview/confirm/cancel and shared render/hit geometry. Native F2 Kitty/SIXEL
 multi-placement and physical text-field focus are still unqualified; the
 existing Unicode/text fallback and local-edit default remain in place.
+
+## Phase LXXIV — atomic direct-text input and responsive cursor
+
+Explicit Roku direct-text input now rejects an oversized terminal event as a
+whole before queuing any prefix. The bounded queue accepts the exact remaining
+capacity, rejects a subsequent event without sending it, and retains local text
+until an explicit submit. The local line is rendered as a width-bounded trailing
+grapheme viewport, so the cursor and end of long text remain visible at narrow
+sizes and after resize; the full buffer is unchanged. F2's dedicated controller
+is capped at 32 body rows on tall terminals to reduce the large gaps between
+control groups.
+
+Added production-model regressions for 300-character atomic paste rejection,
+256-character Unicode delivery, remaining-capacity rejection, emoji/combining/CJK
+grapheme visibility, resizing across 30x12, 40x18, 100x40 and 160x50, and no
+commands from resize. The full suite and focused race pass under the one-worker,
+1 GiB workspace cap. F1 PTY tests assert the direct rendered model rows around
+the synthetic landscape title have the expected panel border; raw ANSI/PNG still
+shows a leading `2` in the evidence renderer, so no separate terminal-emulator
+verification is claimed. The evidence renderer now interprets Backspace, and
+the compact text raster agrees with the logged `Prueb` buffer.
+
+Current source PTY artifacts are versioned in `docs/evidence/castui-lxxiv/`;
+details and commands are in `docs/evidence/castui-lxxiv-text-window.md`. These
+are real controlling-PTY captures with synthetic fixtures, and the PNGs are
+renderer outputs. Physical Roku/Android text fields, device behavior, physical
+terminal rendering/mouse, and native Kitty/SIXEL behavior remain NOT TESTED.
+
+Next requested increment: explicit pointer-driven panel move and resize within
+the reversible edit session, with a visible preview, shared render/hit/focus
+geometry, keyboard equivalent, confirm/cancel/reset, compact suspension, and no
+TV/session actions during editing. Free drag/drop and native gallery placement
+remain separate work.

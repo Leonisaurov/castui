@@ -164,6 +164,19 @@ func TestPTYF1SyntheticRokuPlayback(t *testing.T) {
 		t.Fatalf("F1 queue fixture is not current/next with auto-advance enabled: len=%d current=%d auto=%v", tb.q.Len(), tb.q.Index(), m.autoAdvance)
 	}
 	if os.Getenv("CASTUI_PTY_VISUAL_ONLY") == "1" {
+		frame := strings.Split(stripANSI(m.View().Content), "\n")
+		for i, line := range frame {
+			if !strings.Contains(line, "Paisaje de prueba") {
+				continue
+			}
+			for row := max(0, i-1); row <= min(len(frame)-1, i+1); row++ {
+				if !strings.HasPrefix(frame[row], "│") {
+					t.Fatalf("direct model cover frame has a non-border prefix around title at row %d: %q", row+1, frame[row])
+				}
+			}
+			t.Logf("direct model poster rows adjacent to title: %q | %q | %q", frame[max(0, i-1)], frame[i], frame[min(len(frame)-1, i+1)])
+			break
+		}
 		t.Logf("real F1 modular workbench PTY %dx%d; synthetic FFmpeg landscape; synthetic Roku playback and independent remote fixtures; queue=%d; ECP input keys=%v; screenshot-only run", m.width, m.height, tb.q.Len(), receiver.keys())
 		return
 	}
@@ -233,7 +246,11 @@ func TestPTYF2RemoteDesign(t *testing.T) {
 	textFixture := os.Getenv("CASTUI_PTY_REMOTE_TEXT") == "1"
 	if textFixture {
 		m.remoteTextOpen = true
-		m.remoteTextInput = "Consulta: café 日本語"
+		if os.Getenv("CASTUI_PTY_REMOTE_TEXT_LONG") == "1" {
+			m.remoteTextInput = strings.Repeat("a", 240) + "TAIL"
+		} else {
+			m.remoteTextInput = "Consulta: café 日本語"
+		}
 		m.remoteTextDevice = m.remoteDeviceID
 	}
 	icon404Called := false

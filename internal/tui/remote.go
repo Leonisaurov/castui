@@ -1034,6 +1034,13 @@ func (m *Model) remoteTextKey(k tuiKeyMsg, key string) (tea.Model, tea.Cmd) {
 		}
 		addition := string(k.Runes)
 		if m.remoteTextDirect {
+			// Treat one terminal key event as one batch. Bubble Tea may
+			// deliver a whole paste in a single Runes slice; enqueueing
+			// rune-by-rune could silently send only the prefix that fits.
+			if len(k.Runes) > maxRemoteTextActions-len(m.remoteTextQueue) {
+				m.setNotice("texto directo: entrada demasiado grande para la cola; no se envió", noticeWarn)
+				return m, nil
+			}
 			var cmds []tea.Cmd
 			for _, r := range k.Runes {
 				if cmd := m.queueRemoteTextAction(remoteTextAction{cmd: remote.CmdText, arg: string(r)}); cmd != nil {

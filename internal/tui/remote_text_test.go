@@ -6,10 +6,106 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/leonisauro/castui/internal/cast"
 	"github.com/leonisauro/castui/internal/remote"
 	"github.com/leonisauro/castui/internal/termimage"
 )
+
+func TestRemoteTextDirectPasteQueueCapacityIsAtomic(t *testing.T) {
+	m, r := newTextRokuModel(t)
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	update(t, m, key("ctrl+d"))
+
+	// A 300-rune paste must be rejected before even the first ECP action is
+	// queued or sent. This is a whole key event, not 256 accepted characters.
+	if cmd := update(t, m, key(strings.Repeat("x", maxRemoteTextActions+44))); cmd != nil {
+		t.Fatal("rejected paste unexpectedly started remote work")
+	}
+	if len(m.remoteTextQueue) != 0 || m.remoteTextBusy || len(r.calls) != 0 {
+		t.Fatalf("oversized paste was partially accepted: queued=%d busy=%t calls=%v", len(m.remoteTextQueue), m.remoteTextBusy, r.calls)
+	}
+	if !strings.Contains(m.notice, "no se envió") {
+		t.Fatalf("rejection did not say that nothing was sent: %q", m.notice)
+	}
+
+	// Exactly the remaining budget is accepted, even with Unicode graphemes.
+	input := strings.Repeat("é", maxRemoteTextActions)
+	first := update(t, m, key(input))
+	if first == nil || len(m.remoteTextQueue) != maxRemoteTextActions {
+		t.Fatalf("exact queue budget was not accepted: cmd=%t queue=%d", first != nil, len(m.remoteTextQueue))
+	}
+	if cmd := update(t, m, key("z")); cmd != nil || len(m.remoteTextQueue) != maxRemoteTextActions {
+		t.Fatalf("input beyond remaining capacity was not rejected atomically: cmd=%t queue=%d", cmd != nil, len(m.remoteTextQueue))
+	}
+	if !strings.Contains(m.notice, "no se envió") {
+		t.Fatalf("busy queue rejection did not explain that nothing was sent: %q", m.notice)
+	}
+
+	cmd := first
+	for cmd != nil {
+		cmd = update(t, m, cmd())
+	}
+	if len(r.calls) != maxRemoteTextActions {
+		t.Fatalf("accepted grapheme batch was duplicated or truncated: calls=%d want=%d", len(r.calls), maxRemoteTextActions)
+	}
+	for i, got := range r.args {
+		if got != "é" {
+			t.Fatalf("action %d changed grapheme: %q", i, got)
+		}
+	}
+}
+
+func TestRemoteTextEntryViewportKeepsCursorAndGraphemesVisible(t *testing.T) {
+	m, _ := newTextRokuModel(t)
+	long := strings.Repeat("a", 240) + "TAIL"
+	for _, width := range []int{20, 30, 40, 100, 160} {
+		got := m.remoteTextEntryWindow(long, width, false)
+		if w := lipgloss.Width(got); w > width {
+			t.Fatalf("viewport is %d cells at width %d: %q", w, width, got)
+		}
+		if !strings.HasSuffix(got, "TAIL_") {
+			t.Fatalf("cursor/end of local buffer is hidden at width %d: %q", width, got)
+		}
+	}
+	value := strings.Repeat("a", 16) + "👩‍💻" + "e\u0301" + "日本"
+	got := m.remoteTextEntryWindow(value, 10, false)
+	if lipgloss.Width(got) > 10 || !strings.Contains(got, "👩‍💻") || !strings.Contains(got, "e\u0301") || !strings.HasSuffix(got, "_") {
+		t.Fatalf("viewport split a grapheme or hid the cursor: width=%d text=%q", lipgloss.Width(got), got)
+	}
+}
+
+func TestRemoteTextProductionViewNeverOverflowsAcrossResize(t *testing.T) {
+	m, _ := newTextRokuModel(t)
+	update(t, m, key("k"))
+	update(t, m, key("t"))
+	update(t, m, key(strings.Repeat("a", 240)+"TAIL"))
+	for _, size := range [][2]int{{40, 18}, {100, 40}, {160, 50}, {30, 12}, {160, 50}} {
+		m.width, m.height = size[0], size[1]
+		m.workbench = nil
+		m.remoteLayout.Store(nil)
+		plain := stripANSI(renderString(m))
+		for row, line := range strings.Split(plain, "\n") {
+			if got := lipgloss.Width(line); got > size[0] {
+				t.Fatalf("frame row %d is %d cells for %dx%d: %q", row+1, got, size[0], size[1], line)
+			}
+		}
+		if !strings.Contains(plain, "TAIL_") {
+			t.Fatalf("final buffer graphemes/cursor are hidden after resize to %dx%d", size[0], size[1])
+		}
+		if m.remoteTextInput != strings.Repeat("a", 240)+"TAIL" || m.remoteTextBusy {
+			t.Fatalf("render/resize changed local text or sent work at %dx%d", size[0], size[1])
+		}
+	}
+	if got := update(t, m, key("esc")); got != nil || m.remoteTextOpen {
+		t.Fatal("compact text editor lost its Escape exit")
+	}
+	if got := update(t, m, tea.WindowSizeMsg{Width: 160, Height: 50}); got != nil {
+		t.Fatal("resize generated a device command")
+	}
+}
 
 // newTextRokuModel is newRokuModel with text/digit/app commands advertised.
 func newTextRokuModel(t *testing.T) (*Model, *fakeRemoteSession) {

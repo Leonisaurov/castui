@@ -449,8 +449,8 @@ func TestRemoteHeightAndDecorativeSectionRowsShareRenderedGeometry(t *testing.T)
 	m.cfgAppearance.RemoteSectionLabels = false
 	content := stripANSI(m.remoteView())
 	l := m.layout()
-	if l == nil || l.bodyH != 34 || len(strings.Split(stripANSI(m.remoteBodyWith(l, m.tab())), "\n")) != 34 {
-		t.Fatalf("dedicated F2 should use the 34 available rows: layout=%+v", l)
+	if l == nil || l.bodyH != 32 || len(strings.Split(stripANSI(m.remoteBodyWith(l, m.tab())), "\n")) != 32 {
+		t.Fatalf("dedicated F2 should use its capped 32-row controller layout: layout=%+v", l)
 	}
 	if strings.Contains(content, "REPRODUCCIÓN") || strings.Contains(content, "VOLUMEN") || strings.Contains(content, "PROGRESO") {
 		t.Fatalf("decorative section rows should be absent by default: %q", content)
@@ -512,11 +512,11 @@ func TestFullRemoteUsesTallAvailableF2Height(t *testing.T) {
 	m.cfgAppearance.RemoteSectionLabels = false
 	content := stripANSI(m.remoteView())
 	l := m.layout()
-	if l == nil || l.bodyH != 44 || len(strings.Split(content, "\n")) > 50 {
+	if l == nil || l.bodyH != 32 || len(strings.Split(content, "\n")) > 50 {
 		t.Fatalf("tall F2 did not fill its safe viewport: body=%+v rows=%d", l, len(strings.Split(content, "\n")))
 	}
-	if l.yVolume < 40 || l.yTransport < 15 || l.yStopVol < 27 {
-		t.Fatalf("tall F2 controls were not spaced into the available height: %+v", l)
+	if l.yVolume < 28 || l.yTransport < 14 || l.yStopVol < 20 || l.yStopVol-l.yTransport > 8 || l.ySeek-l.yStopVol > 9 {
+		t.Fatalf("tall F2 controls were too cramped or too widely spaced: %+v", l)
 	}
 }
 
